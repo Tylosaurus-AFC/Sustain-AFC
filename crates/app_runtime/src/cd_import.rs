@@ -427,6 +427,9 @@ impl ApplicationRuntime {
         self.insert_library_tracks(result.tracks);
         self.refresh_playback_queue_track_ids();
         self.wake_background_sweeps();
+        if summary.imported_tracks > 0 {
+            self.request_genius_update();
+        }
         self.finish_library_task(LibraryTaskKind::CdImport);
         self.ripping_disc = None;
         let severity = if summary.failure.is_some() {

@@ -692,6 +692,7 @@ fn a_failed_insert_rolls_back_the_rip_without_touching_the_conflicting_row() {
         statistics: sustain_domain::PlayStatistics::default(),
         file_size_bytes: None,
         has_embedded_artwork: None,
+        checked: true,
         file_modified_at: None,
     };
     harness

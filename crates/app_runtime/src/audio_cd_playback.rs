@@ -192,6 +192,7 @@ impl ApplicationRuntime {
             .map(|disc| disc.identity.device_path().to_path_buf())
             .ok_or(ApplicationRuntimeError::TrackUnavailable)?;
         self.settle_current_playing_session();
+        self.apply_equalizer(None)?;
         self.playback_service()?
             .play_track(PlaybackSource {
                 track_id: PlayableId::AudioCdTrack { number },
@@ -219,7 +220,7 @@ impl ApplicationRuntime {
         let playing_disc_track = self
             .playback_state()
             .playable()
-            .is_some_and(|playable| playable.library_track_id().is_none());
+            .is_some_and(|playable| matches!(playable, PlayableId::AudioCdTrack { .. }));
         if playing_disc_track && let Some(service) = self.playback_service.as_deref() {
             let _ = service.stop();
         }

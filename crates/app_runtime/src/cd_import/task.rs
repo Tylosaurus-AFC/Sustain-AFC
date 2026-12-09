@@ -186,6 +186,7 @@ impl WorkerContext<'_> {
                 statistics: PlayStatistics::added_at(SystemTime::now()),
                 file_size_bytes,
                 has_embedded_artwork: Some(has_embedded_artwork),
+                checked: true,
                 file_modified_at: None,
             };
 
@@ -359,6 +360,7 @@ fn full_set_change(metadata: &TrackMetadata) -> MetadataChange {
         disc_total: set(&metadata.disc_total),
         year: set(&metadata.year),
         compilation: set(&metadata.compilation),
+        content_advisory: FieldChange::Unchanged,
         bpm: set(&metadata.bpm),
         key: set(&metadata.key),
         comments: set(&metadata.comments),
