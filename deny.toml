@@ -13,6 +13,9 @@ ignore = [
     # transitively via lofty 0.24. Track upstream migration to `pastey`
     # rather than monkey-patching here.
     "RUSTSEC-2024-0436",
+    # Sustain-AFC: chrono figura como sin mantenimiento (no es una vulnerabilidad). Lo usa
+    # sustain-metadata-remote para fechas de feeds; sustituirlo está en ROADMAP.md (deuda técnica).
+    "RUSTSEC-2026-0543",
 ]
 
 [licenses]

@@ -63,3 +63,4 @@ datos-locales/
 # Sustain300e: configuración privada del lanzador; nunca se empaqueta.
 /packaging/deb/privado.env
 afc/logs/
+afc/arbol-ci.tar

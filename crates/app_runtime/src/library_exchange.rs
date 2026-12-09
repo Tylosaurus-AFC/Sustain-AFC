@@ -494,6 +494,12 @@ con.close()
 ";
         let importer = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../herramientas-ipod/importar_itunes_a_sustain.py");
+        // Sustain300e: el importador es una herramienta interna que no forma parte de la
+        // distribución pública; sin él, esta comprobación cruzada no aplica.
+        if !importer.exists() {
+            eprintln!("omitida: falta {}", importer.display());
+            return;
+        }
         let status = std::process::Command::new("python3")
             .arg("-B")
             .arg("-c")

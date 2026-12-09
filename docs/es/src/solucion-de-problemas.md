@@ -32,3 +32,7 @@ Verifique que tenga instalado y activo el servicio de llavero de su escritorio (
 
 - Compruebe que el servicio `avahi-daemon` esté activo (`systemctl status avahi-daemon`).
 - Revise que su cortafuegos local permita tráfico mDNS (UDP 5353) y el puerto TCP de compartir dentro de su red local.
+
+## Paneles transparentes fuera de GNOME
+
+Algunos paneles (por ejemplo, Preferencias) usan colores con nombre del tema de GNOME/libadwaita, como `@window_bg_color`. En Debian 13 con GNOME se ven bien. En otros escritorios o temas GTK4 que no definan esos colores, el fondo del panel puede verse transparente. **No lo hemos probado fuera de GNOME.** Solución provisional: agregar en `~/.config/gtk-4.0/gtk.css` la línea `@define-color window_bg_color #f6f5f4;` (o un color oscuro si usas tema oscuro) y reiniciar Sustain-AFC.

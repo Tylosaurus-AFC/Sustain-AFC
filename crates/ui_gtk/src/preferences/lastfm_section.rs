@@ -123,7 +123,9 @@ pub(super) fn build(controller: SharedCommandController) -> gtk::Widget {
             last_sent = last_sent
         );
         if snapshot.error == Some(sustain_app_runtime::lastfm::Error::Credentials) {
-            text.push_str(&gettext("\nAdd api_key and shared_secret to lastfm.json, then connect. Existing ipod300e credentials are imported automatically."));
+            text.push_str(&gettext(
+                "\nAdd api_key and shared_secret to lastfm.json, then connect.",
+            ));
         } else if snapshot.error != previous_error
             && let Some(error) = snapshot.error
         {

@@ -78,7 +78,7 @@ impl EqualizerSettings {
 }
 
 /// Sustain300e: curvas clásicas de diez bandas, redondeadas a 0,1 dB.
-/// Referencia pública de valores: https://www.everappz.com/es/docs/howto/how-to-use-the-audio-equalizer-on-your-iphone-ipad-mac-with-evermusic-and-flacbox/
+/// Referencia pública de valores: <https://www.everappz.com/es/docs/howto/how-to-use-the-audio-equalizer-on-your-iphone-ipad-mac-with-evermusic-and-flacbox/>
 /// Nombres estables en inglés para la base; traducidos solo al mostrar.
 pub fn builtin_eq_presets() -> Vec<(&'static str, EqualizerCurve)> {
     const PRESETS: [(&str, [i16; 10]); 22] = [

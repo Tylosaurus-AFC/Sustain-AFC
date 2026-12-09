@@ -2,7 +2,7 @@
 
 Sustain-AFC prioritizes stability, data safety, and real-world daily usability on Linux over rapid feature churn.
 
-## Current Focus (`0.11.x` Beta)
+## Current Focus (`1.0.0` betas)
 
 - Stabilize the first public Debian 13 (`amd64`) `.deb` release.
 - Complete bilingual documentation (User Manual + Technical Book) and replace placeholder screenshots with clean, synthetic-library captures.
@@ -13,6 +13,7 @@ Sustain-AFC prioritizes stability, data safety, and real-world daily usability o
 
 - **iPod hardware breadth:** Community-verified reports for additional iPod Classic / Video / nano revisions, strictly gated by evidence.
 - **Packaging:** Cleaner Debian dependency hygiene and reproducible release builds; explore Flatpak or AppImage only if USB/iPod mount access remains reliable.
+- **Technical debt:** replace `chrono` (flagged unmaintained, RUSTSEC-2026-0543) in `sustain-metadata-remote`; physical verification of the open items listed in the Compatibility Matrix.
 - **Library & UI refinements:** Continued accessibility, keyboard navigation, and touch ergonomics improvements for compact laptop screens (1366×768 and up).
 
 ## Explicitly Out of Scope
