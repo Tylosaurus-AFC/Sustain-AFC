@@ -1,0 +1,29 @@
+name: Error / Bug
+description: Algo no funciona como se espera / Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "No incluyas rutas personales, tokens ni claves de Last.fm. / Do not include personal paths, tokens or Last.fm keys."
+  - type: input
+    id: version
+    attributes: {label: Versión / Version, placeholder: 1.0.0~beta.1}
+    validations: {required: true}
+  - type: input
+    id: sistema
+    attributes: {label: Distribución y escritorio / Distribution and desktop, placeholder: Debian 13, GNOME 48}
+    validations: {required: true}
+  - type: input
+    id: ipod
+    attributes: {label: Modelo de iPod (si aplica) / iPod model (if any)}
+  - type: textarea
+    id: pasos
+    attributes: {label: Pasos para reproducir / Steps to reproduce}
+    validations: {required: true}
+  - type: textarea
+    id: esperado
+    attributes: {label: Qué esperabas y qué pasó / Expected vs actual}
+    validations: {required: true}
+  - type: textarea
+    id: registro
+    attributes: {label: Registro / Log, render: text}
