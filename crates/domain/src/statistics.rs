@@ -3,6 +3,42 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::TrackId;
+
+/// Sustain300e: origen de un evento de reproducción registrado localmente.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum PlaySource {
+    Laptop,
+    Ipod,
+}
+
+impl PlaySource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Laptop => "laptop",
+            Self::Ipod => "ipod",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "laptop" => Some(Self::Laptop),
+            "ipod" => Some(Self::Ipod),
+            _ => None,
+        }
+    }
+}
+
+/// Sustain300e: evento de reproducción guardado en SQLite para estadísticas
+/// enriquecidas (tu año en música, rachas, redescubiertas y comparación con iPod).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PlayEvent {
+    pub track_id: TrackId,
+    pub played_at_unix: i64,
+    pub source: PlaySource,
+    pub play_count: u64,
+}
+
 /// A track's listening statistics.
 ///
 /// The library keeps their times to the whole second, which is what its

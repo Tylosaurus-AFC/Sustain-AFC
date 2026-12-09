@@ -16,6 +16,10 @@ pub struct SmartPlaylist {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SmartPlaylistRuleSet {
+    /// Sustain300e: filtro previo a las reglas y al límite.
+    pub checked_only: bool,
+    /// Sustain300e: selección persistente cuando se desactiva Actualizar en vivo.
+    pub frozen_track_ids: Option<Vec<crate::TrackId>>,
     pub match_kind: SmartPlaylistMatchKind,
     pub rules: Vec<SmartPlaylistRule>,
     pub limit: Option<SmartPlaylistLimit>,
@@ -26,15 +30,16 @@ impl SmartPlaylistRuleSet {
     /// tracks: a relative date rule reads the present, and a calendar
     /// date rule reads dates in the user's time zone.
     pub fn reads_the_time(&self) -> bool {
-        self.rules.iter().any(|rule| {
-            matches!(
-                rule,
-                SmartPlaylistRule::DateInLast { .. }
-                    | SmartPlaylistRule::DateNotInLast { .. }
-                    | SmartPlaylistRule::DateBefore { .. }
-                    | SmartPlaylistRule::DateAfter { .. }
-            )
-        })
+        self.frozen_track_ids.is_none()
+            && self.rules.iter().any(|rule| {
+                matches!(
+                    rule,
+                    SmartPlaylistRule::DateInLast { .. }
+                        | SmartPlaylistRule::DateNotInLast { .. }
+                        | SmartPlaylistRule::DateBefore { .. }
+                        | SmartPlaylistRule::DateAfter { .. }
+                )
+            })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -45,6 +50,8 @@ impl SmartPlaylistRuleSet {
 impl Default for SmartPlaylistRuleSet {
     fn default() -> Self {
         Self {
+            checked_only: false,
+            frozen_track_ids: None,
             match_kind: SmartPlaylistMatchKind::All,
             rules: Vec::new(),
             limit: None,
@@ -83,6 +90,12 @@ pub enum SmartPlaylistLimitSelection {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SmartPlaylistRule {
+    /// Sustain300e: CUALQUIERA de los bits de tipo iTunes (1 música, 4 podcast,
+    /// 8 audiolibro, 32 video musical); permite conservar grupos de medios.
+    MediaKind {
+        mask: u32,
+        equals: bool,
+    },
     Text {
         field: SmartPlaylistTextField,
         operator: SmartPlaylistTextOperator,
@@ -162,6 +175,8 @@ pub enum SmartPlaylistTextField {
     Genre,
     FileName,
     MusicalKey,
+    /// Sustain300e: el comentario (p. ej. la marca de lo bajado de YouTube).
+    Comment,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -211,6 +226,8 @@ pub struct SmartPlaylistBoolRule {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SmartPlaylistBoolField {
+    /// Sustain300e: regla de canción marcada.
+    Checked,
     HasLyrics,
 }
 

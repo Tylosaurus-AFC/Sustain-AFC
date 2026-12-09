@@ -16,6 +16,20 @@ use crate::{
 
 const SECONDS_PER_DAY: u64 = 86_400;
 
+// Sustain300e: respaldo para usuarios del dominio sin opciones persistentes.
+fn default_media_kind(track: &Track) -> u32 {
+    let extension = track
+        .location
+        .path()
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    crate::SongOptions::default().itunes_media_kind(
+        false,
+        extension.eq_ignore_ascii_case("m4v") || extension.eq_ignore_ascii_case("mp4"),
+    )
+}
+
 /// The tracks of `tracks` that `rules` select, as `clock` reads the
 /// current time and the user's calendar.
 pub fn matching_tracks<'a>(
@@ -35,12 +49,15 @@ pub fn track_matches_rule(track: &Track, rule: &SmartPlaylistRule, clock: &dyn C
     )
 }
 
+type MediaKindResolver<'a> = Box<dyn Fn(&Track) -> u32 + 'a>;
+
 /// A rule set ready to evaluate, for one evaluation pass: the present and
 /// the user's calendar are read once, so every rule and the limit agree
 /// on them, and each rule's constants — text needles search-normalized,
 /// relative-date windows resolved to instants — are resolved once, so
 /// evaluating a 10,000-track library does not redo that work per track.
 pub struct SmartPlaylistMatcher<'rules> {
+    media_kind: Option<MediaKindResolver<'rules>>,
     rule_set: &'rules SmartPlaylistRuleSet,
     now: SystemTime,
     calendar: Arc<dyn Calendar>,
@@ -53,6 +70,7 @@ impl<'rules> SmartPlaylistMatcher<'rules> {
     pub fn new(rule_set: &'rules SmartPlaylistRuleSet, clock: &dyn Clock) -> Self {
         let now = clock.now();
         Self {
+            media_kind: None,
             rule_set,
             now,
             calendar: clock.calendar(),
@@ -64,26 +82,49 @@ impl<'rules> SmartPlaylistMatcher<'rules> {
         }
     }
 
+    /// Sustain300e: el runtime resuelve las opciones persistentes separadas de Track.
+    pub fn with_media_kind(mut self, resolve: impl Fn(&Track) -> u32 + 'rules) -> Self {
+        self.media_kind = Some(Box::new(resolve));
+        self
+    }
+
     /// Whether `track` matches the rules, regardless of any limit. An
     /// empty rule set matches nothing.
     pub fn matches(&self, track: &Track) -> bool {
+        if let Some(ids) = &self.rule_set.frozen_track_ids {
+            return ids.contains(&track.id);
+        }
+        if self.rule_set.checked_only && !track.checked {
+            return false;
+        }
         if self.constants.is_empty() {
             return false;
         }
         let calendar = self.calendar.as_ref();
         let mut rules = self.rule_set.rules.iter().zip(&self.constants);
+        let matches = |rule: &SmartPlaylistRule, constants: &RuleConstants| {
+            if let SmartPlaylistRule::MediaKind { mask, equals } = rule {
+                let kind = self
+                    .media_kind
+                    .as_ref()
+                    .map_or_else(|| default_media_kind(track), |resolve| resolve(track));
+                return (kind & mask != 0) == *equals;
+            }
+            rule_matches(track, rule, constants, calendar)
+        };
         match self.rule_set.match_kind {
-            SmartPlaylistMatchKind::All => {
-                rules.all(|(rule, constants)| rule_matches(track, rule, constants, calendar))
-            }
-            SmartPlaylistMatchKind::Any => {
-                rules.any(|(rule, constants)| rule_matches(track, rule, constants, calendar))
-            }
+            SmartPlaylistMatchKind::All => rules.all(|(rule, constants)| matches(rule, constants)),
+            SmartPlaylistMatchKind::Any => rules.any(|(rule, constants)| matches(rule, constants)),
         }
     }
 
     /// The tracks of `tracks` the rule set selects, its limit applied.
     pub fn select<'a>(&self, tracks: &'a [Track]) -> Vec<&'a Track> {
+        // Sustain300e: conservar también el orden aleatorio y omitir pistas eliminadas.
+        if let Some(ids) = &self.rule_set.frozen_track_ids {
+            let by_id: std::collections::HashMap<_, _> = tracks.iter().map(|t| (t.id, t)).collect();
+            return ids.iter().filter_map(|id| by_id.get(id).copied()).collect();
+        }
         let mut matched: Vec<&Track> = tracks.iter().filter(|track| self.matches(track)).collect();
         if let Some(limit) = self.rule_set.limit {
             apply_limit(&mut matched, limit, self.now);
@@ -97,10 +138,11 @@ impl<'rules> SmartPlaylistMatcher<'rules> {
     /// rule's window. `None` when the selection cannot change until a
     /// track does.
     pub fn selection_changes_at(&self, tracks: &[Track]) -> Option<SystemTime> {
-        if !self
-            .constants
-            .iter()
-            .any(|constants| matches!(constants, RuleConstants::WindowStart(_)))
+        if self.rule_set.frozen_track_ids.is_some()
+            || !self
+                .constants
+                .iter()
+                .any(|constants| matches!(constants, RuleConstants::WindowStart(_)))
         {
             return None;
         }
@@ -117,6 +159,9 @@ impl<'rules> SmartPlaylistMatcher<'rules> {
     /// it depends on the time. A date before the window has left it for
     /// good, and an empty date never enters it.
     pub fn verdict_changes_at(&self, track: &Track) -> Option<SystemTime> {
+        if self.rule_set.frozen_track_ids.is_some() {
+            return None;
+        }
         self.rule_set
             .rules
             .iter()
@@ -149,6 +194,7 @@ enum RuleConstants {
 
 fn rule_constants(rule: &SmartPlaylistRule, now: SystemTime) -> RuleConstants {
     match rule {
+        SmartPlaylistRule::MediaKind { .. } => RuleConstants::None,
         SmartPlaylistRule::Text { value, .. } => {
             RuleConstants::TextNeedle(normalize_search_text(value))
         }
@@ -192,6 +238,9 @@ fn rule_matches(
     calendar: &dyn Calendar,
 ) -> bool {
     match rule {
+        SmartPlaylistRule::MediaKind { mask, equals } => {
+            (default_media_kind(track) & mask != 0) == *equals
+        }
         SmartPlaylistRule::Text {
             field, operator, ..
         } => {
@@ -251,6 +300,7 @@ fn window_start(constants: &RuleConstants) -> SystemTime {
 
 fn bool_field_value(track: &Track, field: SmartPlaylistBoolField) -> bool {
     match field {
+        SmartPlaylistBoolField::Checked => track.checked,
         SmartPlaylistBoolField::HasLyrics => track.has_lyrics(),
     }
 }
@@ -269,6 +319,7 @@ fn text_field_value(track: &Track, field: SmartPlaylistTextField) -> Option<&str
             .file_name()
             .and_then(|os_str| os_str.to_str()),
         SmartPlaylistTextField::MusicalKey => track.metadata.key.map(MusicalKey::short_code),
+        SmartPlaylistTextField::Comment => track.metadata.comments.as_deref(),
     }
 }
 

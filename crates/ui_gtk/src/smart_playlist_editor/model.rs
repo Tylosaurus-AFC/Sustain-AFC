@@ -13,6 +13,7 @@ use sustain_i18n::{gettext, pgettext, tr_format};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum EditorField {
+    MediaKind,
     Text(SmartPlaylistTextField),
     Number(SmartPlaylistNumberField),
     Rating,
@@ -32,6 +33,7 @@ pub(super) const EDITOR_FIELDS: &[EditorField] = &[
     EditorField::Text(SmartPlaylistTextField::Genre),
     EditorField::Text(SmartPlaylistTextField::FileName),
     EditorField::Text(SmartPlaylistTextField::MusicalKey),
+    EditorField::Text(SmartPlaylistTextField::Comment),
     EditorField::Rating,
     EditorField::Number(SmartPlaylistNumberField::Year),
     EditorField::Number(SmartPlaylistNumberField::PlayCount),
@@ -44,14 +46,18 @@ pub(super) const EDITOR_FIELDS: &[EditorField] = &[
     EditorField::Date(SmartPlaylistDateField::DateAdded),
     EditorField::Date(SmartPlaylistDateField::LastPlayed),
     EditorField::Date(SmartPlaylistDateField::LastSkipped),
+    EditorField::Bool(SmartPlaylistBoolField::Checked),
     EditorField::Bool(SmartPlaylistBoolField::HasLyrics),
     EditorField::FileStatus,
+    // Sustain300e: al final; la regla nueva sigue empezando por Artista.
+    EditorField::MediaKind,
 ];
 
 impl EditorField {
     /// The field's name in a rule row's first drop-down.
     pub(super) fn label(self) -> String {
         match self {
+            EditorField::MediaKind => gettext("Media type mask (1 music, 32 music video)"),
             EditorField::Text(SmartPlaylistTextField::Artist) => {
                 pgettext("smart playlist field", "Artist")
             }
@@ -75,6 +81,9 @@ impl EditorField {
             }
             EditorField::Text(SmartPlaylistTextField::MusicalKey) => {
                 pgettext("smart playlist field", "Music Key")
+            }
+            EditorField::Text(SmartPlaylistTextField::Comment) => {
+                pgettext("smart playlist field", "Comment")
             }
             EditorField::Rating => pgettext("smart playlist field", "Rating"),
             EditorField::Number(SmartPlaylistNumberField::Year) => {
@@ -110,6 +119,7 @@ impl EditorField {
             EditorField::Date(SmartPlaylistDateField::LastSkipped) => {
                 pgettext("smart playlist field", "Last Skipped")
             }
+            EditorField::Bool(SmartPlaylistBoolField::Checked) => gettext("Checked"),
             EditorField::Bool(SmartPlaylistBoolField::HasLyrics) => {
                 pgettext("smart playlist field", "Lyrics")
             }
@@ -271,6 +281,7 @@ const BOOL_OPERATORS: &[EditorOperator] = &[EditorOperator::BoolEqual];
 
 pub(super) fn operators_for_field(field: EditorField) -> &'static [EditorOperator] {
     match field {
+        EditorField::MediaKind => &[EditorOperator::NumberEqual, EditorOperator::NumberNotEqual],
         EditorField::Text(_) => TEXT_OPERATORS,
         EditorField::Number(_) => NUMBER_OPERATORS,
         EditorField::Rating => RATING_OPERATORS,
@@ -434,6 +445,14 @@ pub(super) fn extract_rule(
     value: &ValueInput,
 ) -> Result<SmartPlaylistRule, RuleError> {
     match (field, operator) {
+        (EditorField::MediaKind, EditorOperator::NumberEqual | EditorOperator::NumberNotEqual) => {
+            let mask =
+                u32::try_from(read_number(value)?).map_err(|_| RuleError::FieldOperatorMismatch)?;
+            Ok(SmartPlaylistRule::MediaKind {
+                mask,
+                equals: operator == EditorOperator::NumberEqual,
+            })
+        }
         (EditorField::Text(text_field), op) if matches!(op.value_kind(), ValueKind::Text) => {
             let raw = read_text(value)?;
             let trimmed = raw.trim();
@@ -626,6 +645,15 @@ pub(super) fn decompose_rule(
     rule: &SmartPlaylistRule,
 ) -> (EditorField, EditorOperator, ValueInput) {
     match rule {
+        SmartPlaylistRule::MediaKind { mask, equals } => (
+            EditorField::MediaKind,
+            if *equals {
+                EditorOperator::NumberEqual
+            } else {
+                EditorOperator::NumberNotEqual
+            },
+            ValueInput::Number(i64::from(*mask)),
+        ),
         SmartPlaylistRule::Text {
             field,
             operator,

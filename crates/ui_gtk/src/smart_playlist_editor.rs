@@ -340,9 +340,10 @@ pub(crate) fn open_smart_playlist_editor(
         .modal(true)
         .default_width(SMART_PLAYLIST_EDITOR_WIDTH + WINDOW_SHADOW_MARGIN * 2)
         .default_height(SMART_PLAYLIST_EDITOR_HEIGHT + WINDOW_SHADOW_MARGIN * 2)
-        .resizable(false)
+        .resizable(true)
         .build();
     window.add_css_class("app-window");
+    window.add_css_class("smart-playlist-editor");
 
     let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
     frame.add_css_class("preferences-frame");
@@ -373,6 +374,15 @@ pub(crate) fn open_smart_playlist_editor(
         SmartPlaylistEditorMode::Edit { rules, .. } => Some(rules),
     };
 
+    // Sustain300e: título, como los demás diálogos.
+    let heading = gtk::Label::new(Some(&match &mode {
+        SmartPlaylistEditorMode::Create { .. } => gettext("New Smart Playlist"),
+        SmartPlaylistEditorMode::Edit { .. } => gettext("Edit Smart Playlist"),
+    }));
+    heading.add_css_class("title-4");
+    heading.set_xalign(0.0);
+    content.append(&heading);
+
     let match_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let match_prefix = gtk::Label::new(Some(&gettext("Match")));
     let match_combo = gtk::DropDown::new(
@@ -397,7 +407,15 @@ pub(crate) fn open_smart_playlist_editor(
 
     let rules_container = gtk::Box::new(gtk::Orientation::Vertical, 6);
     rules_container.add_css_class("smart-playlist-rules");
-    content.append(&rules_container);
+    // Sustain300e: reglas desplazables para que los botones quepan en 1366x768.
+    let rules_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .min_content_height(100)
+        .max_content_height(240)
+        .propagate_natural_height(true)
+        .child(&rules_container)
+        .build();
+    content.append(&rules_scroll);
 
     let rule_rows: Rc<RefCell<Vec<RuleRow>>> = Rc::new(RefCell::new(Vec::new()));
     match initial_rules {
@@ -457,6 +475,12 @@ pub(crate) fn open_smart_playlist_editor(
     limit_row.append(&limit_unit);
     limit_row.append(&limit_selection_combo);
     content.append(&limit_row);
+    let checked_only = gtk::CheckButton::with_label(&gettext("Match only checked songs"));
+    checked_only.set_active(initial_rules.is_some_and(|rules| rules.checked_only));
+    content.append(&checked_only);
+    let live_updating = gtk::CheckButton::with_label(&gettext("Live updating"));
+    live_updating.set_active(initial_rules.is_none_or(|rules| rules.frozen_track_ids.is_none()));
+    content.append(&live_updating);
 
     let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
     spacer.set_vexpand(true);
@@ -505,7 +529,9 @@ pub(crate) fn open_smart_playlist_editor(
             &limit_selection,
         );
         match extraction {
-            Ok(rule_set) => {
+            Ok(mut rule_set) => {
+                rule_set.checked_only = checked_only.is_active();
+                rule_set.frozen_track_ids = (!live_updating.is_active()).then(Vec::new);
                 let command = match &mode {
                     SmartPlaylistEditorMode::Create { name } => {
                         let name = smart_playlist_name_for_create(
@@ -700,11 +726,26 @@ fn connect_row_buttons(
     });
 
     let rules_container_for_add = rules_container.downgrade();
+    let row_widget_for_add = row_widget.downgrade();
     buttons.add_button.connect_clicked(move |_| {
         if let (Some(rule_rows), Some(rules_container)) =
             (rule_rows.upgrade(), rules_container_for_add.upgrade())
         {
+            let Some(previous) = row_widget_for_add.upgrade() else {
+                return;
+            };
+            let Some(index) = rule_rows
+                .borrow()
+                .iter()
+                .position(|row| row.container == previous)
+            else {
+                return;
+            };
             append_rule_row(&rules_container, &rule_rows);
+            let mut rows = rule_rows.borrow_mut();
+            let added = rows.pop().expect("la fila acaba de insertarse");
+            rules_container.reorder_child_after(&added.container, Some(&previous));
+            rows.insert(index + 1, added);
         }
     });
 }
@@ -761,6 +802,8 @@ fn extract_rule_set(
     };
 
     Ok(SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: match_kind_from_combo(match_combo),
         rules,
         limit,
@@ -823,6 +866,118 @@ mod tests {
             _ => None,
         }
         .expect("a number rule shows a spin button")
+    }
+
+    // Sustain300e: el + de una fila agrega junto a ella, conservando el orden visible.
+    #[test]
+    fn plus_inserts_after_its_own_rule() {
+        crate::test_support::with_gtk(|| {
+            let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            let rows = Rc::new(RefCell::new(Vec::new()));
+            append_rule_row_with(&container, &rows, Some(&number_rule(2000)));
+            append_rule_row_with(&container, &rows, Some(&number_rule(2010)));
+            let first = rows.borrow()[0].container.clone();
+            let second = rows.borrow()[1].container.clone();
+            let add = crate::test_support::descendants(first.upcast_ref())
+                .into_iter()
+                .filter_map(|w| w.downcast::<gtk::Button>().ok())
+                .find(|b| b.tooltip_text().as_deref() == Some("Add rule"))
+                .expect("boton de agregar");
+            add.emit_clicked();
+            let rows = rows.borrow();
+            assert_eq!(rows.len(), 3);
+            assert_eq!(rows[0].container, first);
+            assert_eq!(rows[2].container, second);
+            assert_eq!(
+                first.next_sibling().as_ref(),
+                Some(rows[1].container.upcast_ref())
+            );
+            assert_eq!(
+                rows[1].container.next_sibling().as_ref(),
+                Some(second.upcast_ref())
+            );
+        });
+    }
+
+    // Sustain300e: muchas reglas siguen cabiendo y son accesibles en claro y oscuro.
+    #[test]
+    fn many_rules_fit_the_touch_screen_in_both_themes() {
+        crate::test_support::with_gtk(|| {
+            let settings = gtk::Settings::default().expect("dato de prueba valido");
+            let previous_dark = settings.is_gtk_application_prefer_dark_theme();
+            let previous_animations = settings.is_gtk_enable_animations();
+            settings.set_gtk_enable_animations(false);
+            for dark in [false, true] {
+                settings.set_gtk_application_prefer_dark_theme(dark);
+                let runtime = Rc::new(RefCell::new(ApplicationRuntime::new()));
+                let controller: SharedCommandController =
+                    Rc::new(UiCommandController::new(runtime));
+                let parent = gtk::Window::new();
+                open_smart_playlist_editor(
+                    &parent,
+                    controller,
+                    Rc::new(|| {}),
+                    SmartPlaylistEditorMode::Edit {
+                        smart_playlist_id: SmartPlaylistId::new(1).expect("dato de prueba valido"),
+                        name: "Synthetic".into(),
+                        rules: SmartPlaylistRuleSet {
+                            rules: vec![number_rule(2000); 20],
+                            ..Default::default()
+                        },
+                    },
+                );
+                let editor = gtk::Window::list_toplevels()
+                    .into_iter()
+                    .filter_map(|w| w.downcast::<gtk::Window>().ok())
+                    .find(|w| w.transient_for().as_ref() == Some(&parent))
+                    .expect("dato de prueba valido");
+                crate::test_support::wait_for_layout(&editor, || {
+                    (editor.width() > 0).then(|| (editor.width(), editor.height()))
+                });
+                assert!(
+                    editor.width() <= 1366 && editor.height() <= 700,
+                    "editor {}x{}",
+                    editor.width(),
+                    editor.height()
+                );
+                let scroll = crate::test_support::descendants(editor.upcast_ref())
+                    .into_iter()
+                    .filter_map(|w| w.downcast::<gtk::ScrolledWindow>().ok())
+                    .find(|scroll| {
+                        crate::test_support::descendants(scroll.upcast_ref())
+                            .iter()
+                            .any(|child| child.has_css_class("smart-playlist-rules"))
+                    })
+                    .expect("dato de prueba valido");
+                assert!(scroll.vadjustment().upper() > scroll.vadjustment().page_size());
+                let ok = button_labelled(editor.upcast_ref(), "OK").expect("dato de prueba valido");
+                assert!(ok.is_mapped());
+                let live = crate::test_support::descendants(editor.upcast_ref())
+                    .into_iter()
+                    .filter_map(|w| w.downcast::<gtk::CheckButton>().ok())
+                    .find(|w| w.label().as_deref() == Some("Live updating"))
+                    .expect("dato de prueba valido");
+                assert!(live.is_active());
+                let root = editor.child().expect("contenido del editor");
+                let paintable = gtk::WidgetPaintable::new(Some(&root));
+                let snapshot = gtk::Snapshot::new();
+                paintable.snapshot(&snapshot, f64::from(root.width()), f64::from(root.height()));
+                let node = snapshot.to_node().expect("dato de prueba valido");
+                editor
+                    .renderer()
+                    .expect("dato de prueba valido")
+                    .render_texture(&node, None)
+                    .save_to_png(format!(
+                        "/tmp/sustain-listas-ref-{}.png",
+                        if dark { "oscuro" } else { "claro" }
+                    ))
+                    .expect("dato de prueba valido");
+                editor.destroy();
+                parent.destroy();
+            }
+            settings.set_gtk_application_prefer_dark_theme(previous_dark);
+            settings.set_gtk_enable_animations(previous_animations);
+        });
     }
 
     #[test]
@@ -966,6 +1121,83 @@ mod tests {
             assert_eq!(shown.as_deref(), Some("A text rule needs a value."));
             assert!(editor.is_visible(), "the editor stays open on the rules");
             editor.destroy();
+        });
+    }
+    #[test]
+    fn many_rules_fit_the_screen_and_live_updating_can_be_disabled() {
+        crate::test_support::with_gtk(|| {
+            let runtime =
+                crate::test_support::runtime_with_tracks(vec![crate::test_support::track(
+                    1,
+                    "Test song",
+                )]);
+            let controller: SharedCommandController =
+                Rc::new(UiCommandController::new(runtime.clone()));
+            let rules = SmartPlaylistRuleSet {
+                rules: vec![number_rule(2000); 20],
+                ..SmartPlaylistRuleSet::default()
+            };
+            assert!(
+                controller.dispatch_succeeded(ApplicationCommand::CreateSmartPlaylist {
+                    name: "Prueba".to_owned(),
+                    parent_folder_id: None,
+                    rules: rules.clone(),
+                })
+            );
+            let id = runtime
+                .borrow()
+                .smart_playlists()
+                .last()
+                .expect("datos sintéticos válidos")
+                .id;
+            let parent = gtk::Window::new();
+            open_smart_playlist_editor(
+                &parent,
+                controller,
+                Rc::new(|| {}),
+                SmartPlaylistEditorMode::Edit {
+                    smart_playlist_id: id,
+                    name: "Prueba".to_owned(),
+                    rules,
+                },
+            );
+            let editor = gtk::Window::list_toplevels()
+                .into_iter()
+                .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+                .find(|window| window.transient_for().as_ref() == Some(&parent))
+                .expect("datos sintéticos válidos");
+            let context = glib::MainContext::default();
+            for _ in 0..50 {
+                while context.iteration(false) {}
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            assert!(editor.height() > 0 && editor.height() < 700);
+            assert!(editor.width() < 1366);
+            let live = crate::test_support::descendants(editor.upcast_ref())
+                .into_iter()
+                .filter_map(|widget| widget.downcast::<gtk::CheckButton>().ok())
+                .find(|check| check.label().as_deref() == Some("Live updating"))
+                .expect("datos sintéticos válidos");
+            assert!(live.is_active());
+            live.set_active(false);
+            let ok = button_labelled(editor.upcast_ref(), "OK").expect("datos sintéticos válidos");
+            let bounds = ok
+                .compute_bounds(&editor)
+                .expect("datos sintéticos válidos");
+            assert!(bounds.y() + bounds.height() <= editor.height() as f32);
+            ok.emit_clicked();
+            assert_eq!(
+                runtime
+                    .borrow()
+                    .smart_playlists()
+                    .iter()
+                    .find(|p| p.id == id)
+                    .expect("datos sintéticos válidos")
+                    .rules
+                    .frozen_track_ids,
+                Some(vec![])
+            );
+            parent.destroy();
         });
     }
 }

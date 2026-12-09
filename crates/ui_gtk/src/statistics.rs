@@ -31,20 +31,26 @@
 //! library change while it is on screen — never during cold start, so
 //! the startup budget covers only the cheap default Music page.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gtk::glib;
 use gtk::prelude::*;
 
 use sustain_app_runtime::{
-    DecadeCount, GenreBreakdown, GenreDistribution, GenrePlayCount, GenreRating,
-    QualityDistribution, QualityRange, YearCount, compute_library_statistics,
+    DecadeCount, DevicePlayComparison, GenreBreakdown, GenreDistribution, GenrePlayCount,
+    GenreRating, LibraryStatistics, ListeningStreak, LocalCalendarDate, QualityDistribution,
+    QualityRange, RankedDecadeStat, RankedStat, RankedTrackStat, RediscoveredTrack,
+    RichListeningStatistics, YearCount, YearInMusic, compute_library_statistics,
+    compute_rich_statistics,
 };
 use sustain_i18n::{gettext, ngettext, pgettext, plural_count, tr_format};
 
 use crate::STATUS_BAR_INSET;
 use crate::SharedRuntime;
 use crate::chart::{self, ChartBar, ChartColumn, ChartTone, ColumnSegment, DonutSlice};
+use crate::statistics_charts::{DeviceComparisonBar, MonthlyMinutesChart};
 use crate::status_bar::{duration_text, file_size_text, grouped};
 use crate::track_summary::TrackSummary;
 
@@ -59,6 +65,10 @@ pub(crate) struct StatisticsView {
     /// [`Self::refresh`].
     content: gtk::Box,
     runtime: SharedRuntime,
+    /// Sustain300e: año elegido en "Tu año en música" (`None` = año actual).
+    selected_year: Rc<Cell<Option<i32>>>,
+    /// Sustain300e: generación para descartar cálculos en segundo plano obsoletos.
+    generation: Rc<Cell<u64>>,
 }
 
 impl StatisticsView {
@@ -78,6 +88,8 @@ impl StatisticsView {
             scroller,
             content,
             runtime,
+            selected_year: Rc::new(Cell::new(None)),
+            generation: Rc::new(Cell::new(0)),
         }
     }
 
@@ -85,25 +97,25 @@ impl StatisticsView {
         self.scroller.clone()
     }
 
-    /// Rebuild the page from the current library. Cheap (one O(n) pass
-    /// plus a few dozen small widgets), so it runs on every switch to the
-    /// view rather than carrying dirty-flag bookkeeping — the figures are
-    /// always current.
+    /// Rebuild the page from the current library.
+    ///
+    /// Sustain300e: el cálculo de estadísticas (incluyendo la lectura de
+    /// `play_events` en SQLite) corre en un hilo aparte solo al abrir o
+    /// refrescar la vista, sin trabajo en reposo.
     pub(crate) fn refresh(&self) {
-        while let Some(child) = self.content.first_child() {
-            self.content.remove(&child);
-        }
+        let next_gen = self.generation.get().wrapping_add(1);
+        self.generation.set(next_gen);
 
-        let (stats, summary) = {
+        let (tracks, store) = {
             let runtime = self.runtime.borrow();
-            let tracks = runtime.library_tracks();
             (
-                compute_library_statistics(tracks, local_year),
-                TrackSummary::of_tracks(tracks),
+                runtime.library_tracks().to_vec(),
+                runtime.library_store_arc(),
             )
         };
 
-        if stats.total_tracks == 0 {
+        if tracks.is_empty() {
+            self.clear_content();
             let empty = gtk::Label::new(Some(&gettext(
                 "No statistics yet — add music to your library to see its breakdown here.",
             )));
@@ -114,8 +126,80 @@ impl StatisticsView {
             return;
         }
 
+        let requested_year = self.selected_year.get();
+        let now_unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_secs()).ok())
+            .unwrap_or(0);
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let events = store
+                .as_ref()
+                .and_then(|s| s.play_events().ok())
+                .unwrap_or_default();
+            let stats = compute_library_statistics(&tracks, local_year);
+            let summary = TrackSummary::of_tracks(&tracks);
+            let rich = compute_rich_statistics(
+                &tracks,
+                &events,
+                now_unix,
+                requested_year,
+                local_calendar_date,
+            );
+            let _ = tx.send((stats, summary, rich));
+        });
+
+        let view = self.clone();
+        glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+            if view.generation.get() != next_gen {
+                return glib::ControlFlow::Break;
+            }
+            match rx.try_recv() {
+                Ok((stats, summary, rich)) => {
+                    view.render(stats, summary, rich);
+                    glib::ControlFlow::Break
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+            }
+        });
+    }
+
+    fn clear_content(&self) {
+        while let Some(child) = self.content.first_child() {
+            self.content.remove(&child);
+        }
+        // Sustain300e: mismo título de vista que Listas y Duplicados, también sin datos.
+        let title = gtk::Label::new(Some(&gettext("Statistics")));
+        title.add_css_class("playlists-header-title");
+        title.set_xalign(0.0);
+        self.content.append(&title);
+    }
+
+    fn render(
+        &self,
+        stats: LibraryStatistics,
+        summary: TrackSummary,
+        rich: RichListeningStatistics,
+    ) {
+        self.clear_content();
+
         self.content
             .append(&headline_figures(&summary, stats.total_plays));
+
+        // Sustain300e: secciones enriquecidas (tu año en música, racha, iPod vs laptop, redescubiertas).
+        self.content
+            .append(&self.year_in_music_section(&rich.year_in_music, &rich.available_years));
+
+        self.content.append(&card_grid(&[
+            streak_section(&rich.listening_streak),
+            device_comparison_section(&rich.device_comparison),
+        ]));
+
+        self.content
+            .append(&rediscovered_section(&rich.rediscovered_tracks));
 
         // The donuts and the rankings each get their own grid: a homogeneous
         // grid sizes every tile to its tallest, so sharing one would stretch
@@ -137,6 +221,104 @@ impl StatisticsView {
             &stats.added_years,
             &stats.genre_distribution,
         ));
+    }
+
+    /// Sustain300e: tarjeta "Tu año en música" con selector de año, gráfica de
+    /// minutos por mes (`gtk::Snapshot`) y top artistas/canciones/géneros/décadas.
+    fn year_in_music_section(
+        &self,
+        year_stats: &YearInMusic,
+        available_years: &[i32],
+    ) -> gtk::Widget {
+        let card = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        card.add_css_class("statistics-card");
+        card.set_hexpand(true);
+
+        let header = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        header.set_hexpand(true);
+
+        let title = gtk::Label::new(Some(&tr_format!(
+            gettext("Your Year in Music — {year}"),
+            year = year_stats.year
+        )));
+        title.add_css_class("statistics-card-title");
+        title.set_xalign(0.0);
+        title.set_hexpand(true);
+        header.append(&title);
+
+        if available_years.len() > 1 {
+            // Sustain300e: los años se redistribuyen sin ensanchar la página.
+            let years_box = gtk::FlowBox::new();
+            years_box.set_selection_mode(gtk::SelectionMode::None);
+            years_box.set_column_spacing(6);
+            years_box.set_row_spacing(6);
+            years_box.set_max_children_per_line(6);
+            for &yr in available_years.iter().take(6) {
+                let btn = gtk::Button::with_label(&yr.to_string());
+                btn.add_css_class("statistics-year-pill");
+                if yr == year_stats.year {
+                    btn.add_css_class("suggested-action");
+                }
+                let view = self.clone();
+                btn.connect_clicked(move |_| {
+                    view.selected_year.set(Some(yr));
+                    view.refresh();
+                });
+                years_box.insert(&btn, -1);
+            }
+            header.append(&years_box);
+        }
+        card.append(&header);
+
+        let summary_text = tr_format!(
+            gettext("{plays} plays · {minutes} minutes listened"),
+            plays = grouped(year_stats.total_plays),
+            minutes = grouped(year_stats.total_minutes)
+        );
+        let subtitle = gtk::Label::new(Some(&summary_text));
+        subtitle.add_css_class("statistics-card-subtitle");
+        subtitle.set_xalign(0.0);
+        card.append(&subtitle);
+
+        let chart_heading = gtk::Label::new(Some(&gettext("Minutes Listened by Month")));
+        chart_heading.add_css_class("statistics-subsection-title");
+        chart_heading.set_xalign(0.0);
+        card.append(&chart_heading);
+
+        let month_labels = [
+            gettext("Jan"),
+            gettext("Feb"),
+            gettext("Mar"),
+            gettext("Apr"),
+            gettext("May"),
+            gettext("Jun"),
+            gettext("Jul"),
+            gettext("Aug"),
+            gettext("Sep"),
+            gettext("Oct"),
+            gettext("Nov"),
+            gettext("Dec"),
+        ];
+        let chart = MonthlyMinutesChart::new(year_stats.monthly_minutes, month_labels);
+        card.append(&chart);
+
+        if year_stats.total_plays == 0 {
+            let empty = gtk::Label::new(Some(&gettext("No plays recorded for this year yet.")));
+            empty.add_css_class("statistics-card-empty");
+            empty.set_xalign(0.0);
+            card.append(&empty);
+        } else {
+            card.append(&card_grid(&[
+                ranked_list_box(&gettext("Top Artists"), &year_stats.top_artists),
+                ranked_tracks_box(&gettext("Top Songs"), &year_stats.top_tracks),
+            ]));
+            card.append(&card_grid(&[
+                ranked_list_box(&gettext("Top Genres"), &year_stats.top_genres),
+                ranked_decades_box(&gettext("Top Decades"), &year_stats.top_decades),
+            ]));
+        }
+
+        card.upcast()
     }
 
     /// Rebuild only when the page is currently on screen. Used by the
@@ -186,6 +368,307 @@ fn local_year(time: SystemTime) -> Option<i32> {
         return Some(glib::DateTime::from_unix_local(seconds).ok()?.year());
     }
     Some(year)
+}
+
+/// Sustain300e: convierte un timestamp Unix a `(año, mes, día civil)` en hora local.
+fn local_calendar_date(seconds: i64) -> Option<LocalCalendarDate> {
+    if let Ok(dt) = glib::DateTime::from_unix_local(seconds) {
+        let year = dt.year();
+        let month = u8::try_from(dt.month()).ok()?;
+        let day = u32::try_from(dt.day_of_month()).ok()?;
+        let day_index = days_from_civil(i64::from(year), i64::from(month), i64::from(day));
+        return Some(LocalCalendarDate {
+            year,
+            month,
+            day_index,
+        });
+    }
+    let day_index = seconds.div_euclid(SECONDS_PER_DAY);
+    let (year, month, _) = utc_date(day_index)?;
+    Some(LocalCalendarDate {
+        year,
+        month: u8::try_from(month).ok()?,
+        day_index,
+    })
+}
+
+/// Algoritmo civil_from_days inverso (Howard Hinnant): días desde 1970-01-01.
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let m = if month > 2 { month - 3 } else { month + 9 };
+    let doy = (153 * m + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Sustain300e: sublista de ranking (artistas o géneros) dentro de "Tu año en música".
+fn ranked_list_box(title: &str, items: &[RankedStat]) -> gtk::Widget {
+    let box_ = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    box_.add_css_class("statistics-subcard");
+    box_.set_hexpand(true);
+
+    let heading = gtk::Label::new(Some(title));
+    heading.add_css_class("statistics-subsection-title");
+    heading.set_xalign(0.0);
+    box_.append(&heading);
+
+    if items.is_empty() {
+        let empty = gtk::Label::new(Some(&gettext("No data yet")));
+        empty.add_css_class("statistics-card-empty");
+        empty.set_xalign(0.0);
+        box_.append(&empty);
+        return box_.upcast();
+    }
+
+    for (idx, item) in items.iter().enumerate() {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.add_css_class("statistics-data-row");
+        let rank = gtk::Label::new(Some(&format!("{}.", idx + 1)));
+        rank.add_css_class("statistics-rank-num");
+        let name = gtk::Label::new(Some(&item.label));
+        name.set_xalign(0.0);
+        name.set_hexpand(true);
+        name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let value = gtk::Label::new(Some(&tr_format!(
+            gettext("{plays} plays"),
+            plays = grouped(item.plays)
+        )));
+        value.add_css_class("statistics-rank-value");
+        row.append(&rank);
+        row.append(&name);
+        row.append(&value);
+        box_.append(&row);
+    }
+
+    box_.upcast()
+}
+
+/// Sustain300e: sublista de top canciones dentro de "Tu año en música".
+fn ranked_tracks_box(title: &str, items: &[RankedTrackStat]) -> gtk::Widget {
+    let box_ = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    box_.add_css_class("statistics-subcard");
+    box_.set_hexpand(true);
+
+    let heading = gtk::Label::new(Some(title));
+    heading.add_css_class("statistics-subsection-title");
+    heading.set_xalign(0.0);
+    box_.append(&heading);
+
+    if items.is_empty() {
+        let empty = gtk::Label::new(Some(&gettext("No data yet")));
+        empty.add_css_class("statistics-card-empty");
+        empty.set_xalign(0.0);
+        box_.append(&empty);
+        return box_.upcast();
+    }
+
+    for (idx, item) in items.iter().enumerate() {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.add_css_class("statistics-data-row");
+        let rank = gtk::Label::new(Some(&format!("{}.", idx + 1)));
+        rank.add_css_class("statistics-rank-num");
+        let label_text = format!("{} — {}", item.title, item.artist);
+        let name = gtk::Label::new(Some(&label_text));
+        name.set_xalign(0.0);
+        name.set_hexpand(true);
+        name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let value = gtk::Label::new(Some(&tr_format!(
+            gettext("{plays} plays"),
+            plays = grouped(item.plays)
+        )));
+        value.add_css_class("statistics-rank-value");
+        row.append(&rank);
+        row.append(&name);
+        row.append(&value);
+        box_.append(&row);
+    }
+
+    box_.upcast()
+}
+
+/// Sustain300e: sublista de top décadas dentro de "Tu año en música".
+fn ranked_decades_box(title: &str, items: &[RankedDecadeStat]) -> gtk::Widget {
+    let box_ = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    box_.add_css_class("statistics-subcard");
+    box_.set_hexpand(true);
+
+    let heading = gtk::Label::new(Some(title));
+    heading.add_css_class("statistics-subsection-title");
+    heading.set_xalign(0.0);
+    box_.append(&heading);
+
+    if items.is_empty() {
+        let empty = gtk::Label::new(Some(&gettext("No data yet")));
+        empty.add_css_class("statistics-card-empty");
+        empty.set_xalign(0.0);
+        box_.append(&empty);
+        return box_.upcast();
+    }
+
+    for (idx, item) in items.iter().enumerate() {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.add_css_class("statistics-data-row");
+        let rank = gtk::Label::new(Some(&format!("{}.", idx + 1)));
+        rank.add_css_class("statistics-rank-num");
+        let decade_label = format!("{}s", item.decade);
+        let name = gtk::Label::new(Some(&decade_label));
+        name.set_xalign(0.0);
+        name.set_hexpand(true);
+        let value = gtk::Label::new(Some(&tr_format!(
+            gettext("{plays} plays"),
+            plays = grouped(item.plays)
+        )));
+        value.add_css_class("statistics-rank-value");
+        row.append(&rank);
+        row.append(&name);
+        row.append(&value);
+        box_.append(&row);
+    }
+
+    box_.upcast()
+}
+
+/// Sustain300e: tarjeta de racha de días escuchando música.
+fn streak_section(streak: &ListeningStreak) -> gtk::Widget {
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    card.add_css_class("statistics-card");
+    card.set_hexpand(true);
+
+    let title = gtk::Label::new(Some(&gettext("Listening Streak")));
+    title.add_css_class("statistics-card-title");
+    title.set_xalign(0.0);
+    card.append(&title);
+
+    let big = gtk::Label::new(Some(&tr_format!(
+        gettext("{days} days"),
+        days = streak.current_days
+    )));
+    big.add_css_class("statistics-big-number");
+    big.set_xalign(0.0);
+    card.append(&big);
+
+    let caption = gtk::Label::new(Some(&gettext("Current streak")));
+    caption.add_css_class("statistics-card-subtitle");
+    caption.set_xalign(0.0);
+    card.append(&caption);
+
+    let details = gtk::Label::new(Some(&tr_format!(
+        gettext("Longest streak: {longest} days · Active days: {active}"),
+        longest = streak.longest_days,
+        active = streak.active_days_total
+    )));
+    details.add_css_class("statistics-rank-value");
+    details.set_xalign(0.0);
+    details.set_wrap(true);
+    card.append(&details);
+
+    card.upcast()
+}
+
+/// Sustain300e: tarjeta de comparación de reproducciones iPod vs Laptop.
+fn device_comparison_section(comparison: &DevicePlayComparison) -> gtk::Widget {
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    card.add_css_class("statistics-card");
+    card.set_hexpand(true);
+
+    let title = gtk::Label::new(Some(&gettext("iPod vs Laptop")));
+    title.add_css_class("statistics-card-title");
+    title.set_xalign(0.0);
+    card.append(&title);
+
+    let bar = DeviceComparisonBar::new(comparison.laptop_plays, comparison.ipod_plays);
+    card.append(&bar);
+
+    let total = comparison
+        .laptop_plays
+        .saturating_add(comparison.ipod_plays);
+    let laptop_pct = if total > 0 {
+        (comparison.laptop_plays as f64 / total as f64 * 100.0).round() as u64
+    } else {
+        0
+    };
+    let ipod_pct = if total > 0 {
+        100u64.saturating_sub(laptop_pct)
+    } else {
+        0
+    };
+
+    let laptop_line = gtk::Label::new(Some(&tr_format!(
+        gettext("Laptop: {plays} plays ({pct}%) · {minutes} min"),
+        plays = grouped(comparison.laptop_plays),
+        pct = laptop_pct,
+        minutes = grouped(comparison.laptop_minutes)
+    )));
+    laptop_line.set_xalign(0.0);
+    laptop_line.set_wrap(true);
+    card.append(&laptop_line);
+
+    let ipod_line = gtk::Label::new(Some(&tr_format!(
+        gettext("iPod: {plays} plays ({pct}%) · {minutes} min"),
+        plays = grouped(comparison.ipod_plays),
+        pct = ipod_pct,
+        minutes = grouped(comparison.ipod_minutes)
+    )));
+    ipod_line.set_xalign(0.0);
+    ipod_line.set_wrap(true);
+    card.append(&ipod_line);
+
+    if !comparison.recorded_events {
+        let note = gtk::Label::new(Some(&gettext(
+            "Plays from your iPod and laptop will split here as you listen and sync.",
+        )));
+        note.add_css_class("statistics-card-empty");
+        note.set_xalign(0.0);
+        note.set_wrap(true);
+        card.append(&note);
+    }
+
+    card.upcast()
+}
+
+/// Sustain300e: tarjeta de canciones redescubiertas tras >= 90 días sin sonar.
+fn rediscovered_section(tracks: &[RediscoveredTrack]) -> gtk::Widget {
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    card.add_css_class("statistics-card");
+    card.set_hexpand(true);
+
+    let title = gtk::Label::new(Some(&gettext("Rediscovered Songs")));
+    title.add_css_class("statistics-card-title");
+    title.set_xalign(0.0);
+    card.append(&title);
+
+    if tracks.is_empty() {
+        let empty = gtk::Label::new(Some(&gettext(
+            "Songs you come back to after 90 or more days will appear here.",
+        )));
+        empty.add_css_class("statistics-card-empty");
+        empty.set_xalign(0.0);
+        empty.set_wrap(true);
+        card.append(&empty);
+        return card.upcast();
+    }
+
+    for track in tracks {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.add_css_class("statistics-data-row");
+        let label_text = format!("{} — {}", track.title, track.artist);
+        let name = gtk::Label::new(Some(&label_text));
+        name.set_xalign(0.0);
+        name.set_hexpand(true);
+        name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let badge = gtk::Label::new(Some(&tr_format!(
+            gettext("after {days} days"),
+            days = track.dormant_days
+        )));
+        badge.add_css_class("statistics-rank-value");
+        row.append(&name);
+        row.append(&badge);
+        card.append(&row);
+    }
+
+    card.upcast()
 }
 
 const SECONDS_PER_DAY: i64 = 86_400;

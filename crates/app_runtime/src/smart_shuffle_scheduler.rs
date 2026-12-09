@@ -141,6 +141,12 @@ impl SmartShuffleScheduler {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         std::thread::spawn(move || {
+            // Sustain300e: reconstruir la cache con prioridad baja.
+            let _trace = crate::startup_trace::task("reconstruir cache Smart Shuffle");
+            let _ = crate::priority::apply_to_current_thread(
+                crate::priority::NiceLevel::Background,
+                crate::priority::IoPriorityClass::Idle,
+            );
             // Snapshot + acoustics acquisition happen here, off the GTK
             // thread. The busy flag stays set through preparation *and*
             // the build so concurrent requests coalesce the whole time;
@@ -207,6 +213,7 @@ mod tests {
             statistics: PlayStatistics::default(),
             file_size_bytes: None,
             has_embedded_artwork: None,
+            checked: true,
             file_modified_at: None,
         }
     }

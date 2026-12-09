@@ -45,6 +45,8 @@ pub fn default_smart_playlists(starting_id: i64) -> Vec<SmartPlaylist> {
 
 fn recently_added_rules() -> SmartPlaylistRuleSet {
     SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::DateInLast {
             field: SmartPlaylistDateField::DateAdded,
@@ -56,6 +58,8 @@ fn recently_added_rules() -> SmartPlaylistRuleSet {
 
 fn recently_played_rules() -> SmartPlaylistRuleSet {
     SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::DateInLast {
             field: SmartPlaylistDateField::LastPlayed,
@@ -67,6 +71,8 @@ fn recently_played_rules() -> SmartPlaylistRuleSet {
 
 fn top_25_most_played_rules() -> SmartPlaylistRuleSet {
     SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::Number {
             field: SmartPlaylistNumberField::PlayCount,
@@ -82,6 +88,8 @@ fn top_25_most_played_rules() -> SmartPlaylistRuleSet {
 
 fn four_plus_stars_rules() -> SmartPlaylistRuleSet {
     SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::Rating {
             operator: SmartPlaylistNumberOperator::GreaterThanOrEqual,
@@ -93,6 +101,8 @@ fn four_plus_stars_rules() -> SmartPlaylistRuleSet {
 
 fn unplayed_rules() -> SmartPlaylistRuleSet {
     SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::Number {
             field: SmartPlaylistNumberField::PlayCount,
@@ -111,6 +121,8 @@ fn unplayed_rules() -> SmartPlaylistRuleSet {
 /// than `Number == 0`, and an unrated track is one at zero stars.
 fn missing_tags_rules() -> SmartPlaylistRuleSet {
     SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::Any,
         rules: vec![
             SmartPlaylistRule::TextIsEmpty {
@@ -139,6 +151,8 @@ fn missing_tags_rules() -> SmartPlaylistRuleSet {
 /// links — the working set for relocating or pruning them (#79).
 fn missing_files_rules() -> SmartPlaylistRuleSet {
     SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::FileIsMissing],
         limit: None,

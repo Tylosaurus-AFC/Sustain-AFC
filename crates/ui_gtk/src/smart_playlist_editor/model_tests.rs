@@ -185,6 +185,8 @@ fn extract_rule_date_in_last_uses_days() {
 #[test]
 fn automatic_name_for_single_text_rule_uses_trimmed_text_value() {
     let rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::Text {
             field: SmartPlaylistTextField::Artist,
@@ -203,6 +205,8 @@ fn automatic_name_for_single_text_rule_uses_trimmed_text_value() {
 #[test]
 fn automatic_name_for_single_text_rule_ignores_non_text_or_multi_rule_sets() {
     let multi = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![
             SmartPlaylistRule::Text {
@@ -217,6 +221,8 @@ fn automatic_name_for_single_text_rule_ignores_non_text_or_multi_rule_sets() {
         limit: None,
     };
     let non_text = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::TextIsPresent {
             field: SmartPlaylistTextField::Artist,
@@ -251,4 +257,14 @@ fn effective_value_kind_uses_rating_for_rating_field() {
         ),
         ValueKind::Number
     );
+}
+
+// Sustain300e: abrir y guardar el editor conserva la máscara importada.
+#[test]
+fn tipo_medio_se_conserva_en_editor() {
+    for equals in [true, false] {
+        let rule = SmartPlaylistRule::MediaKind { mask: 33, equals };
+        let (field, operator, value) = decompose_rule(&rule);
+        assert_eq!(extract_rule(field, operator, &value), Ok(rule));
+    }
 }

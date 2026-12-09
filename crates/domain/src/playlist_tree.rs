@@ -140,6 +140,8 @@ mod tests {
             parent_folder_id: parent,
             position,
             rules: SmartPlaylistRuleSet {
+                frozen_track_ids: None,
+                checked_only: false,
                 match_kind: SmartPlaylistMatchKind::All,
                 rules: Vec::new(),
                 limit: None,

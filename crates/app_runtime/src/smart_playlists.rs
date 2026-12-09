@@ -14,10 +14,11 @@ impl ApplicationRuntime {
         &mut self,
         name: String,
         parent_folder_id: Option<PlaylistFolderId>,
-        rules: SmartPlaylistRuleSet,
+        mut rules: SmartPlaylistRuleSet,
     ) -> ApplicationRuntimeResult<()> {
         let name = normalized_smart_playlist_name(name)?;
         validate_rule_set(&rules)?;
+        self.freeze_smart_playlist_selection(&mut rules);
         let library_store = self.library_store()?;
         playlist_items::ensure_parent_folder_exists(library_store, parent_folder_id)?;
         let position = playlist_items::next_sibling_position(library_store, parent_folder_id)?;
@@ -41,7 +42,7 @@ impl ApplicationRuntime {
         &mut self,
         smart_playlist_id: SmartPlaylistId,
         name: String,
-        rules: SmartPlaylistRuleSet,
+        mut rules: SmartPlaylistRuleSet,
     ) -> ApplicationRuntimeResult<()> {
         let name = normalized_smart_playlist_name(name)?;
         validate_rule_set(&rules)?;
@@ -53,12 +54,29 @@ impl ApplicationRuntime {
             return Err(ApplicationRuntimeError::SmartPlaylistNotFound);
         };
 
+        // Sustain300e: renombrar sin editar reglas conserva también una lista fija vacía.
+        if smart_playlist.rules != rules {
+            self.freeze_smart_playlist_selection(&mut rules);
+        }
         smart_playlist.name = name;
         smart_playlist.rules = rules;
         library_store
             .save_smart_playlist(smart_playlist)
             .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
         self.reload_playlist_state()
+    }
+
+    fn freeze_smart_playlist_selection(&self, rules: &mut SmartPlaylistRuleSet) {
+        // Sustain300e: guardar reglas calcula una sola vez la selección desactivada.
+        if rules.frozen_track_ids.take().is_some() {
+            let ids = sustain_domain::SmartPlaylistMatcher::new(rules, self.clock.as_ref())
+                .with_media_kind(|track| self.smart_media_kind(track))
+                .select(&self.library_tracks)
+                .into_iter()
+                .map(|track| track.id)
+                .collect();
+            rules.frozen_track_ids = Some(ids);
+        }
     }
 
     pub(super) fn delete_smart_playlist(

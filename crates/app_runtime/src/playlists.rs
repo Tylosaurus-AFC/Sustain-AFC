@@ -13,6 +13,39 @@ use crate::{
 };
 
 impl ApplicationRuntime {
+    /// Sustain300e: importa una lista resuelta conservando orden y repeticiones.
+    pub fn import_exchange_playlist(
+        &mut self,
+        list: &crate::library_exchange::ImportedPlaylist,
+    ) -> ApplicationRuntimeResult<()> {
+        self.ensure_tracks_are_in_library(&list.tracks)?;
+        let store = self.library_store()?;
+        let playlists = store
+            .playlists()
+            .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+        let id = next_playlist_id(&playlists)?;
+        let playlist = Playlist {
+            id,
+            name: normalized_playlist_name(list.name.clone())?,
+            parent_folder_id: None,
+            position: playlist_items::next_sibling_position(store, None)?,
+            entries: list
+                .tracks
+                .iter()
+                .enumerate()
+                .map(|(position, track_id)| PlaylistEntry {
+                    playlist_id: id,
+                    track_id: *track_id,
+                    position: position as u32,
+                })
+                .collect(),
+        };
+        store
+            .save_playlist(playlist)
+            .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+        self.reload_playlist_state()
+    }
+
     pub(super) fn create_playlist(
         &mut self,
         name: String,
@@ -212,6 +245,7 @@ impl ApplicationRuntime {
         self.smart_playlists = smart_playlists;
         // Tracks added to the playlist being played join its queue.
         self.refresh_playback_queue_track_ids();
+        self.refresh_sharing_catalogue();
         Ok(())
     }
 

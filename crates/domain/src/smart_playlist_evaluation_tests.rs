@@ -20,6 +20,60 @@ fn unix(seconds: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
 }
 
+// Sustain300e: la máscara conserva el OR de medios dentro del AND con la fecha.
+#[test]
+fn medios_y_fecha_excluyen_podcast_y_aplican_limite_despues() {
+    let clock = UtcClock(unix(10_000_000));
+    let tracks: Vec<_> = (1..=5)
+        .map(|id| {
+            let mut t = track(id, None, 0, None);
+            t.statistics.date_added_at = Some(unix(10_000_000 - 86400));
+            t
+        })
+        .collect();
+    let rules = SmartPlaylistRuleSet {
+        rules: vec![
+            SmartPlaylistRule::MediaKind {
+                mask: 33,
+                equals: true,
+            },
+            SmartPlaylistRule::DateInLast {
+                field: SmartPlaylistDateField::DateAdded,
+                days: NonZeroU32::new(30).expect("días"),
+            },
+        ],
+        limit: Some(SmartPlaylistLimit {
+            count: NonZeroU32::new(2).expect("límite"),
+            selection: SmartPlaylistLimitSelection::TitleAscending,
+        }),
+        ..Default::default()
+    };
+    let kinds = [4, 8, 2, 1, 32];
+    let matcher = SmartPlaylistMatcher::new(&rules, &clock)
+        .with_media_kind(|t| kinds[(t.id.get() - 1) as usize]);
+    let selected: Vec<_> = matcher.select(&tracks).iter().map(|t| t.id.get()).collect();
+    assert_eq!(selected, vec![4, 5]);
+    let mut old = tracks[3].clone();
+    old.statistics.date_added_at = Some(unix(1_000));
+    assert!(!matcher.matches(&old));
+    old.statistics.date_added_at = None;
+    assert!(!matcher.matches(&old));
+    let excluded = SmartPlaylistRuleSet {
+        rules: vec![SmartPlaylistRule::MediaKind {
+            mask: 33,
+            equals: false,
+        }],
+        ..Default::default()
+    };
+    assert_eq!(
+        SmartPlaylistMatcher::new(&excluded, &clock)
+            .with_media_kind(|t| kinds[(t.id.get() - 1) as usize])
+            .select(&tracks)
+            .len(),
+        3
+    );
+}
+
 /// A clock stopped at an instant, reading its days in UTC.
 struct UtcClock(SystemTime);
 
@@ -78,6 +132,7 @@ fn track(id: i64, genre: Option<&str>, play_count: u64, year: Option<i32>) -> Tr
         },
         file_size_bytes: None,
         has_embedded_artwork: None,
+        checked: true,
         file_modified_at: None,
     }
 }
@@ -283,6 +338,8 @@ fn date_not_in_last_treats_missing_date_as_matching() {
 fn match_all_requires_every_rule_to_match() {
     let track = track(1, Some("Jazz"), 5, Some(1995));
     let rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![
             SmartPlaylistRule::Text {
@@ -306,6 +363,8 @@ fn match_all_requires_every_rule_to_match() {
 fn match_any_passes_when_one_rule_matches() {
     let track = track(1, Some("Jazz"), 0, Some(2010));
     let rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::Any,
         rules: vec![
             SmartPlaylistRule::Text {
@@ -329,6 +388,8 @@ fn match_any_passes_when_one_rule_matches() {
 fn empty_rule_set_matches_nothing() {
     let track = track(1, Some("Jazz"), 0, None);
     let rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: Vec::new(),
         limit: None,
@@ -350,6 +411,8 @@ fn limit_truncates_to_count_after_sorting_by_play_count() {
     }
 
     let rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::Text {
             field: SmartPlaylistTextField::Genre,
@@ -378,6 +441,8 @@ fn limit_sorted_by_title_folds_accents_like_search() {
     tracks[1].metadata.title = Some("Zebra".to_owned());
 
     let rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::Text {
             field: SmartPlaylistTextField::Genre,
@@ -408,6 +473,8 @@ fn limit_sorted_by_most_recently_added_puts_newer_first() {
     tracks[2].statistics.date_added_at = Some(unix(200));
 
     let rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::Text {
             field: SmartPlaylistTextField::Genre,
@@ -436,6 +503,8 @@ fn random_limit_order_is_seeded_by_the_injected_clock() {
         track(5, Some("Jazz"), 0, None),
     ];
     let rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::Text {
             field: SmartPlaylistTextField::Genre,
@@ -613,6 +682,8 @@ impl Clock for TickingClock {
 fn every_rule_of_a_pass_reads_the_same_present() {
     let days = NonZeroU32::new(1).expect("positive days");
     let rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![
             SmartPlaylistRule::DateInLast {
@@ -640,6 +711,8 @@ fn every_rule_of_a_pass_reads_the_same_present() {
 #[test]
 fn a_pass_reads_the_users_calendar_once_for_every_track() {
     let rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::DateBefore {
             field: SmartPlaylistDateField::DateAdded,
@@ -680,6 +753,8 @@ fn played_rule(in_last: bool, days: u32) -> SmartPlaylistRule {
 
 fn rule_set(rules: Vec<SmartPlaylistRule>) -> SmartPlaylistRuleSet {
     SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::Any,
         rules,
         limit: None,
@@ -740,4 +815,109 @@ fn a_selection_without_relative_rules_never_changes_with_time() {
         matcher.selection_changes_at(&[played_at(1, Some(999_999))]),
         None
     );
+}
+
+#[test]
+fn checked_rule_and_checked_only_filter_precede_any_match_and_limit() {
+    let mut a = track(1, Some("Rock"), 50, Some(2020));
+    let b = track(2, Some("Rock"), 1, Some(2020));
+    a.checked = false;
+    let rule = SmartPlaylistRule::Bool(SmartPlaylistBoolRule {
+        field: SmartPlaylistBoolField::Checked,
+        equals: false,
+    });
+    let clock = UtcClock(unix(100));
+    assert!(track_matches_rule(&a, &rule, &clock));
+    assert!(!track_matches_rule(&b, &rule, &clock));
+    let tracks = [a, b];
+    let mut rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: true,
+        match_kind: SmartPlaylistMatchKind::Any,
+        rules: vec![
+            rule,
+            SmartPlaylistRule::Number {
+                field: SmartPlaylistNumberField::Year,
+                operator: SmartPlaylistNumberOperator::Equal,
+                value: 2020,
+            },
+        ],
+        limit: Some(SmartPlaylistLimit {
+            count: NonZeroU32::new(1).expect("one"),
+            selection: SmartPlaylistLimitSelection::MostOftenPlayed,
+        }),
+    };
+    assert_eq!(matching_tracks(&tracks, &rules, &clock)[0].id, tracks[1].id);
+    rules.checked_only = false;
+    assert_eq!(matching_tracks(&tracks, &rules, &clock)[0].id, tracks[0].id);
+}
+
+// Sustain300e: la selección fija conserva el orden e ignora cambios en etiquetas y reloj.
+#[test]
+fn frozen_selection_keeps_order_and_skips_deleted_tracks() {
+    let tracks = vec![track(1, None, 0, None), track(2, None, 0, None)];
+    let ids = [2, 99, 1]
+        .map(|id| TrackId::new(id).expect("datos sintéticos válidos"))
+        .to_vec();
+    let mut rules = SmartPlaylistRuleSet {
+        frozen_track_ids: Some(ids),
+        checked_only: true,
+        rules: vec![SmartPlaylistRule::DateInLast {
+            field: SmartPlaylistDateField::LastPlayed,
+            days: NonZeroU32::new(1).expect("datos sintéticos válidos"),
+        }],
+        limit: Some(SmartPlaylistLimit {
+            count: NonZeroU32::new(1).expect("datos sintéticos válidos"),
+            selection: SmartPlaylistLimitSelection::Random,
+        }),
+        ..SmartPlaylistRuleSet::default()
+    };
+    let clock = UtcClock(unix(100_000));
+    assert_eq!(
+        matching_tracks(&tracks, &rules, &clock)
+            .iter()
+            .map(|t| t.id.get())
+            .collect::<Vec<_>>(),
+        vec![2, 1]
+    );
+    assert!(!rules.reads_the_time());
+    assert!(
+        SmartPlaylistMatcher::new(&rules, &clock)
+            .selection_changes_at(&tracks)
+            .is_none()
+    );
+    rules.frozen_track_ids = Some(Vec::new());
+    assert!(matching_tracks(&tracks, &rules, &clock).is_empty());
+    rules.frozen_track_ids = None;
+    assert!(rules.reads_the_time());
+    assert!(matching_tracks(&tracks, &rules, &clock).is_empty());
+}
+
+// Sustain300e: una lista congelada conserva miembros y orden, aunque cambien sus etiquetas.
+#[test]
+fn frozen_selection_keeps_order_ignores_edits_and_omits_deleted_tracks() {
+    let tracks = vec![
+        track(1, Some("Pop"), 0, None),
+        track(2, Some("Rock"), 0, None),
+    ];
+    let rules = SmartPlaylistRuleSet {
+        frozen_track_ids: Some(vec![
+            tracks[1].id,
+            TrackId::new(99).expect("dato de prueba valido"),
+            tracks[0].id,
+        ]),
+        checked_only: true,
+        ..Default::default()
+    };
+    let matcher = SmartPlaylistMatcher::new(&rules, &UtcClock(unix(100)));
+    let ids: Vec<_> = matcher.select(&tracks).iter().map(|t| t.id).collect();
+    assert_eq!(ids, vec![tracks[1].id, tracks[0].id]);
+    assert!(matcher.matches(&tracks[0]));
+    assert_eq!(matcher.selection_changes_at(&tracks), None);
+    assert!(!rules.reads_the_time());
+    let empty = SmartPlaylistRuleSet {
+        frozen_track_ids: Some(Vec::new()),
+        ..rules.clone()
+    };
+    assert!(matching_tracks(&tracks, &empty, &UtcClock(unix(200))).is_empty());
 }
