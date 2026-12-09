@@ -4,7 +4,7 @@
 
 This book serves two purposes at once:
 
-1. **User Manual:** a step-by-step guide to installing Sustain-AFC, importing your music (or migrating an existing iTunes library), playing and organizing tracks, and syncing classic iPods safely. It does not assume prior knowledge of iTunes, advanced Linux, Rust, or SQLite.
+1. **User Manual:** a step-by-step guide to installing Sustain-AFC, adding your music and importing iTunes playlists, playing and organizing tracks, and syncing classic iPods safely. It does not assume prior knowledge of iTunes, advanced Linux, Rust, or SQLite.
 2. **Technical Book (*Anatomy of a Music Manager*):** an honest look inside every subsystem — the architecture, design trade-offs, hardware bugs found on real iPods, and the evidence behind every feature.
 
 ![Main window of Sustain-AFC with a synthetic sample library](assets/capturas/ventana-principal.png)

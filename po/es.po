@@ -4586,8 +4586,8 @@ msgstr "{count} canciones (no hay suficientes parecidas en tu biblioteca para m�
 msgid "{count} songs, without Internet."
 msgstr "{count} canciones, sin Internet."
 
-msgid "This song has no Genius data yet. Update them with herramientas-ipod/genius_datos.py (new songs enter on the next update)."
-msgstr "Esta canción aún no tiene datos de Genius. Actualízalos con herramientas-ipod/genius_datos.py (las canciones nuevas entran en la siguiente actualización)."
+msgid "This song has no Genius data yet. Run the installed Genius updater (see the Genius manual). New songs enter on the next update."
+msgstr "Esta canción aún no tiene datos de Genius. Ejecuta el actualizador de Genius instalado (consulta el manual de Genius). Las canciones nuevas entran en la siguiente actualización."
 
 msgid "Genius is not available: {error}"
 msgstr "Genius no está disponible: {error}"

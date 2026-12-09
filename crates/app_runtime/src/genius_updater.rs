@@ -99,8 +99,42 @@ impl GeniusUpdateConfig {
             pause_file,
             use_nice: Path::new("/usr/bin/nice").is_file(),
             use_ionice: Path::new("/usr/bin/ionice").is_file(),
-            extra_env: Vec::new(),
+            // Sustain300e: los ayudantes reciben la misma identidad y aislamiento que la app.
+            extra_env: [
+                (
+                    "SUSTAIN_XDG_NAME",
+                    Some(PathBuf::from(sustain_domain::identity::XDG_NAME)),
+                ),
+                (
+                    "SUSTAIN_GENIUS_CONFIG_DIR",
+                    sustain_domain::identity::config_dir(),
+                ),
+                (
+                    "SUSTAIN_GENIUS_CACHE_DIR",
+                    sustain_domain::identity::cache_dir(),
+                ),
+                (
+                    "SUSTAIN_GENIUS_DATABASE",
+                    sustain_library_store::default_database_path(),
+                ),
+            ]
+            .into_iter()
+            .filter_map(|(key, path)| {
+                path.map(|path| (key.to_string(), path.to_string_lossy().into_owned()))
+            })
+            .collect(),
         }
+    }
+
+    /// Sustain300e: respetar --database y --local-scope al leer la biblioteca.
+    pub fn with_database(mut self, path: &Path) -> Self {
+        self.extra_env
+            .retain(|(key, _)| key != "SUSTAIN_GENIUS_DATABASE");
+        self.extra_env.push((
+            "SUSTAIN_GENIUS_DATABASE".into(),
+            path.to_string_lossy().into_owned(),
+        ));
+        self
     }
 }
 
@@ -115,10 +149,16 @@ fn resolve_script_path(data_dir: &Path) -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let mut candidates = vec![PathBuf::from(format!(
-        "/usr/lib/{}/genius-actualizar",
-        sustain_domain::identity::XDG_NAME
-    ))];
+    let mut candidates = vec![
+        PathBuf::from(format!(
+            "/usr/lib/{}/genius/genius_actualizar.sh",
+            sustain_domain::identity::XDG_NAME
+        )),
+        PathBuf::from(format!(
+            "/usr/lib/{}/genius-actualizar",
+            sustain_domain::identity::XDG_NAME
+        )),
+    ];
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
@@ -128,6 +168,7 @@ fn resolve_script_path(data_dir: &Path) -> Option<PathBuf> {
         )));
     }
     if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("tools/genius/genius_actualizar.sh"));
         candidates.push(cwd.join("herramientas-ipod/genius_actualizar.sh"));
     }
     candidates.push(data_dir.join("herramientas-ipod/genius_actualizar.sh"));
@@ -181,6 +222,7 @@ pub fn build_update_command(
     };
 
     cmd.env("SUSTAIN300E_DIR", data_dir)
+        .env("SUSTAIN_GENIUS_DATA_DIR", data_dir)
         .env("GENIUS_AUTO", "1")
         .env("GENIUS_PAUSA_ARCHIVO", pause_file)
         .env("OMP_NUM_THREADS", "1")
@@ -557,7 +599,24 @@ mod tests {
             .collect();
         assert!(envs.contains(&("OMP_NUM_THREADS".into(), "1".into())));
         assert!(envs.contains(&("GENIUS_AUTO".into(), "1".into())));
+        assert!(envs.contains(&("SUSTAIN_GENIUS_DATA_DIR".into(), "/tmp/datos".into())));
         assert!(envs.contains(&("GENIUS_PAUSA_ARCHIVO".into(), "/tmp/datos/.pausa".into())));
+    }
+
+    #[test]
+    fn la_biblioteca_abierta_reemplaza_la_ruta_por_omision() {
+        let mut config = test_config(Path::new("/tmp/auxiliary"), None);
+        config
+            .extra_env
+            .push(("SUSTAIN_GENIUS_DATABASE".into(), "/tmp/otra.sqlite".into()));
+        let config = config.with_database(Path::new("/tmp/scope/sustain.sqlite"));
+        let databases: Vec<_> = config
+            .extra_env
+            .iter()
+            .filter(|(key, _)| key == "SUSTAIN_GENIUS_DATABASE")
+            .collect();
+        assert_eq!(databases.len(), 1);
+        assert_eq!(databases[0].1, "/tmp/scope/sustain.sqlite");
     }
 
     #[test]

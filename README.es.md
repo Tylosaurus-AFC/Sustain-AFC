@@ -14,7 +14,7 @@
 
 ---
 
-**Sustain-AFC** es un gestor de biblioteca musical, reproductor y suite de sincronización para iPod nativo de Linux, escrito en Rust con GTK4 y GStreamer. Está pensado para quienes son dueños de sus archivos de música locales, valoran sus contadores de reproducción, estrellas y listas inteligentes, y siguen usando iPods clásicos sin suscripciones en la nube, telemetría ni cuentas obligatorias.
+**Sustain-AFC** es un gestor de biblioteca musical, reproductor y suite de sincronización para iPod nativo de Linux, escrito en Rust con GTK4 y GStreamer. Está pensado para ti si conservas archivos de música locales, valoras tus contadores de reproducción, estrellas y listas inteligentes, y sigues usando iPods clásicos sin suscripciones en la nube, telemetría ni cuentas obligatorias.
 
 ## Procedencia
 
@@ -35,17 +35,17 @@ La atribución completa y el límite exacto entre el Sustain original y nuestras
 ## Filosofía
 
 - **Primero local:** SQLite es la fuente de verdad de tu biblioteca, valoraciones, listas y estadísticas de escucha. Tus archivos siguen siendo tuyos.
-- **Sin candados ni rastreo:** Funciona sin conexión por omisión. Sin anuncios, sin cuentas, sin telemetría. Las integraciones en línea (Last.fm, MusicBrainz, AcoustID, LRClib) son estrictamente opcionales.
+- **Sin candados ni rastreo:** Funciona sin conexión por omisión. Sin anuncios, sin cuentas obligatorias, sin telemetría. Las integraciones en línea (Last.fm, MusicBrainz, AcoustID, LRClib) son estrictamente opcionales.
 - **Valores por omisión conservadores:** Sustain-AFC no reescribe tu iPod, no reorganiza tus carpetas ni borra duplicados a menos que se lo pidas explícitamente.
 - **Compatibilidad honesta:** Documentamos qué se ha probado físicamente, qué se verificó solo en código o estructura y qué no está soportado.
 
 ## Funciones principales
 
 - **Vistas clásicas de biblioteca:** Tabla densa y ordenable de Canciones, cuadrícula de Álbumes y **Cover Flow**, discografías por Artistas, Géneros y Compositores, navegador de columnas y valoración con estrellas (incluyendo valoración de álbum).
-- **Listas y listas inteligentes:** Listas manuales, carpetas, importación desde XML de iTunes, reglas anidadas (grupos todas/cualquiera), fechas relativas, actualización en vivo e importación/exportación en JSON.
+- **Listas y listas inteligentes:** Listas manuales, carpetas, importación de listas XML de iTunes (vinculadas con canciones ya indexadas), reglas anidadas (grupos todas/cualquiera), fechas relativas, actualización en vivo e importación/exportación en JSON.
 - **Reproducción y DSP:** Reproducción nativa con GStreamer (FLAC, ALAC, AAC, MP3, Ogg, Opus, WAV), reproducción sin pausas (*gapless*), ReplayGain / Sound Check, ecualizador de 10 bandas, visualizador a pantalla completa y salida a Google Cast.
 - **Genius y Genius Mixes:** Motor local de similitud y mezclas continuas que funcionan sin conexión en el escritorio y se exportan a los iPods compatibles.
-- **Sincronización con iPod:** Sincronización bidireccional de reproducciones, saltos y estrellas; transcodificación al vuelo con caché (por ejemplo, de FLAC/ALAC a AAC); proyección de Sound Check; generación de VoiceOver (shuffle 4G); vista previa y respaldos automáticos antes de escribir.
+- **Sincronización con iPod:** Importación de reproducciones, saltos y valoraciones admitidas durante la sincronización (shuffle no tiene estrellas); transcodificación al vuelo con caché (por ejemplo, de FLAC/ALAC a AAC); proyección de Sound Check; generación de VoiceOver (shuffle 4G); vista previa y respaldos automáticos antes de escribir.
 - **Más allá de la música:** Podcasts, audiolibros, videos musicales, notas de voz (excluidas de Last.fm e iPod), importación y grabación de CD, scrobbling integrado a Last.fm y biblioteca compartida en red local (DAAP).
 
 ## Plataforma e iPods admitidos
@@ -55,7 +55,9 @@ La atribución completa y el límite exacto entre el Sustain original y nuestras
 
 ## Descarga e instalación (Debian 13 `amd64`)
 
-Descarga el paquete `.deb` más reciente desde [GitHub Releases](https://github.com/Tylosaurus-AFC/Sustain-AFC/releases) e instálalo con `apt` para que resuelva automáticamente las dependencias (GTK4, GStreamer, Avahi, etc.):
+Versión documentada: **1.0.0-beta.1** (beta). Instala solo el archivo de la versión que quieras; evita que el comodín incluya varios paquetes de versiones distintas.
+
+Descarga el paquete `.deb` más reciente desde [GitHub Releases](https://github.com/Tylosaurus-AFC/Sustain-AFC/releases) e instálalo con `apt` para que resuelva automáticamente las dependencias obligatorias (GTK4, GStreamer, etc.):
 
 ```bash
 sudo apt install ./sustain-afc_*.deb
@@ -67,7 +69,9 @@ Para actualizar, instala el `.deb` nuevo del mismo modo. Para desinstalar:
 sudo apt remove sustain-afc
 ```
 
-Consulta la guía de [Primeros pasos](docs/es/src/primeros-pasos/instalacion.md) para la configuración inicial, migrar desde iTunes o [compilar desde el código fuente](docs/es/src/desarrollo.md).
+Avahi y las herramientas del llavero para Last.fm son paquetes opcionales; consulta la guía de instalación. La escritura en iPod está desactivada por omisión y se habilita en el Resumen del dispositivo.
+
+Consulta la guía de [Primeros pasos](docs/es/src/primeros-pasos/instalacion.md) para la configuración inicial, importar listas de iTunes o [compilar desde el código fuente](docs/es/src/desarrollo.md).
 
 ## Documentación
 

@@ -1,15 +1,16 @@
 # Preferences
 
-Open **Preferences** via **≡ → Preferences** or `Ctrl+,`. Settings are stored in `~/.config/sustain/sustain.toml`.
+Open **Preferences** with the settings button or `Ctrl+,`. The public package stores settings in `~/.config/sustain-afc/settings.toml`, or under `$XDG_CONFIG_HOME/sustain-afc/` if that variable contains an absolute path.
 
 ![Preferences window in Sustain-AFC](../assets/capturas/preferencias.png)
 
-- **Library:** library folder, organization mode, manual scan, excluded folders, incoming folder watcher, and tag mirroring policy.
-- **Playback:** gapless, crossfade, ReplayGain / Sound Check, and suspend recovery.
-- **Views:** table options, cover sizes, date format, and light/dark/system theme.
-- **Encoding:** default format and bitrate for CD import and transcoding.
-- **Analysis:** volume analysis and local acoustic analysis for Genius.
-- **Shuffle:** smart shuffle spacing rules.
-- **Online:** opt-in Last.fm, MusicBrainz / AcoustID, and LRClib lyrics.
-- **Sharing:** local DAAP sharing via Avahi.
-- **About:** version, provenance, and `GPL-3.0-or-later` license.
+There are six tabs:
+
+- **General:** visibility of Duplicates, Statistics, and playback waveform; CD import settings.
+- **Playback:** audio output, gapless, crossfade, volume leveling, and smart shuffle.
+- **Sharing:** local DAAP library sharing; confirm with **Apply sharing settings**.
+- **Online:** optional artwork, tag, and lyric downloads, and Last.fm connection.
+- **Devices:** general device information; each iPod's options are in its sidebar panel.
+- **Advanced:** library path, organization, **Scan**, excluded folders, incoming folder, audio analysis, and version/license information.
+
+The application follows the system theme; there is no application theme selector. Tag writing is disabled by default. To enable it, close the application and set `write_file_tags = true` in the `[safety]` section of `settings.toml`, editing the existing section if present. `--no-tocar-archivos` forces edits to stay in SQLite. Enabling iPod writes is a separate option in the device **Summary**.

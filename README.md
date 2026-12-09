@@ -35,17 +35,17 @@ Full attribution and the exact boundary between upstream Sustain and our additio
 ## Philosophy
 
 - **Local-first:** SQLite is the source of truth for your library, ratings, playlists, and listening statistics. Your files stay yours.
-- **No lock-in, no tracking:** Offline by default. No ads, no accounts, no telemetry. Online integrations (Last.fm, MusicBrainz, AcoustID, LRClib) are strictly opt-in.
+- **No lock-in, no tracking:** Offline by default. No ads, no mandatory accounts, no telemetry. Online integrations (Last.fm, MusicBrainz, AcoustID, LRClib) are strictly opt-in.
 - **Conservative defaults:** Sustain-AFC does not rewrite your iPod, reorganize your folders, or delete duplicates unless you explicitly ask it to.
 - **Honest compatibility:** We document what has been physically tested, what is verified only in code/structure, and what is unsupported.
 
 ## Key Features
 
 - **Classic library views:** Dense sortable Songs table, Albums grid and **Cover Flow**, Artists / Genres / Composers discography views, Column Browser, and inline star ratings (including album ratings).
-- **Playlists & Smart Playlists:** Manual playlists, folders, iTunes library XML import, nested rules (all/any groups), relative dates, live updates, and JSON import/export.
+- **Playlists & Smart Playlists:** Manual playlists, folders, iTunes XML playlist import (matched to already indexed tracks), nested rules (all/any groups), relative dates, live updates, and JSON import/export.
 - **Playback & DSP:** Native GStreamer playback (FLAC, ALAC, AAC, MP3, Ogg, Opus, WAV), gapless playback, ReplayGain / Sound Check, 10-band equalizer, fullscreen Visualizer, and Google Cast output.
 - **Genius & Genius Mixes:** Local similarity engine and continuous mixes that work offline on your desktop and export to compatible iPods.
-- **iPod synchronization:** Two-way sync of play counts, skip counts, and ratings; on-the-fly transcoding with cache (e.g., FLAC/ALAC to AAC); Sound Check projection; VoiceOver generation (shuffle 4G); previews and automatic backups before writing.
+- **iPod synchronization:** Import of play/skip counts and supported ratings during sync (shuffle has no star ratings); on-the-fly transcoding with cache (e.g., FLAC/ALAC to AAC); Sound Check projection; VoiceOver generation (shuffle 4G); previews and automatic backups before writing.
 - **Beyond music:** Podcasts, Audiobooks, Music Videos, Voice Memos (excluded from Last.fm/iPod sync), CD import/burning, built-in Last.fm scrobbling, and local network library sharing (DAAP).
 
 ## Supported Platform & iPods
@@ -55,7 +55,9 @@ Full attribution and the exact boundary between upstream Sustain and our additio
 
 ## Download & Installation (Debian 13 `amd64`)
 
-Download the latest `.deb` package from [GitHub Releases](https://github.com/Tylosaurus-AFC/Sustain-AFC/releases) and install it with `apt` so runtime dependencies (GTK4, GStreamer, Avahi, etc.) are resolved automatically:
+Documented version: **1.0.0-beta.1** (beta). Install only the desired package file; avoid having the wildcard match several versions.
+
+Download the latest `.deb` package from [GitHub Releases](https://github.com/Tylosaurus-AFC/Sustain-AFC/releases) and install it with `apt` so required runtime dependencies (GTK4, GStreamer, etc.) are resolved automatically:
 
 ```bash
 sudo apt install ./sustain-afc_*.deb
@@ -67,7 +69,9 @@ To upgrade, install the newer `.deb` the same way. To uninstall:
 sudo apt remove sustain-afc
 ```
 
-See the [Getting Started guide](docs/en/src/primeros-pasos/instalacion.md) for first-run setup, migrating from iTunes, or [building from source](docs/en/src/desarrollo.md).
+Avahi and Last.fm keyring tools are optional packages; see the installation guide. iPod writing is disabled by default and must be enabled in the device Summary.
+
+See the [Getting Started guide](docs/en/src/primeros-pasos/instalacion.md) for first-run setup, importing iTunes playlists, or [building from source](docs/en/src/desarrollo.md).
 
 ## Documentation
 

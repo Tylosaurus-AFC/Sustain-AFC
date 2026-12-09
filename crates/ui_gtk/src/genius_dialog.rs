@@ -1,7 +1,7 @@
 //! Sustain300e: Genius desde cualquier canción (menú contextual → "Iniciar Genius").
 //!
 //! El motor (`sustain-genius`, configuración "v2.1") decide sin Internet con los datos locales que prepara
-//! `herramientas-ipod/genius_datos.py` en `<datos>/genius-datos.json`; no consulta Last.fm en tiempo real.
+//! `tools/genius/genius_datos.py` en `<datos>/genius-datos.json`; no consulta Last.fm en tiempo real.
 //! La ventana muestra la lista, la reproduce, la actualiza (otra tirada, como en el iPod), cambia la cantidad
 //! y la guarda como lista normal, que se sincroniza con el iPod como cualquier otra.
 
@@ -322,7 +322,7 @@ pub(crate) fn open_genius_dialog(
                 regenerate();
             }
             Ok(_) => status.set_text(&gettext(
-                "This song has no Genius data yet. Update them with herramientas-ipod/genius_datos.py (new songs enter on the next update).",
+                "This song has no Genius data yet. Run the installed Genius updater (see the Genius manual). New songs enter on the next update.",
             )),
             Err(error) => status.set_text(&tr_format!(
                 gettext("Genius is not available: {error}"),

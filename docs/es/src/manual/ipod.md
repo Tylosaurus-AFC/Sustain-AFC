@@ -1,45 +1,29 @@
 # Sincronización con iPod
 
-Esta es una de las funciones más delicadas de Sustain-AFC y, por eso, está diseñada con **valores por omisión conservadores**: nunca escribe en su iPod al enchufarlo y siempre le muestra una vista previa antes de aplicar cambios.
+La escritura está **desactivada por omisión**. Conectar un iPod no autoriza cambios. Consulta primero la [Matriz de compatibilidad](../compatibilidad.md): cada modelo y función tiene su propio nivel de evidencia; sincronizar una base no prueba toda la experiencia de reproducción.
 
-> **Antes de empezar:** revise la [Matriz de compatibilidad](../compatibilidad.md) para confirmar el estado de su modelo exacto de iPod (Classic, nano 6G, shuffle 4G). Mantenga siempre un respaldo externo de su música.
+## Conectar y configurar
 
-## 1. Conectar el iPod
+1. Conecta el iPod por USB y espera a que Linux lo monte como unidad de almacenamiento.
+2. Selecciónalo en **Dispositivos** de la barra lateral.
+3. Revisa las pestañas disponibles para tu modelo y elige música o listas. Podcasts, audiolibros, videos, fotos e Info dependen del modelo y tienen validación independiente.
+4. Antes de permitir cambios, conserva un respaldo externo y recupera cualquier canción que solo exista en el aparato.
+5. En **Resumen**, activa **Permitir cambios en los iPods (se requiere un respaldo completo)** cuando hayas decidido escribir. Es un permiso persistente; desactívalo al terminar si quieres volver al uso sin escritura.
 
-1. Conecte el iPod por USB a su equipo Linux.
-2. Espere a que el escritorio lo monte como unidad USB.
-3. En la barra lateral izquierda de Sustain-AFC aparecerá el dispositivo en la sección **Dispositivos** con su nombre, modelo, capacidad y espacio libre.
+El shuffle no tiene valoraciones con estrellas ni Genius nativo. En él las listas inteligentes se copian como listas normales ya evaluadas. Classic y nano usan perfiles de audio distintos; no todos muestran las mismas opciones de conversión. La caché de conversión conserva los originales.
 
-![Panel de dispositivo iPod en Sustain-AFC](../assets/capturas/panel-ipod.png)
+<<<<<<< HEAD
+El panel del dispositivo reúne capacidad, selección de música y opciones de sincronización. Revise el resumen y la vista previa antes de aplicar cambios.
+=======
+## Confirmar y sincronizar
+>>>>>>> afc/editorial
 
-## 2. Leer estadísticas sin escribir nada
+Pulsa **Sincronizar** (o **Aplicar** en modo manual). La confirmación muestra los archivos que se agregarán, reemplazarán o quitarán; no existe un botón general separado llamado «Vista previa».
 
-Al seleccionar su iPod puede importar hacia la biblioteca las **reproducciones, saltos y estrellas** que usted registró mientras escuchaba música fuera de casa. Esta operación lee los archivos de estadísticas del iPod (`Play Counts`, `iTunesStats`, etc.) y actualiza su base SQLite local sin modificar las canciones del iPod.
+Al confirmar, Sustain-AFC guarda un **respaldo completo y verificado del volumen**, fuera del iPod, antes de aplicar los cambios. La ruta por omisión es `~/.local/share/sustain-afc/ipod-backups/` (respeta `XDG_DATA_HOME`). Necesitas espacio para esa copia, incluida la música. Si el respaldo falla, la sincronización no continúa.
 
-## 3. Configurar qué se sincroniza
+Durante la sincronización se leen primero las estadísticas disponibles del dispositivo para incorporarlas a SQLite antes de renovar el catálogo. Este flujo puede escribir marcas de lectura en el iPod: no es una importación independiente de solo lectura. Las reproducciones y saltos dependen del formato del modelo; las estrellas no están disponibles en shuffle.
 
-En las pestañas del panel del dispositivo puede elegir:
+La sincronización conserva juegos, partidas y autorizaciones. El respaldo no es un restaurador de firmware y no hay un botón general que deshaga toda sincronización: no copies una base antigua sobre archivos ya cambiados sin evaluar su coherencia.
 
-- **Música:** toda la biblioteca o listas seleccionadas (incluyendo listas inteligentes).
-- **Conversión al vuelo:** si su biblioteca tiene FLAC o ALAC y quiere que quepa más música en el iPod, elija convertir automáticamente a AAC (por ejemplo, 256 kbps o 192 kbps) usando una caché local sin tocar sus archivos originales.
-- **Sound Check:** proyecta el nivel de volumen para que el iPod suene parejo sin doble atenuación.
-- **VoiceOver (iPod shuffle 4G):** genera los anuncios de voz de títulos y listas que requiere el shuffle.
-- **Podcasts, audiolibros, videos musicales e Info** (contactos, calendarios y notas en modelos compatibles).
-
-## 4. Vista previa obligatoria
-
-Antes de escribir, pulse **Vista previa** (o revise el plan de sincronización). Verá exactamente:
-
-- Cuántas canciones se van a copiar y cuántas requieren conversión.
-- Cuántas canciones se van a quitar del iPod (con aviso explícito).
-- El espacio estimado resultante y si se requiere sustitución por pico de espacio (especialmente útil en dispositivos de poca capacidad como el iPod nano 6G).
-
-## 5. Respaldo automático y sincronización
-
-Al confirmar **Sincronizar**:
-
-1. Sustain-AFC guarda automáticamente un **respaldo previo** de la base de datos del iPod en su computadora.
-2. Copia o transcodifica las pistas nuevas, actualiza las carátulas, escribe la base de datos del modelo correspondiente (incluyendo firma HashAB en el nano 6G) y verifica el resultado.
-3. Cuando termine, use el botón **Expulsar** antes de desconectar el cable USB.
-
-Si algo sale mal o usted se arrepiente, puede restaurar la base de datos del iPod desde el respaldo guardado antes de esa sincronización.
+Cuando termine, usa **Expulsar** antes de desconectar.

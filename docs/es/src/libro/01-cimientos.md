@@ -8,17 +8,17 @@ Escribir desde cero un reproductor serio para Linux con interfaz densa, motor de
 
 El punto de partida exacto de Sustain-AFC es el commit `b3a41491b0eb2cf8845c718fce49b2284da2032a` del **25 de noviembre de 2026** (829 commits de historia original que se conservan íntegros en este repositorio con sus autores originales).
 
-En ese punto, Sustain ya tenía alrededor de 190 000 líneas de Rust muy bien ordenadas y decisiones de diseño difíciles de mejorar:
+En ese punto, Sustain ya tenía una base en Rust con estas decisiones de diseño:
 
 - **Rust + GTK4 + GStreamer:** nativo de Linux, rápido, sin Electron ni navegadores embebidos.
 - **SQLite como fuente de verdad:** una vez importada una canción, la base de datos local manda. Las etiquetas del archivo se leen al importar y se escriben de vuelta solo como cortesía; las estadísticas de escucha (reproducciones, saltos, fechas) viven solo en SQLite.
 - **Arquitectura modular en `crates/`:** separación limpia entre dominio (`crates/domain`), persistencia (`crates/library_store`), ejecución en segundo plano (`crates/app_runtime`), audio (`crates/playback`, `crates/dsp`), metadatos (`crates/metadata`, `crates/metadata_remote`), búsqueda (`crates/search`), interfaz (`crates/ui_gtk`) e iPod (`crates/ipod`).
 - **Higiene estricta del espacio de trabajo:** `unsafe_code = "deny"` en todo el proyecto, Clippy pedantic y reglas de restricción activas (`unwrap_used`, `panic`, `todo`), y operaciones de archivo seguras mediante enlaces duros (*hard links*) sin sobrescritura destructiva.
-- **Funciones ya maduras:** tabla densa de canciones, cuadrícula de álbumes, dos modos de biblioteca (*No tocar mis archivos* y *Mantener mi biblioteca organizada*), listas inteligentes básicas, reproducción sin pausas, ReplayGain, importación de CD y un escritor beta de iPod Classic.
+- **Funciones existentes:** tabla densa de canciones, cuadrícula de álbumes, dos modos de biblioteca (*No tocar mis archivos* y *Mantener mi biblioteca organizada*), listas inteligentes básicas, reproducción sin pausas, ReplayGain, importación de CD y un escritor beta de iPod Classic.
 
 ## Qué faltaba para nuestro caso de uso
 
-Sustain era una base excelente, pero todavía joven (había comenzado en mayo de 2026). Al compararlo con lo que necesitaba una migración real desde iTunes con varios modelos de iPod, aparecieron brechas grandes:
+Sustain era una base excelente, pero en evolución. Al compararlo con lo que necesitaba una migración real desde iTunes con varios modelos de iPod, aparecieron brechas grandes:
 
 1. **iPod en un solo sentido:** el escritor de iPod Classic estaba en beta y solo trabajaba sobre un iPod vacío o escrito por él; no leía reproducciones, saltos ni estrellas de vuelta hacia la biblioteca.
 2. **Sin transcodificación al vuelo:** omitía los archivos que el iPod no entendía (como FLAC) en lugar de convertirlos a AAC con caché.

@@ -18,6 +18,18 @@ Another source of knowledge was reverse engineering of the **device side**: iOpe
 
 ## The Full Pipeline
 
+The public distribution includes the required modules in `tools/genius/`, installed in `/usr/lib/sustain-afc/genius/`. `genius_actualizar.sh` coordinates two incremental Last.fm collectors, `genius_datos.py` and `genius_exportar.py`. They import `genius_motor2.py`, `genius_motor_v1.py` and `genius_config.py`; no private tools or personal CSV files are required. The inventory ships with the code in `tools/genius/README.md`.
+
+```bash
+bash /usr/lib/sustain-afc/genius/genius_actualizar.sh --offline
+python3 -m unittest discover -s tools/genius/tests -v
+cargo test -p sustain-genius --test cadena_publica --locked
+```
+
+Without `--offline`, Last.fm receives artist names and titles over HTTPS using your own key from `lastfm.json` or `LASTFM_API_KEY`. The cache avoids repeating resolved requests. With `--offline`, no requests or credentials are needed; an empty cache and unanalyzed songs are supported. Roots follow XDG and the configured identity. `--database`, `--data-dir`, `--config-dir` and `--cache-dir` select another library and isolated locations; the app passes its effective paths to the worker. SQLite is read-only. Results are prepared in a temporary directory and each file is published by rename after backing up previous outputs.
+
+The automated integration creates fictional SQLite data and compares twelve Python references against the Rust reader and decisions. This is not a physical firmware test. Preparation preserves activation markers and never writes devices. See the [manual](../manual/genius.md) for user commands.
+
 ```mermaid
 flowchart TD
     B[Library SQLite: tags, counters, and analysis] --> P[Python preparation]
@@ -36,9 +48,9 @@ This separation keeps "sounds similar" apart from "knows how to write the binary
 
 ### What Data Actually Goes In
 
-`herramientas-ipod/genius_motor_v1.py::cargar` reads non-missing tracks, excludes paths ending in `.m4v`, and joins `tracks` with `track_acoustics`. It is not a general filter over all media kinds. Layers that display or export results must apply their own exclusions: for instance, the dialog drops audiobooks and mix export excludes them again.
+`tools/genius/genius_motor_v1.py::cargar` reads non-missing tracks, excludes paths ending in `.m4v`, and joins `tracks` with `track_acoustics`. It is not a general filter over all media kinds. Layers that display or export results must apply their own exclusions: for instance, the dialog drops audiobooks and mix export excludes them again.
 
-`herramientas-ipod/genius_datos.py::main` exports per track:
+`tools/genius/genius_datos.py::main` exports per track:
 
 | Field | Actual use |
 |---|---|
@@ -218,6 +230,6 @@ Known limits remain: missing or noisy Last.fm data; inferred languages; heuristi
 - `crates/genius/src/azar.rs`: `PyRandom`; `crates/genius/src/v3.rs`: `OpcionesV3`, `preparar_v3`, `lista_v3`.
 - `crates/ui_gtk/src/genius_dialog.rs`: `with_motor`, `describe`, `can_start`, `open_genius_dialog`; `genius_sidebar.rs`: `compute`, `show`.
 - `crates/app_runtime/src/genius_updater.rs` and `crates/ui_gtk/src/genius_updater.rs`: scheduling and invalidation.
-- `herramientas-ipod/genius_motor_v1.py`, `genius_motor2.py::MotorV21`, `genius_datos.py`, `genius_exportar.py`, and `test_genius_datos.py`.
+- `tools/genius/genius_motor_v1.py`, `genius_motor2.py::MotorV21`, `genius_datos.py`, `genius_exportar.py`, and `tools/genius/tests/test_cadena.py`.
 
 Editorial traceability comes from `GENIUS.md`, `genius-evaluacion*.md`, `GENIUS-V3-PROPUESTA.md`, `GENIUS-NOTAS-PARA-V3.md`, the v2-final-improved adoption report, and `GENIUS-LISTAS-3dic.md`. These are internal evidence logs; readers need none of their personal data to reproduce the formulas above.
