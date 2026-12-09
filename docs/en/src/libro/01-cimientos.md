@@ -8,13 +8,13 @@ Starting from zero meant years of work before even touching an iPod. Fortunately
 
 Sustain-AFC starts from upstream commit `b3a41491b0eb2cf8845c718fce49b2284da2032a` (November 25, 2026), preserving all 829 upstream commits and their original authors.
 
-At that commit, Sustain already offered roughly 190,000 lines of clean Rust:
+At that commit, Sustain already offered a Rust foundation with these features:
 
 - Native **Rust + GTK4 + GStreamer** desktop architecture.
 - **SQLite as the source of truth**, with WAL mode, background scanning, and safe hard-link file organization.
 - Clean workspace separation across `crates/` (`domain`, `library_store`, `app_runtime`, `playback`, `dsp`, `metadata`, `search`, `ui_gtk`, `ipod`, etc.).
 - Strict lint discipline (`unsafe_code = "deny"`, Clippy pedantic and restriction ratchets).
-- Mature Songs table, Albums grid, basic Smart Playlists, gapless playback, ReplayGain, CD import, and an initial beta iPod Classic writer.
+- Songs table, Albums grid, basic Smart Playlists, gapless playback, ReplayGain, CD import, and an initial beta iPod Classic writer.
 
 ## Why We Diverged
 

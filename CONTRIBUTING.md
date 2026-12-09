@@ -22,8 +22,8 @@ When you submit a Pull Request here on GitHub:
 ## Code Guidelines
 
 - **Platform scope:** Linux only (Debian 13 `amd64` is the reference target). Windows and macOS support are out of scope.
-- **Safety & lints:** `unsafe` code is denied across the workspace (`unsafe_code = "deny"`). All PRs must pass `cargo test` and `cargo clippy` without warnings.
-- **Privacy & defaults:** Never add telemetry, phone-home behavior, or destructive defaults. Operations that modify an iPod or delete files must require explicit user confirmation.
+- **Safety & lints:** `unsafe` code is denied across the workspace (`unsafe_code = "deny"`). Run the locked workspace tests in an isolated display/session bus and Clippy with `-D warnings`, as shown in the build guide.
+- **Privacy & defaults:** Never add telemetry, phone-home behavior, or destructive defaults. iPod writing must remain disabled by default, with explicit enablement, preview confirmation, and a complete verified backup before synchronization.
 - **UI & i18n:** User-facing strings in Rust code must be in English wrapped in `gettext(...)` (or `tr_format!(gettext("..."), ...)`), with Spanish translations updated in `po/es.po` without duplicate `msgid` entries.
 - **No DRM / proprietary blobs:** Do not submit DRM bypasses, proprietary firmware, keys, or copyrighted assets.
 

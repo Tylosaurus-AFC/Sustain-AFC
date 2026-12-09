@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Sustain300e
 
-//! Genius del iPod (docs/GENIUS.md): lo que prepara
-//! `herramientas-ipod/genius_preparar.py` en `<datos>/genius/` se publica en
-//! cada sincronización con el iPod.
+//! Genius del iPod (tools/genius/README.md): el grafo que prepara
+//! `tools/genius/genius_exportar.py` en `<datos>/genius-sustain/`, o una migración
+//! histórica configurada como origen, se publica al sincronizar si está activado.
 //!
 //! - `Extras.itdb`: el SQLite que el firmware consulta (`genius_config`,
 //!   `genius_metadata`, `genius_similarities`).

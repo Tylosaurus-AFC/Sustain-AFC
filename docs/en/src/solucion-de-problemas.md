@@ -4,7 +4,7 @@
 If you used `dpkg -i` instead of `apt`, run `sudo apt --fix-broken install`. Ensure you are on Debian 13 (Trixie) `amd64` with GTK4 `>= 4.18` and GStreamer.
 
 ## Tracks show as "missing"
-Verify that external drives or network shares are mounted before launching Sustain-AFC, and check that **Preferences → Library** points to the right folder. Symlinks are followed only when the link name shares the target file's extension.
+Verify that external drives or network shares are mounted before launching Sustain-AFC, and check that **Preferences → Advanced** points to the right folder. For symbolic links, check that the target exists, is readable, and contains a supported audio format.
 
 ## iPod does not appear
 Confirm your USB cable carries data, verify Linux mounted the iPod with read/write permissions, and check the [Compatibility Matrix](compatibilidad.md). iOS devices (iPhone, iPad, iPod touch) are not supported.
@@ -13,10 +13,10 @@ Confirm your USB cable carries data, verify Linux mounted the iPod with read/wri
 DRM-protected files are not supported. Sustain-AFC does not include DRM circumvention.
 
 ## Last.fm session is not saved
-Ensure `gnome-keyring` and `secret-tool` (`libsecret`) are installed and running.
+Install `libsecret-tools` for `secret-tool` and a keyring service such as `gnome-keyring`. These are optional package suggestions.
 
 ## DAAP library sharing is not visible
-Verify `avahi-daemon` is running (`systemctl status avahi-daemon`) and your local firewall permits mDNS (UDP 5353) and the DAAP TCP port.
+Verify `avahi-daemon` is running (`systemctl status avahi-daemon`) and your local firewall permits mDNS (UDP 5353) and DAAP TCP port 3689.
 
 ## Transparent panels outside GNOME
 

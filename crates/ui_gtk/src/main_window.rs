@@ -1076,7 +1076,7 @@ pub(crate) fn build_main_window(
     let settings_button = settings_button(
         &window,
         command_controller,
-        database_path,
+        database_path.clone(),
         preferences_hooks,
     );
 
@@ -1228,7 +1228,7 @@ pub(crate) fn build_main_window(
         glib::Propagation::Proceed
     });
 
-    crate::genius_updater::install(&runtime, &window);
+    crate::genius_updater::install(&runtime, &window, &database_path);
     sustain_profiler::profile_mark!(window_profile, "widgets assembled");
     BuiltMainWindow {
         window,

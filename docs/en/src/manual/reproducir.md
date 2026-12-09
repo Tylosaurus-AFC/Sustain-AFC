@@ -6,6 +6,6 @@ Sustain-AFC uses **GStreamer** for native playback of FLAC, ALAC, AAC (`.m4a`), 
 - **MPRIS integration:** desktop media controls, seek events, and synchronized lyrics export.
 - **Suspend recovery:** automatically pauses on laptop suspend and recovers audio cleanly on resume.
 - **10-band Equalizer & Sound Check / ReplayGain:** available from **≡ → Equalizer** and **Preferences → Playback**.
-- **Fullscreen Visualizer (`Ctrl+T` or ≡ → Visualizer):** 64-band spectrum and energy-modulated wave colored from the current album art, capped at 30 fps. Closing (`Esc`) removes the GStreamer spectrum branch completely so no background CPU is spent.
+- **Fullscreen Visualizer (`Ctrl+T` or ≡ → Visualizer):** 64-band spectrum and energy-modulated wave colored from the current album art, capped at 25 fps. Closing (`Esc`) removes the GStreamer spectrum branch completely to stop visualizer analysis.
 
 ![Fullscreen Visualizer in Sustain-AFC](../assets/capturas/visualizador.png)

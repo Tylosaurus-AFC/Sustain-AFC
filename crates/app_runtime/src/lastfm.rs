@@ -170,6 +170,7 @@ enum Command {
 pub struct Service {
     sender: mpsc::Sender<Command>,
     status: Arc<Mutex<Status>>,
+    credentials_path: PathBuf,
 }
 impl Service {
     fn start(
@@ -181,6 +182,7 @@ impl Service {
         let (sender, receiver) = mpsc::channel();
         let status = Arc::new(Mutex::new(Status::default()));
         let shared = status.clone();
+        let credentials_path = path.clone();
         let legacy_queue = legacy
             .as_ref()
             .and_then(|_| directories::BaseDirs::new())
@@ -190,7 +192,15 @@ impl Service {
             worker.legacy_queue = legacy_queue;
             worker.run(receiver);
         });
-        Self { sender, status }
+        Self {
+            sender,
+            status,
+            credentials_path,
+        }
+    }
+    /// Sustain300e: compartir la ubicación de configuración, nunca su contenido.
+    pub fn credentials_path(&self) -> &Path {
+        &self.credentials_path
     }
     pub fn status(&self) -> Status {
         self.status.lock().expect("estado Last.fm").clone()

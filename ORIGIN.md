@@ -35,7 +35,7 @@ The architectural foundation belongs to AnnoyingTechnology and the Sustain contr
 
 Built on top of commit `b3a41491b0eb2cf8845c718fce49b2284da2032a`:
 
-- **Two-way iPod synchronization:** Reading play counts, skip counts, and ratings back from iPod Classic, iPod nano 6G, and iPod shuffle 4G without losing statistics.
+- **Two-way iPod synchronization:** Reading play and skip counts from Classic, nano 6G, and shuffle 4G, and ratings where supported (not shuffle). See the [Compatibility Matrix](docs/en/src/compatibilidad.md) for verification limits.
 - **Modular iPod audio & video pipeline:** On-the-fly transcoding with cache, Sound Check volume projection without double attenuation, peak-measured video audio (AAC-LC), and VoiceOver generation for iPod shuffle 4G.
 - **iPod nano 6G & HashAB support:** `crates/hashab` (wrapping public-domain HashAB C code behind a safe Rust boundary) and space-aware substitution journal for constrained storage.
 - **Safety-first sync workflow:** Dry-run preview before writing, automatic pre-sync backups, and explicit warnings before removing tracks.

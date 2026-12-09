@@ -1,37 +1,22 @@
-# Importar biblioteca o migrar desde iTunes
+# Agregar música e importar listas de iTunes
 
-Hay dos formas habituales de llenar Sustain-AFC: empezar con carpetas de música normales o traer una biblioteca existente de iTunes con sus listas, estrellas y contadores de reproducción.
+## Agregar archivos a la biblioteca
 
-## Opción A: Agregar carpetas o archivos sueltos
+1. Abre **Preferencias** con `Ctrl+,` y ve a **Avanzado**.
+2. En **Ubicación de la biblioteca**, selecciona tu carpeta de música y pulsa **Analizar**.
+3. Puedes arrastrar archivos o carpetas a la ventana. Con la organización desactivada, solo se indexan los que ya están dentro de la raíz de la biblioteca; con **Mantener organizada la carpeta de la biblioteca**, los archivos nuevos se copian a la raíz administrada.
 
-- **Escaneo de carpeta:** configure su carpeta principal en **Preferencias → Biblioteca** y pulse **Escanear biblioteca**.
-- **Arrastrar y soltar:** arrastre archivos o carpetas desde su gestor de archivos directamente sobre la vista **Canciones**.
-  - En modo *No tocar mis archivos*, solo se indexan archivos que ya vivan dentro de la carpeta de la biblioteca (o enlazados simbólicamente desde ella).
-  - En modo *Mantener mi biblioteca organizada*, los archivos arrastrados se copian al directorio administrado, omitiendo copias idénticas byte por byte.
-- **Carpeta de entrada:** si configura una carpeta vigilada para canciones nuevas, Sustain-AFC detecta archivos entrantes y los incorpora sin que usted tenga que reescanear toda la colección.
+La carpeta de entrada permite detectar archivos y **revisarlos antes de confirmar la importación**. Configúrala en **Preferencias → Avanzado**. La detección no autoriza borrar archivos de origen.
 
-Si algún archivo no se puede importar (por estar dañado o tener un formato no soportado), la importación no se detiene: al final verá un resumen en la barra de estado con un botón **Detalles…** para revisar cada archivo omitido y el motivo.
+## Importar listas desde XML de iTunes
 
-## Opción B: Migrar desde iTunes (`iTunes Music Library.xml`)
+La interfaz pública **no ofrece una migración completa de la base de iTunes**. Importa listas M3U, M3U8 o XML y las vincula con canciones que ya están indexadas.
 
-Si usted viene de iTunes y quiere conservar años de historial —estrellas, número de reproducciones, saltos, fechas de agregado, listas manuales y listas inteligentes—, siga estos pasos:
+1. Conserva una copia de tu biblioteca de iTunes y de su XML.
+2. Copia la música que quieras usar a Linux y analízala como se explica arriba.
+3. En el menú principal, elige **Importar lista…** y selecciona el XML.
+4. Revisa el resumen de listas importadas y canciones no encontradas.
 
-1. **En iTunes** (antes de apagarlo para siempre): asegúrese de tener activada la opción *Compartir XML de la biblioteca de iTunes con otras aplicaciones* para que genere un archivo `iTunes Music Library.xml` actualizado.
-2. **Copie su música y el archivo XML** a su equipo Linux (o a su disco de red accesible desde Linux).
-3. **Configure primero la carpeta de la biblioteca** en **Preferencias → Biblioteca** de Sustain-AFC para que apunte a la carpeta donde quedaron sus archivos de audio.
-4. **Importe el XML:** desde el menú principal (**≡**), elija **Importar biblioteca de iTunes…** y seleccione su `iTunes Music Library.xml`.
+Se conserva el orden de los elementos que se pueden vincular. El importador omite las carpetas de listas y crea listas normales: **no importa reglas inteligentes, estrellas, contadores ni fechas desde el XML**. Para reglas inteligentes propias de Sustain-AFC, usa su importación/exportación JSON.
 
-![Diálogo de importación de biblioteca de iTunes](../assets/capturas/importar-itunes.png)
-
-### Qué se conserva y qué no
-
-| Elemento | ¿Se importa? | Notas |
-|---|---|---|
-| Canciones locales (MP3, AAC/M4A, ALAC, WAV, AIFF) | Sí | Se enlazan con sus archivos en disco. |
-| Estrellas, reproducciones, saltos y fechas | Sí | Se guardan en SQLite sin reescribir las etiquetas de los archivos. |
-| Listas manuales y carpetas de listas | Sí | Conservan su orden y jerarquía. |
-| Listas inteligentes | Sí | Incluye reglas anidadas (grupos *todas* / *cualquiera*) y tipo de medio. |
-| Archivos `.m4p` con DRM (FairPlay) | No reproducibles | No pueden sonar en software libre sin DRM. |
-| Pistas de suscripción de Apple Music | No | Son pistas alquiladas con DRM; no existen como audio libre local. |
-
-> **Importante:** si usted también tiene un iPod con música que ya no está en su computadora, **no sincronice el iPod todavía**. Haga primero un respaldo completo del iPod y rescate sus archivos antes de escribir nada en él.
+Los archivos con DRM no son reproducibles. Si hay música que solo existe en tu iPod, respáldalo y rescata esos archivos antes de habilitar la escritura o sincronizar.

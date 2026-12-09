@@ -24,10 +24,19 @@ use crate::SharedRuntime;
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Instala el observador en segundo plano que actualiza Genius al agregar música.
-pub(crate) fn install(runtime: &SharedRuntime, window: &gtk::ApplicationWindow) {
-    let scheduler = Rc::new(RefCell::new(GeniusUpdateScheduler::new(
-        GeniusUpdateConfig::from_env(),
-    )));
+pub(crate) fn install(
+    runtime: &SharedRuntime,
+    window: &gtk::ApplicationWindow,
+    database: &std::path::Path,
+) {
+    let mut config = GeniusUpdateConfig::from_env().with_database(database);
+    if let Some(service) = runtime.borrow().lastfm() {
+        config.extra_env.push((
+            "SUSTAIN_GENIUS_CREDENTIALS_FILE".into(),
+            service.credentials_path().to_string_lossy().into_owned(),
+        ));
+    }
+    let scheduler = Rc::new(RefCell::new(GeniusUpdateScheduler::new(config)));
     scheduler.borrow().cleanup_pause_file();
 
     let alive = Rc::new(Cell::new(true));

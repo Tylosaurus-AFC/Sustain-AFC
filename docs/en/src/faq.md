@@ -10,7 +10,7 @@ Sustain (`open-sustain/sustain`) is the upstream project by AnnoyingTechnology a
 No. Linux only (Debian 13 `amd64` reference).
 
 ### Does Sustain-AFC modify or delete my music files?
-Not by default. The default mode is *Don't touch my files*, and listening statistics live exclusively in SQLite.
+Not by default. The default mode is *Don't touch my files*, and listening statistics live in SQLite. Ratings may be mirrored to file tags if you explicitly enable tag writing. iPod writing is also disabled by default.
 
 ### Are iPhone, iPad, or iPod touch supported?
 No. Only USB Mass Storage classic iPods listed in the Compatibility Matrix.

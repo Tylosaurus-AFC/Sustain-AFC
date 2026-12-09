@@ -1,5 +1,7 @@
 # Genius Mixes: One Identity, Many Runs
 
+In the public distribution, mixes consume the same `genius-datos.json` prepared by `tools/genius/`. Run `bash /usr/lib/sustain-afc/genius/genius_actualizar.sh --offline` to regenerate it from SQLite and the local cache; omit `--offline` for optional Last.fm enrichment using your own key. [Chapter 6](06-genius.md) and the [manual](../manual/genius.md) describe XDG paths, credentials and tests. The helper also prepares `genius-sustain/`, preserving existing `activo` and `mixes-activo` markers without creating them or writing an iPod. Historical evaluation tools mentioned below are not part of the public package.
+
 A song-seeded playlist has a clear starting point. A mix has to preserve a broader identity: a scene, an era, or a forgotten corner of the library. Picking twenty songs with the same genre does not answer how often artists may repeat, how to choose twelve distinct mixes, or what happens when an iPod keeps playing on its own.
 
 Sustain-AFC tracks three separate objects: **definition** (who belongs), **seeds** (where to start), and **sequence** (what to play right here). The Genius graph from [chapter 6](06-genius.md) supplies relationships; the mix supplies intent. Device selection adds a fourth decision: which mixes fit and still make sense with the songs actually on the player.

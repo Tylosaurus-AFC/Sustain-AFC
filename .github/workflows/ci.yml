@@ -58,6 +58,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test public Genius data pipeline without network
+        run: python3 -m unittest discover -s tools/genius/tests -v
       - name: Test workspace with isolated display and session bus
         run: GDK_DISABLE=gl GSK_RENDERER=cairo xvfb-run -a dbus-run-session -- cargo test --workspace --locked --no-fail-fast
       - name: Compile translation catalogs

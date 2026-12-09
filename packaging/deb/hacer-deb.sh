@@ -41,6 +41,10 @@ mkdir -p "$etapa/DEBIAN" "$etapa/usr/bin" "$etapa/usr/lib/$paquete" \
   "$etapa/usr/share/applications" "$etapa/usr/share/doc/$paquete" \
   "$etapa/usr/share/icons/hicolor/scalable/apps" "$etapa/usr/share/icons/hicolor/scalable/actions"
 install -m755 target/release/sustain "$etapa/usr/lib/$paquete/$ejecutable"
+mkdir -p "$etapa/usr/lib/$paquete/genius"
+install -m644 tools/genius/*.py "$etapa/usr/lib/$paquete/genius/"
+install -m755 tools/genius/genius_actualizar.sh "$etapa/usr/lib/$paquete/genius/"
+install -m644 tools/genius/README.md "$etapa/usr/share/doc/$paquete/genius.md"
 install -m755 "packaging/deb/$paquete-lanzar" "$etapa/usr/bin/$paquete"
 install -m644 "packaging/deb/$app_id.desktop" "$etapa/usr/share/applications/"
 install -m644 "data/icons/$app_id.svg" "$etapa/usr/share/icons/hicolor/scalable/apps/"
@@ -80,8 +84,9 @@ printf 'Source: %s\nSection: sound\nPriority: optional\nMaintainer: Tylosaurus-A
 dependencias="$(cd "$etapa" && dpkg-shlibdeps -O -e"$etapa/usr/lib/$paquete/$ejecutable" | sed -n 's/^shlibs:Depends=//p')"
 [[ -n "$dependencias" ]] || { echo 'No se pudieron calcular las dependencias' >&2; exit 1; }
 rm -rf -- "$etapa/debian"
+dependencias="$dependencias, python3, bash, coreutils, util-linux"
 if [[ "$modo" == privado ]]; then
-  dependencias="$dependencias, python3, python3-gi, sqlite3, rsync, ffmpeg, sg3-utils, avahi-utils, libsecret-tools"
+  dependencias="$dependencias, python3-gi, sqlite3, rsync, ffmpeg, sg3-utils, avahi-utils, libsecret-tools"
 fi
 cat > "$etapa/DEBIAN/control" <<EOF
 Package: $paquete
@@ -92,8 +97,8 @@ Architecture: amd64
 Maintainer: Tylosaurus-AFC <Tylosaurus-AFC@users.noreply.github.com>
 Homepage: https://github.com/Tylosaurus-AFC/Sustain-AFC
 Depends: $dependencias, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, librsvg2-common
-Recommends: ffmpeg, gstreamer1.0-libav, gstreamer1.0-plugins-bad, yt-dlp
-Suggests: fdkaac, avahi-daemon, avahi-utils, libsecret-tools, sg3-utils, espeak-ng, gvfs-backends, libglib2.0-bin, pulseaudio-utils, wireplumber, gstreamer1.0-tools, python3, curl
+Recommends: ffmpeg, gstreamer1.0-libav, gstreamer1.0-plugins-bad, yt-dlp, ca-certificates
+Suggests: fdkaac, avahi-daemon, avahi-utils, libsecret-tools, sg3-utils, espeak-ng, gvfs-backends, libglib2.0-bin, pulseaudio-utils, wireplumber, gstreamer1.0-tools, curl
 Description: $nombre, music library, smart playlists and iPod manager
  Native GTK music library and player with optional iPod synchronization.
  Uses its own data and configuration directories; media files are read-only

@@ -16,14 +16,14 @@ All trademarks are used strictly for descriptive and interoperability purposes t
 
 ## What Sustain-AFC Does Not Distribute
 
-Sustain-AFC **never** distributes, bundles, or links to:
+The release package does not bundle:
 
 - Proprietary Apple firmware, bootloaders, or cryptographic keys.
 - DRM-circumvention tools or FairPlay decryption software.
 - Copyrighted iPod Click Wheel games or game binaries.
 - Copyrighted music, artwork, or proprietary voice synthesis models.
 
-Any interoperability with existing user-owned iPod hardware relies exclusively on publicly documented database structures and user-owned, DRM-free media files.
+Music playback and synchronization use DRM-free media. Interoperability code includes reverse-engineered database structures and signatures; game management does not generate or supply game authorizations.
 
 ## License
 

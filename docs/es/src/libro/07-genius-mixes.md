@@ -1,5 +1,7 @@
 # Genius Mixes: una identidad, muchas tandas
 
+En la distribución pública, las mezclas consumen el mismo `genius-datos.json` preparado por `tools/genius/`. Ejecute `bash /usr/lib/sustain-afc/genius/genius_actualizar.sh --offline` para regenerarlo con SQLite y caché local; sin `--offline` puede enriquecerlo con Last.fm y su propia clave. El [capítulo 6](06-genius.md) y el [manual](../manual/genius.md) detallan rutas XDG, credenciales y pruebas. El ayudante también prepara `genius-sustain/`, conservando `activo` y `mixes-activo` si ya existen, pero no los crea ni escribe un iPod. Las herramientas históricas de evaluación mencionadas más abajo no forman parte del paquete público.
+
 Una lista desde una canción tiene un punto de partida claro. Una mezcla debe conservar una identidad más amplia: una escena, una época o un rincón olvidado de la biblioteca. Elegir veinte canciones con el mismo género no resuelve cuánto pueden repetirse los artistas, cómo escoger doce mezclas distintas ni qué pasará cuando el iPod continúe por su cuenta.
 
 Sustain-AFC conserva tres objetos diferentes: **definición** —quién pertenece—, **semillas** —desde dónde empezar— y **secuencia** —qué tocar aquí—. El grafo Genius del [capítulo 6](06-genius.md) aporta relaciones; la mezcla aporta intención. La selección para el dispositivo añade una cuarta decisión: cuáles caben y siguen teniendo sentido con la música que realmente lleva.

@@ -18,6 +18,18 @@ Otra fuente de conocimiento fue la ingeniería inversa del **lado del dispositiv
 
 ## La tubería completa
 
+La distribución pública incluye los módulos necesarios en `tools/genius/`, instalados en `/usr/lib/sustain-afc/genius/`. `genius_actualizar.sh` coordina dos recolectores incrementales de Last.fm, `genius_datos.py` y `genius_exportar.py`. Importan `genius_motor2.py`, `genius_motor_v1.py` y `genius_config.py`; no necesitan herramientas privadas ni CSV personales. El inventario acompaña al código en `tools/genius/README.md`.
+
+```bash
+bash /usr/lib/sustain-afc/genius/genius_actualizar.sh --offline
+python3 -m unittest discover -s tools/genius/tests -v
+cargo test -p sustain-genius --test cadena_publica --locked
+```
+
+Sin `--offline`, Last.fm recibe artistas y títulos por HTTPS con la clave propia de `lastfm.json` o `LASTFM_API_KEY`. La caché evita repetir consultas resueltas. Con `--offline` no hay consultas ni se necesitan credenciales; se admiten caché vacía y pistas sin acústica. Las raíces siguen XDG e identidad. Los argumentos `--database`, `--data-dir`, `--config-dir` y `--cache-dir` permiten otra biblioteca y aislamiento; la app pasa sus rutas efectivas al trabajador. Solo se lee SQLite. Se generan los resultados en una carpeta temporal y se publica cada archivo por renombrado, con respaldo previo.
+
+La integración automatizada crea SQLite ficticio y compara doce referencias Python con el lector y las decisiones de Rust. No es prueba física de firmware. La preparación conserva los marcadores de activación y no escribe dispositivos. Consulte el [manual](../manual/genius.md) para los comandos de usuario.
+
 ```mermaid
 flowchart TD
     B[SQLite de la biblioteca: etiquetas, contadores y análisis] --> P[Preparación Python]
@@ -36,9 +48,9 @@ La separación evita mezclar «suena parecido» con «sé escribir el formato bi
 
 ### Qué datos entran realmente
 
-`herramientas-ipod/genius_motor_v1.py::cargar` lee pistas no ausentes, excluye rutas terminadas en `.m4v` y combina `tracks` con `track_acoustics`. No es un filtro general de todos los tipos de medio. Las capas que muestran o exportan el resultado deben aplicar sus propias exclusiones: por ejemplo, el diálogo descarta audiolibros y la exportación de mezclas vuelve a excluirlos.
+`tools/genius/genius_motor_v1.py::cargar` lee pistas no ausentes, excluye rutas terminadas en `.m4v` y combina `tracks` con `track_acoustics`. No es un filtro general de todos los tipos de medio. Las capas que muestran o exportan el resultado deben aplicar sus propias exclusiones: por ejemplo, el diálogo descarta audiolibros y la exportación de mezclas vuelve a excluirlos.
 
-`herramientas-ipod/genius_datos.py::main` exporta por pista:
+`tools/genius/genius_datos.py::main` exporta por pista:
 
 | Campo | Uso real |
 |---|---|
@@ -218,6 +230,6 @@ Quedan límites conocidos: datos Last.fm erróneos o ausentes; idiomas inferidos
 - `crates/genius/src/azar.rs`: `PyRandom`; `crates/genius/src/v3.rs`: `OpcionesV3`, `preparar_v3`, `lista_v3`.
 - `crates/ui_gtk/src/genius_dialog.rs`: `with_motor`, `describe`, `can_start`, `open_genius_dialog`; `genius_sidebar.rs`: `compute`, `show`.
 - `crates/app_runtime/src/genius_updater.rs` y `crates/ui_gtk/src/genius_updater.rs`: planificación e invalidación.
-- `herramientas-ipod/genius_motor_v1.py`, `genius_motor2.py::MotorV21`, `genius_datos.py`, `genius_exportar.py` y `test_genius_datos.py`.
+- `tools/genius/genius_motor_v1.py`, `genius_motor2.py::MotorV21`, `genius_datos.py`, `genius_exportar.py` y `tools/genius/tests/test_cadena.py`.
 
 La trazabilidad editorial procede de `GENIUS.md`, `genius-evaluacion*.md`, `GENIUS-V3-PROPUESTA.md`, `GENIUS-NOTAS-PARA-V3.md`, el informe de adopción de v2 final mejorado y `GENIUS-LISTAS-3dic.md`. Son registros internos usados como evidencia; el lector no necesita sus datos personales para reproducir las fórmulas anteriores.

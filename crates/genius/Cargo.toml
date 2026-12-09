@@ -7,11 +7,14 @@ license.workspace = true
 publish.workspace = true
 
 # Sustain300e: el motor Genius (configuración "v2.1", docs/GENIUS.md). Decide sin Internet con los datos que
-# prepara herramientas-ipod/genius_datos.py (identidad verificada en Last.fm, tags, idioma, versión, obra, sonido).
+# prepara tools/genius/genius_datos.py (identidad verificada en Last.fm, tags, idioma, versión, obra, sonido).
 
 [dependencies]
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
+
+[dev-dependencies]
+tempfile = "3.23.0"
 
 [lints]
 workspace = true

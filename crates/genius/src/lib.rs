@@ -1,6 +1,6 @@
 //! Sustain Genius: el motor que arma listas "parecidas a esta canción" sin Internet.
 //!
-//! Es la traducción exacta de `herramientas-ipod/genius_motor2.py` (docs/GENIUS.md): por omisión ejecuta la
+//! Es la traducción exacta de `tools/genius/genius_motor2.py` (tools/genius/README.md): por omisión ejecuta la
 //! configuración "v2 final mejorado" (v2 final + limpieza Paso A + penalización moderada de saltos) y conserva
 //! la variante "v2.1" anterior para comparar. Python prepara los datos de cada canción (`genius_datos.py` →
 //! `genius-datos.json`: identidad verificada en Last.fm, tags por artista y canción, idioma, versión, obra,
