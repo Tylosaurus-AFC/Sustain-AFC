@@ -17,6 +17,10 @@ pub enum PlayableId {
     Library(TrackId),
     /// The track numbered `number` on the audio CD being played.
     AudioCdTrack { number: u32 },
+    /// Sustain300e: id de podcast_episodes, fuera de la biblioteca musical.
+    PodcastEpisode { id: i64 },
+    /// Sustain300e: pista en streaming de YouTube Music (id de sesión, fuera de la biblioteca).
+    YoutubeMusic { id: u64 },
 }
 
 impl PlayableId {
@@ -24,7 +28,9 @@ impl PlayableId {
     pub fn library_track_id(self) -> Option<TrackId> {
         match self {
             Self::Library(track_id) => Some(track_id),
-            Self::AudioCdTrack { .. } => None,
+            Self::AudioCdTrack { .. } | Self::PodcastEpisode { .. } | Self::YoutubeMusic { .. } => {
+                None
+            }
         }
     }
 }

@@ -20,6 +20,8 @@ pub enum PlaybackLocation {
     File(PathBuf),
     /// A track of the audio CD in the optical drive at `device`.
     AudioCd { device: PathBuf, track_number: u32 },
+    /// Sustain300e: URL directa de solo audio en streaming (p. ej. YouTube Music).
+    Url(String),
 }
 
 impl PlaybackSource {
@@ -28,6 +30,14 @@ impl PlaybackSource {
         Self {
             track_id,
             location: PlaybackLocation::File(path.into()),
+        }
+    }
+
+    /// Sustain300e: fuente de streaming por URL HTTP(S).
+    pub fn url(track_id: PlayableId, url: impl Into<String>) -> Self {
+        Self {
+            track_id,
+            location: PlaybackLocation::Url(url.into()),
         }
     }
 }

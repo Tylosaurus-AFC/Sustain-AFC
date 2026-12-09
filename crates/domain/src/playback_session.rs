@@ -5,12 +5,9 @@ use std::time::Duration;
 
 use crate::TrackId;
 
-/// Hard ceiling on the play threshold for long-form tracks (podcasts,
-/// DJ mixes, audiobook chapters). Once the listener has spent this long
-/// on a track, the play counts even if the track is longer than 20
-/// minutes (in which case the duration/2 rule would otherwise require
-/// >10 min of listening).
-const PLAY_THRESHOLD_CEILING: Duration = Duration::from_secs(10 * 60);
+/// Sustain300e: una reproducción cuenta con lo que pase primero:
+/// la mitad de la canción o 100 segundos escuchados.
+const PLAY_THRESHOLD_CEILING: Duration = Duration::from_secs(100);
 
 /// Tracks how much of the currently playing track the listener has
 /// actually heard, and whether a play has been registered for this
@@ -133,6 +130,11 @@ impl PlaybackSession {
         true
     }
 
+    // Sustain300e: un final natural/fundido completa la sesión una sola vez.
+    pub fn complete(&mut self) {
+        self.listened = self.listened.max(Self::play_threshold(self.duration));
+    }
+
     /// Confirm the reserved registration after authoritative persistence.
     pub fn confirm_play_registration(&mut self) {
         self.play_registration_pending = false;
@@ -158,20 +160,20 @@ mod tests {
     }
 
     #[test]
-    fn play_threshold_caps_at_ten_minutes_for_long_tracks() {
+    fn play_threshold_caps_at_100_seconds_for_long_tracks() {
         let one_hour = Duration::from_secs(3600);
         assert_eq!(
             PlaybackSession::play_threshold(one_hour),
-            Duration::from_secs(600)
+            Duration::from_secs(100)
         );
     }
 
     #[test]
-    fn play_threshold_for_twenty_minute_track_is_ten_minutes() {
+    fn play_threshold_for_twenty_minute_track_is_100_seconds() {
         let twenty_minutes = Duration::from_secs(20 * 60);
         assert_eq!(
             PlaybackSession::play_threshold(twenty_minutes),
-            Duration::from_secs(600)
+            Duration::from_secs(100)
         );
     }
 
@@ -206,12 +208,12 @@ mod tests {
     }
 
     #[test]
-    fn long_track_registers_at_ten_minute_ceiling() {
+    fn long_track_registers_at_100_second_ceiling() {
         let mut session = PlaybackSession::new(1, track(), Duration::from_secs(3600));
         session.resume_accounting(Duration::ZERO);
-        session.account_playing_until(Duration::from_secs(599));
+        session.account_playing_until(Duration::from_secs(99));
         assert!(!session.should_begin_play_registration());
-        session.account_playing_until(Duration::from_secs(600));
+        session.account_playing_until(Duration::from_secs(100));
         assert!(session.should_begin_play_registration());
     }
 

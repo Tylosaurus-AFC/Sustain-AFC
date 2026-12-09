@@ -25,6 +25,12 @@ pub enum PlaybackQueueSource {
     Duplicates,
     /// The tracks of the audio CD being played.
     AudioCd,
+    /// Sustain300e: episodios ajenos a la biblioteca musical.
+    Podcasts,
+    /// Sustain300e: resultados de búsqueda de YouTube Music en streaming.
+    YoutubeMusic,
+    /// Sustain300e: cola continua y autorrellenable de iTunes DJ.
+    ItunesDj,
 }
 
 impl PlaybackQueueSource {
@@ -861,7 +867,9 @@ enum TrackStep {
 /// `ShuffleMode` on `PlaybackOptions` — is preserved as-is; this is
 /// only the projection used when laying out the playback sequence.
 fn effective_shuffle_mode(mode: ShuffleMode, source: &PlaybackQueueSource) -> ShuffleMode {
-    if matches!(mode, ShuffleMode::Smart) && !source.supports_smart_shuffle() {
+    if matches!(source, PlaybackQueueSource::ItunesDj) {
+        ShuffleMode::Off
+    } else if matches!(mode, ShuffleMode::Smart) && !source.supports_smart_shuffle() {
         ShuffleMode::Pure
     } else {
         mode

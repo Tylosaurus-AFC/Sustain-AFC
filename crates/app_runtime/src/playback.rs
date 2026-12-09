@@ -19,11 +19,24 @@ use crate::{
     file_presence::{FilePresence, probe_file_presence},
 };
 
+impl ApplicationRuntime {
+    // Sustain300e: el visualizador consulta solo el último cuadro del backend activo.
+    pub fn set_visualizer(&self, enabled: bool) -> ApplicationRuntimeResult<()> {
+        self.playback_service()?
+            .set_visualizer(enabled)
+            .map_err(|_| ApplicationRuntimeError::PlaybackFailed)
+    }
+    pub fn visualizer_spectrum(&self) -> Option<sustain_playback::SpectrumFrame> {
+        self.playback_service().ok()?.spectrum()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct PendingPlayRegistration {
     session_id: u64,
     track_id: TrackId,
     registered_at: SystemTime,
+    started_at: SystemTime,
 }
 
 impl ApplicationRuntime {
@@ -31,22 +44,27 @@ impl ApplicationRuntime {
         &mut self,
         command: PlaybackCommand,
     ) -> ApplicationRuntimeResult<()> {
-        match command {
+        let result = match command {
             PlaybackCommand::CycleShuffleMode => {
                 self.playback_queue
                     .cycle_shuffle_mode(playback_shuffle_seed());
                 self.on_shuffle_mode_changed();
+                self.prepare_next_transition()?;
                 self.persist_playback_shuffle_mode()
             }
             PlaybackCommand::SetShuffleMode(mode) => {
                 self.playback_queue
                     .set_shuffle_mode(mode, playback_shuffle_seed());
                 self.on_shuffle_mode_changed();
+                self.prepare_next_transition()?;
                 self.persist_playback_shuffle_mode()
             }
             PlaybackCommand::CycleRepeatMode => {
                 self.playback_queue.cycle_repeat_mode();
-                Ok(())
+                // Sustain300e: el paso sin pausa/fundido a la siguiente pista se prepara al empezar
+                // la canción; si Repetir cambia mientras suena, hay que recalcularlo o el
+                // reproductor pasa a la siguiente en vez de repetir.
+                self.prepare_next_transition()
             }
             PlaybackCommand::PlayTrack { track_id, queue } => {
                 let new_queue = self.build_playback_queue(track_id, queue)?;
@@ -55,22 +73,44 @@ impl ApplicationRuntime {
                 self.playing_disc = None;
                 Ok(())
             }
-            PlaybackCommand::PlayQueueTrack(track_id) => self.play_queue_track(track_id),
+            PlaybackCommand::PlayQueueTrack(track_id) => {
+                if self.playback_queue.source() == &PlaybackQueueSource::ItunesDj
+                    && let PlayableId::Library(id) = track_id
+                {
+                    self.itunes_dj_play_upcoming_track(id)
+                } else {
+                    self.play_queue_track(track_id)
+                }
+            }
             PlaybackCommand::PlayPreviousTrack => self.play_previous_track(),
             PlaybackCommand::PlayNextTrack => self.play_next_track(),
             PlaybackCommand::SkipCurrentTrack => self.skip_current_track(),
             PlaybackCommand::EnqueueNext(track_ids) => {
-                let track_ids = self.playables_among(&track_ids);
-                self.playback_queue.enqueue_after_current(&track_ids);
+                if self.playback_queue.source() == &PlaybackQueueSource::ItunesDj {
+                    self.itunes_dj_play_next(track_ids);
+                } else {
+                    let track_ids = self.playables_among(&track_ids);
+                    self.playback_queue.enqueue_after_current(&track_ids);
+                }
                 Ok(())
             }
             PlaybackCommand::EnqueueLast(track_ids) => {
-                let track_ids = self.playables_among(&track_ids);
-                self.playback_queue.enqueue_at_end(&track_ids);
+                if self.playback_queue.source() == &PlaybackQueueSource::ItunesDj {
+                    self.itunes_dj_add_tracks(track_ids);
+                } else {
+                    let track_ids = self.playables_among(&track_ids);
+                    self.playback_queue.enqueue_at_end(&track_ids);
+                }
                 Ok(())
             }
             PlaybackCommand::RemoveFromQueue(track_id) => {
-                self.playback_queue.remove_from_queue(track_id);
+                if self.playback_queue.source() == &PlaybackQueueSource::ItunesDj
+                    && let PlayableId::Library(id) = track_id
+                {
+                    self.itunes_dj_remove_upcoming_track(id);
+                } else {
+                    self.playback_queue.remove_from_queue(track_id);
+                }
                 Ok(())
             }
             PlaybackCommand::ReorderQueue {
@@ -106,7 +146,168 @@ impl ApplicationRuntime {
                 .playback_service()?
                 .set_volume(volume)
                 .map_err(|_| ApplicationRuntimeError::PlaybackFailed),
+        };
+        if result.is_ok() {
+            self.prepare_next_transition()?;
         }
+        result
+    }
+
+    // Sustain300e: la cola conserva la autoridad; preparar no mueve su cursor.
+    pub(super) fn prepare_next_transition(&mut self) -> ApplicationRuntimeResult<()> {
+        use sustain_playback::{Transition, TransitionMode};
+        let next = (|| -> ApplicationRuntimeResult<Option<Transition>> {
+            let (PlaybackState::Playing {
+                track_id: PlayableId::Library(current),
+                ..
+            }
+            | PlaybackState::Loading {
+                track_id: PlayableId::Library(current),
+            }) = self.playback_state()
+            else {
+                return Ok(None);
+            };
+            let previous = self.song_options(current)?;
+            if previous.audiobook || (!self.settings.playback.crossfade && !previous.gapless_album)
+            {
+                return Ok(None);
+            }
+            let Some(PlayableId::Library(id)) = self
+                .playback_queue
+                .repeated_track_id()
+                .or_else(|| self.next_track_candidate())
+            else {
+                return Ok(None);
+            };
+            let Some(track) = self.library_track(id) else {
+                return Ok(None);
+            };
+            let repeating =
+                self.playback_queue.repeated_track_id() == Some(PlayableId::Library(id));
+            if (!track.checked && !repeating)
+                || (self.playback_queue.source() != &PlaybackQueueSource::ItunesDj
+                    && self.playback_queue.options().shuffle_mode
+                        != sustain_domain::ShuffleMode::Off
+                    && self.skips_shuffle(id))
+            {
+                return Ok(None);
+            }
+            let options = self.song_options(id)?;
+            if options.audiobook {
+                return Ok(None);
+            }
+            let same_album = self.library_track(current).is_some_and(|old| {
+                old.metadata
+                    .album
+                    .as_ref()
+                    .is_some_and(|album| !album.trim().is_empty())
+                    && old.metadata.album == track.metadata.album
+                    && old
+                        .metadata
+                        .album_artist
+                        .as_ref()
+                        .or(old.metadata.artist.as_ref())
+                        == track
+                            .metadata
+                            .album_artist
+                            .as_ref()
+                            .or(track.metadata.artist.as_ref())
+            });
+            let gapless = same_album && previous.gapless_album && options.gapless_album;
+            let mode = if gapless {
+                TransitionMode::Gapless
+            } else if self.settings.playback.crossfade {
+                TransitionMode::Crossfade(Duration::from_secs(u64::from(
+                    self.settings.playback.crossfade_seconds.clamp(1, 12),
+                )))
+            } else {
+                return Ok(None);
+            };
+            let path = self.library_track_path(id)?;
+            if probe_file_presence(&path) != FilePresence::Present {
+                return Ok(None);
+            }
+            let preset = if self.library_store.is_some() {
+                self.track_eq_preset(id)?
+            } else {
+                None
+            };
+            Ok(Some(Transition {
+                source: PlaybackSource::file(id.into(), path),
+                start: Duration::from_millis(u64::from(options.initial_position_ms())),
+                stop: options
+                    .stop_ms
+                    .map(|ms| Duration::from_millis(u64::from(ms))),
+                gain: self.song_gain(Some(id))?,
+                equalizer: self.settings.equalizer.effective_curve(preset.as_deref()),
+                mode,
+            }))
+        })()?;
+        if let Some(service) = &self.playback_service {
+            service
+                .prepare_transition(next)
+                .map_err(|_| ApplicationRuntimeError::PlaybackFailed)?;
+        }
+        Ok(())
+    }
+
+    pub fn handle_transition_started(
+        &mut self,
+        playable: PlayableId,
+    ) -> ApplicationRuntimeResult<()> {
+        let Some(id) = playable.library_track_id() else {
+            return Ok(());
+        };
+        // Completar antes de reemplazar la sesión también alimenta el scrobbler
+        // existente, que consume las reproducciones persistidas.
+        if let Some(session) = self.playback_session.as_mut() {
+            session.complete();
+        }
+        self.enqueue_play_registration_if_needed();
+        if let Some((outgoing, ref options)) = self.active_song_options
+            && options.remember_position()
+            && let Some(store) = &self.library_store
+        {
+            store
+                .save_song_bookmark(outgoing, 0)
+                .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+        }
+        if self.playback_queue.source() == &PlaybackQueueSource::ItunesDj {
+            if self.playback_queue.repeated_track_id() != Some(playable) {
+                self.itunes_dj_on_transition_to(id);
+            }
+        } else {
+            let _ = self.playback_queue.move_to_track(playable);
+        }
+        self.active_song_options = Some((id, self.song_options(id)?));
+        let duration = self
+            .library_track(id)
+            .and_then(|track| track.metadata.duration)
+            .unwrap_or_default();
+        self.start_playback_session(id, duration);
+        self.retry_pending_play_registrations()?;
+        self.prepare_next_transition()
+    }
+
+    // Sustain300e: entrada de logind; no cambia cola, contadores ni pista actual.
+    pub fn prepare_for_sleep(&mut self) -> ApplicationRuntimeResult<()> {
+        // Sustain300e: el servidor HTTP deja de estar disponible al suspender.
+        self.select_local_output()?;
+        self.playback_service()?
+            .prepare_for_sleep()
+            .map_err(|_| ApplicationRuntimeError::PlaybackFailed)
+    }
+
+    pub fn sleep_ready(&self) -> bool {
+        self.playback_service
+            .as_deref()
+            .is_none_or(PlaybackService::sleep_ready)
+    }
+
+    pub fn resume_after_sleep(&self) -> ApplicationRuntimeResult<bool> {
+        self.playback_service()?
+            .resume_after_sleep()
+            .map_err(|_| ApplicationRuntimeError::PlaybackFailed)
     }
 
     pub(crate) fn playback_service(&self) -> ApplicationRuntimeResult<&dyn PlaybackService> {
@@ -144,6 +345,14 @@ impl ApplicationRuntime {
     /// not resume by itself when the device comes back: music suddenly
     /// restarting is worse than a press of Play.
     pub fn handle_playback_pause_request(&mut self) -> ApplicationRuntimeResult<()> {
+        if self.cast_output_device.is_some() && self.playback_service()?.output_disconnected() {
+            self.push_ephemeral_notification(
+                NotificationCategory::Playback,
+                NotificationSeverity::Warning,
+                gettext("Device disconnected"),
+            );
+            return self.select_local_output();
+        }
         if !matches!(self.playback_state(), PlaybackState::Playing { .. }) {
             return Ok(());
         }
@@ -161,6 +370,14 @@ impl ApplicationRuntime {
             return gettext("Playback failed. Skipping to the next track.");
         };
         let track_name = match playable {
+            PlayableId::PodcastEpisode { id } => self.podcast_episode(id).map_or_else(
+                || gettext("Podcasts"),
+                |podcast| podcast.episode.title.clone(),
+            ),
+            PlayableId::YoutubeMusic { id } => self.youtube_music_track(id).map_or_else(
+                || gettext("YouTube Music"),
+                |track| track.entry.title.clone(),
+            ),
             PlayableId::Library(track_id) => self
                 .library_track(track_id)
                 .and_then(track_display_name)
@@ -184,6 +401,10 @@ impl ApplicationRuntime {
         }
 
         match error.track_id {
+            Some(PlayableId::PodcastEpisode { id }) => eprintln!("Sustain: podcast {id}: {detail}"),
+            Some(PlayableId::YoutubeMusic { id }) => {
+                eprintln!("Sustain: YouTube Music {id}: {detail}");
+            }
             Some(PlayableId::Library(track_id)) => eprintln!(
                 "Sustain: playback backend error for track {}: {detail}",
                 track_id.get()
@@ -226,7 +447,19 @@ impl ApplicationRuntime {
         Ok(())
     }
 
-    fn seek_playback(&mut self, position: Duration) -> ApplicationRuntimeResult<()> {
+    pub(super) fn seek_playback(&mut self, position: Duration) -> ApplicationRuntimeResult<()> {
+        let position = if let Some((id, ref options)) = self.active_song_options
+            && self.playback_state().playable() == Some(PlayableId::Library(id))
+        {
+            let start = Duration::from_millis(u64::from(options.start_ms.unwrap_or(0)));
+            position.max(start).min(
+                options
+                    .stop_ms
+                    .map_or(Duration::MAX, |stop| Duration::from_millis(u64::from(stop))),
+            )
+        } else {
+            position
+        };
         // Settle real listening before changing transport position. The
         // baseline remains anchored at the seek instant, so jumping forward
         // contributes no artificial listening time.
@@ -294,7 +527,10 @@ impl ApplicationRuntime {
         let Some(current_track_id) = self.playback_queue.current_track_id() else {
             return;
         };
-        if matches!(self.playback_queue.source(), PlaybackQueueSource::Album) {
+        if matches!(
+            self.playback_queue.source(),
+            PlaybackQueueSource::Album | PlaybackQueueSource::ItunesDj
+        ) {
             return;
         }
         let (source, ordered_track_ids) = self.resolve_playback_queue_request(request);
@@ -319,12 +555,14 @@ impl ApplicationRuntime {
     /// played.
     pub(super) fn play_playable(&mut self, playable: PlayableId) -> ApplicationRuntimeResult<()> {
         match playable {
+            PlayableId::PodcastEpisode { id } => self.resume_podcast_episode(id),
+            PlayableId::YoutubeMusic { id } => self.resume_youtube_music(id),
             PlayableId::Library(track_id) => self.play_track(track_id),
             PlayableId::AudioCdTrack { number } => self.play_audio_cd_track(number),
         }
     }
 
-    fn play_track(&mut self, track_id: TrackId) -> ApplicationRuntimeResult<()> {
+    pub(super) fn play_track(&mut self, track_id: TrackId) -> ApplicationRuntimeResult<()> {
         self.play_track_with(track_id, probe_file_presence)
     }
 
@@ -362,6 +600,9 @@ impl ApplicationRuntime {
             }
         }
         self.settle_current_playing_session();
+        self.apply_equalizer(Some(track_id))?;
+        self.prepare_song_options(track_id)?;
+        self.apply_cast_track_metadata(track_id);
         self.playback_service()?
             .play_track(PlaybackSource::file(track_id.into(), path))
             .map_err(|_| ApplicationRuntimeError::PlaybackFailed)?;
@@ -388,7 +629,10 @@ impl ApplicationRuntime {
     /// the runtime cannot even form a candidate path (track id not
     /// in the library, or no library root configured), not that the
     /// file is necessarily gone.
-    fn library_track_path(&self, track_id: TrackId) -> ApplicationRuntimeResult<PathBuf> {
+    pub(super) fn library_track_path(
+        &self,
+        track_id: TrackId,
+    ) -> ApplicationRuntimeResult<PathBuf> {
         let track = self
             .library_track(track_id)
             .ok_or(ApplicationRuntimeError::TrackUnavailable)?;
@@ -442,7 +686,12 @@ impl ApplicationRuntime {
     }
 
     fn play_previous_track(&mut self) -> ApplicationRuntimeResult<()> {
-        self.play_adjacent_playable_track(|runtime| runtime.playback_queue.previous_track_id())
+        if self.playback_queue.source() == &PlaybackQueueSource::ItunesDj {
+            return self.step_itunes_dj_previous();
+        }
+        self.play_adjacent_playable_track(false, |runtime| {
+            runtime.playback_queue.previous_track_id()
+        })
     }
 
     /// Start an upcoming queue entry while preserving the existing play
@@ -466,18 +715,29 @@ impl ApplicationRuntime {
     /// Continue after the current track ended by itself: play it again
     /// under Repeat One, otherwise move on.
     fn play_next_track(&mut self) -> ApplicationRuntimeResult<()> {
-        self.play_adjacent_playable_track(|runtime| {
-            runtime
-                .playback_queue
-                .repeated_track_id()
-                .or_else(|| runtime.next_track_candidate())
-        })
+        self.persist_song_position(true)?;
+        self.active_song_options = None;
+        if self.playback_queue.source() == &PlaybackQueueSource::ItunesDj {
+            if let Some(repeated) = self.playback_queue.repeated_track_id() {
+                return self.play_playable(repeated);
+            }
+            return self.advance_itunes_dj_next();
+        }
+        // Sustain300e: Repetir una repite la canción aunque esté desmarcada, como iTunes
+        // (las desmarcadas solo se saltan al avanzar a otra).
+        if let Some(repeated) = self.playback_queue.repeated_track_id() {
+            return self.play_playable(repeated);
+        }
+        self.play_adjacent_playable_track(true, Self::next_track_candidate)
     }
 
     /// Step past the current track, which Repeat One does not hold back:
     /// the user skipped it, or it failed to play.
     fn play_track_after_current(&mut self) -> ApplicationRuntimeResult<()> {
-        self.play_adjacent_playable_track(Self::next_track_candidate)
+        if self.playback_queue.source() == &PlaybackQueueSource::ItunesDj {
+            return self.advance_itunes_dj_next();
+        }
+        self.play_adjacent_playable_track(true, Self::next_track_candidate)
     }
 
     /// The track the queue plays after the current one.
@@ -505,11 +765,38 @@ impl ApplicationRuntime {
     /// reported as it is.
     fn play_adjacent_playable_track(
         &mut self,
+        checked_only: bool,
         neighbour: impl Fn(&mut Self) -> Option<PlayableId>,
     ) -> ApplicationRuntimeResult<()> {
         let mut found_missing = None;
+        let mut skipped = HashSet::new();
+        let mut skip_unchecked = false;
         loop {
-            let candidate = neighbour(self);
+            let candidate = if skip_unchecked {
+                self.next_track_candidate()
+            } else {
+                neighbour(self)
+            };
+            if checked_only
+                && let Some(id) = candidate
+                && id
+                    .library_track_id()
+                    .and_then(|id| self.library_track(id))
+                    .is_some_and(|track| {
+                        !track.checked
+                            || (self.playback_queue.options().shuffle_mode
+                                != sustain_domain::ShuffleMode::Off
+                                && self.skips_shuffle(track.id))
+                    })
+            {
+                // Sustain300e: no reproducir desmarcadas al avanzar; fin si se cierra una vuelta.
+                if !skipped.insert(id) {
+                    return self.stop_playback();
+                }
+                let _moved = self.playback_queue.move_to_track(id);
+                skip_unchecked = true;
+                continue;
+            }
             let result = self.play_adjacent_track(candidate);
             let is_missing = result == Err(ApplicationRuntimeError::TrackUnavailable)
                 && candidate.is_some_and(|track_id| !self.playable_is_available(track_id));
@@ -536,12 +823,21 @@ impl ApplicationRuntime {
         // Candidate pool: every library track, minus missing files so
         // the picker never proposes something we cannot play. The
         // picker itself drops the seed and applies the guards.
+        let excluded: HashSet<_> = self
+            .library_store
+            .as_ref()
+            .and_then(|store| store.shuffle_exclusions().ok())
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
         let candidate_refs: Vec<&Track> = context
             .candidate_pool
             .iter()
             .filter_map(|playable| playable.library_track_id())
             .filter_map(|track_id| self.library_track(track_id))
-            .filter(|track| !track.location.is_missing())
+            .filter(|track| {
+                track.checked && !track.location.is_missing() && !excluded.contains(&track.id)
+            })
             .collect();
         // Played history, most-recent-last, resolved to tracks for the
         // anti-repeat set and the same-artist streak.
@@ -629,6 +925,8 @@ impl ApplicationRuntime {
     /// emitted — listening statistics live exclusively in the
     /// library, per the persistence policy in AGENTS.md.
     pub fn on_playback_tick(&mut self) -> ApplicationRuntimeResult<()> {
+        self.persist_podcast_position();
+        self.persist_song_position(false)?;
         let now = self.monotonic_clock.now();
         let state = self.playback_state();
         match state {
@@ -648,7 +946,8 @@ impl ApplicationRuntime {
             | PlaybackState::Loading { .. } => self.freeze_current_playback_session_at(now),
         }
 
-        self.retry_pending_play_registrations()
+        self.retry_pending_play_registrations()?;
+        self.prepare_next_transition()
     }
 
     fn ensure_session_for_track(&mut self, track_id: TrackId, now: Duration) {
@@ -676,10 +975,20 @@ impl ApplicationRuntime {
             .expect("playback session id exhausted");
         let mut session = PlaybackSession::new(session_id, track_id, duration);
         session.resume_accounting(now);
+        // Sustain300e: conectar/transcodificar para Cast no cuenta como escucha.
+        if self.cast_output_device.is_some()
+            && !matches!(self.playback_state(), PlaybackState::Playing { .. })
+        {
+            session.freeze_accounting(now);
+        }
         self.playback_session = Some(session);
+        self.playback_started_at = self.clock.now();
+        self.lastfm_now_playing(track_id);
     }
 
     pub(crate) fn settle_current_playing_session(&mut self) {
+        self.persist_podcast_position();
+        let _ = self.persist_song_position(false);
         if matches!(self.playback_state(), PlaybackState::Playing { .. }) {
             let now = self.monotonic_clock.now();
             if let Some(session) = self.playback_session.as_mut() {
@@ -713,13 +1022,17 @@ impl ApplicationRuntime {
                 session_id: session.session_id(),
                 track_id: session.track_id(),
                 registered_at: self.clock.now(),
+                started_at: self.playback_started_at,
             });
     }
 
     fn retry_pending_play_registrations(&mut self) -> ApplicationRuntimeResult<()> {
         while let Some(pending) = self.pending_play_registrations.front().copied() {
-            if let Err(error) = self.commit_play_increment(pending.track_id, pending.registered_at)
-            {
+            if let Err(error) = self.commit_play_increment(
+                pending.track_id,
+                pending.registered_at,
+                pending.started_at,
+            ) {
                 self.push_or_update_playback_statistics_warning();
                 return Err(error);
             }
@@ -762,8 +1075,29 @@ impl ApplicationRuntime {
         &mut self,
         track_id: TrackId,
         at: SystemTime,
+        started_at: SystemTime,
     ) -> ApplicationRuntimeResult<()> {
-        self.mutate_track_statistics(track_id, |statistics| statistics.record_play(at))
+        let Some(index) = self.library_track_index(track_id) else {
+            return Ok(());
+        };
+        let mut updated = self.library_tracks[index].clone();
+        updated.statistics.record_play(at);
+        // Sustain300e: guardar contador y cola atómicamente; Last.fm pide la hora de inicio.
+        let scrobble = self.lastfm_eligible_for_track(track_id);
+        let unix = started_at
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        if let Some(store) = self.library_store.as_ref() {
+            store
+                .record_play_with_statistics(track_id, &updated.statistics, unix, scrobble)
+                .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+            if let Some(service) = self.lastfm() {
+                service.queue_changed();
+            }
+        }
+        self.store_library_track(index, updated);
+        Ok(())
     }
 
     fn commit_skip_increment(
@@ -817,7 +1151,7 @@ impl ApplicationRuntime {
     /// fail at its turn and hold up everything queued behind it. A track
     /// recorded missing whose file is back is taken; its play attempt
     /// records it available.
-    fn playables_among(&self, track_ids: &[TrackId]) -> Vec<PlayableId> {
+    pub(super) fn playables_among(&self, track_ids: &[TrackId]) -> Vec<PlayableId> {
         track_ids
             .iter()
             .copied()
@@ -831,7 +1165,7 @@ impl ApplicationRuntime {
             .collect()
     }
 
-    fn track_is_playable(&self, track_id: TrackId) -> bool {
+    pub(super) fn track_is_playable(&self, track_id: TrackId) -> bool {
         self.library_track(track_id)
             .is_some_and(|track| !track.location.is_missing())
     }
@@ -840,6 +1174,8 @@ impl ApplicationRuntime {
     /// missing, or a track of the disc being played.
     fn playable_is_available(&self, playable: PlayableId) -> bool {
         match playable {
+            PlayableId::PodcastEpisode { id } => self.podcast_episode(id).is_some(),
+            PlayableId::YoutubeMusic { id } => self.youtube_music_track(id).is_some(),
             PlayableId::Library(track_id) => self.track_is_playable(track_id),
             PlayableId::AudioCdTrack { number } => self.audio_cd_track(number).is_some(),
         }
@@ -860,6 +1196,7 @@ impl ApplicationRuntime {
     /// the runtime cannot re-derive them without UI context, so they only
     /// shed tracks.
     pub(super) fn refresh_playback_queue_track_ids(&mut self) {
+        self.prune_itunes_dj_if_initialized();
         let unplayable: HashSet<PlayableId> = self
             .playback_queue
             .track_ids()
@@ -913,7 +1250,10 @@ impl ApplicationRuntime {
             | PlaybackQueueSource::SmartPlaylist(_)
             | PlaybackQueueSource::SearchResults { .. }
             | PlaybackQueueSource::Duplicates
-            | PlaybackQueueSource::AudioCd => Vec::new(),
+            | PlaybackQueueSource::AudioCd
+            | PlaybackQueueSource::Podcasts
+            | PlaybackQueueSource::YoutubeMusic
+            | PlaybackQueueSource::ItunesDj => Vec::new(),
         }
     }
 }

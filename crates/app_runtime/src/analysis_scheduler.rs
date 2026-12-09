@@ -473,6 +473,7 @@ impl WorkerPool {
 }
 
 fn worker_loop(ctx: WorkerCtx) {
+    let _trace = crate::startup_trace::task("hilo de analisis de audio");
     // Apply the resource-usage preset to *this* thread. A failure here
     // is non-fatal: the worker still runs at default priority, which
     // is the same fall-back the kernel produces if we did not call at
