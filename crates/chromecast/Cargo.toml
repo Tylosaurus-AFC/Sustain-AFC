@@ -1,0 +1,26 @@
+[package]
+name = "sustain-chromecast"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sustain_chromecast"
+path = "src/lib.rs"
+
+[dependencies]
+# Sustain300e: descubrimiento mDNS (_googlecast._tcp), protocolo Cast v2 (TLS + protobuf)
+# y servidor HTTP local para emitir audio a dispositivos Google Cast / Android TV.
+mdns-sd = "0.13"
+prost = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"
+sustain-domain = { path = "../domain" }
+sustain-playback = { path = "../playback" }
+tempfile = "3"
+
+[lints]
+workspace = true

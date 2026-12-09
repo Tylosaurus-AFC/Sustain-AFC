@@ -36,6 +36,9 @@ pub(crate) const MAX_YOUTUBE_REPLACEMENT_DURATION: Duration = Duration::from_sec
 pub(crate) struct StagedYoutubeAudio {
     pub(crate) _directory: TempDir,
     pub(crate) path: PathBuf,
+    /// Sustain300e: un archivo que el usuario eligió ("Reemplazar
+    /// archivo…") en vez de una descarga de YouTube.
+    pub(crate) local_file: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -251,6 +254,7 @@ fn download_with_limits(
     Ok(StagedYoutubeAudio {
         _directory: directory,
         path,
+        local_file: false,
     })
 }
 

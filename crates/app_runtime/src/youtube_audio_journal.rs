@@ -515,6 +515,7 @@ mod tests {
                     statistics: PlayStatistics::default(),
                     file_size_bytes: Some(9),
                     has_embedded_artwork: Some(false),
+                    checked: true,
                     file_modified_at: None,
                 })
                 .expect("save track");

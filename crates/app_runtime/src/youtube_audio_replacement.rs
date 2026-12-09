@@ -85,6 +85,41 @@ impl ApplicationRuntime {
         Ok(())
     }
 
+    /// Sustain300e: "Reemplazar archivo…": el archivo `source` reemplaza el
+    /// de la canción; reproducciones, estrellas y listas se conservan.
+    pub(super) fn request_local_audio_replacement(
+        &mut self,
+        track_id: sustain_domain::TrackId,
+        source: std::path::PathBuf,
+    ) -> ApplicationRuntimeResult<()> {
+        // Varios reemplazos pueden esperar juntos: el escritor los hace en
+        // orden. Solo una tarea de fondo de la biblioteca (escaneo,
+        // importación) los impide.
+        self.ensure_no_background_library_task()?;
+        if self
+            .library_track(track_id)
+            .is_none_or(|track| track.location.is_missing())
+        {
+            return Err(ApplicationRuntimeError::TrackUnavailable);
+        }
+        let management_mode = self.settings.library.management_mode;
+        if !self.metadata_writer().is_some_and(|writer| {
+            writer.replace_track_audio_from_file(track_id, source, management_mode)
+        }) {
+            return Err(ApplicationRuntimeError::YoutubeAudioReplacementFailed);
+        }
+        self.register_pending_youtube_audio_replacement(track_id);
+        let notification_id = self.push_persistent_notification(
+            NotificationCategory::YoutubeAudioReplacement,
+            NotificationSeverity::Info,
+            gettext("Replacing the track's file..."),
+            false,
+        );
+        self.youtube_audio_replacement_notification_ids
+            .insert(track_id, notification_id);
+        Ok(())
+    }
+
     pub fn set_youtube_audio_download_result_sink(
         &mut self,
         sink: async_channel::Sender<YoutubeAudioDownloadResult>,
@@ -157,7 +192,14 @@ impl ApplicationRuntime {
                 self.smart_shuffle_index = None;
                 self.smart_shuffle_metadata = None;
                 self.request_smart_shuffle_rebuild();
-                let (severity, body) = if result.original_retained {
+                let (severity, body) = if result.local_file && result.original_retained {
+                    (
+                        NotificationSeverity::Warning,
+                        gettext("File replaced, but the previous file could not be deleted."),
+                    )
+                } else if result.local_file {
+                    (NotificationSeverity::Info, gettext("Track file replaced."))
+                } else if result.original_retained {
                     (
                         NotificationSeverity::Warning,
                         gettext(
@@ -180,6 +222,11 @@ impl ApplicationRuntime {
                 );
             }
         }
+    }
+
+    /// Sustain300e: si quedan reemplazos de archivo por terminar.
+    pub fn track_file_replacements_pending(&self) -> bool {
+        self.has_pending_youtube_audio_replacement()
     }
 
     pub(crate) fn has_pending_youtube_audio_replacement(&self) -> bool {
@@ -267,7 +314,9 @@ pub(crate) fn replace_track_audio_from_youtube(
         .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?
         .filter(|track| !track.location.is_missing())
         .ok_or(ApplicationRuntimeError::TrackUnavailable)?;
-    ensure_track_is_eligible(&track)?;
+    if !staged.local_file {
+        ensure_track_is_eligible(&track)?;
+    }
     let original_path = track.location.absolute_path(&canonical_root);
     let original =
         open_regular_file(&original_path).map_err(|_| ApplicationRuntimeError::TrackUnavailable)?;
@@ -277,27 +326,40 @@ pub(crate) fn replace_track_audio_from_youtube(
     let downloaded = metadata_service
         .read_persisted_tags(&staged.path)
         .map_err(|_| ApplicationRuntimeError::YoutubeAudioReplacementFailed)?;
-    validate_downloaded_audio(&track, &downloaded.metadata)?;
+    if staged.local_file {
+        validate_chosen_audio(&track, &downloaded.metadata)?;
+    } else {
+        validate_downloaded_audio(&track, &downloaded.metadata)?;
+    }
     let artwork = metadata_service
         .read_artwork(&original_path)
         .map_err(|_| ApplicationRuntimeError::YoutubeAudioReplacementFailed)?;
-    crate::staged_tags::mirror_onto_staged_file(
-        metadata_service,
-        &staged.path,
-        &downloaded.metadata,
-        &track.metadata,
-        track.rating,
-        &artwork,
-    )
-    .map_err(|_| ApplicationRuntimeError::YoutubeAudioReplacementFailed)?;
+    // La copia preparada no es un archivo de la biblioteca, pero el modo
+    // "no tocar archivos" cierra toda escritura de etiquetas: en ese modo
+    // el archivo nuevo entra con sus etiquetas y la base conserva las suyas.
+    if !sustain_metadata::files_read_only() {
+        crate::staged_tags::mirror_onto_staged_file(
+            metadata_service,
+            &staged.path,
+            &downloaded.metadata,
+            &track.metadata,
+            track.rating,
+            &artwork,
+        )
+        .map_err(|_| ApplicationRuntimeError::YoutubeAudioReplacementFailed)?;
+    }
 
-    let destination_relative_path = replacement_destination(
-        &canonical_root,
-        management_mode,
-        store,
-        &track,
-        &staged.path,
-    )?;
+    let destination_relative_path = if staged.local_file {
+        chosen_file_destination(&canonical_root, store, &track, &staged.path)?
+    } else {
+        replacement_destination(
+            &canonical_root,
+            management_mode,
+            store,
+            &track,
+            &staged.path,
+        )?
+    };
     let destination_path = destination_relative_path.resolve(&canonical_root);
     let content_hash = hash_file_content(&staged.path)
         .map_err(|_| ApplicationRuntimeError::YoutubeAudioReplacementFailed)?;
@@ -345,7 +407,132 @@ pub(crate) fn replace_track_audio_from_youtube(
 
     let original_retained = trash_original(&original_path, &original).is_err();
     remove_youtube_replacement_journal_if_present(&canonical_root)?;
+    if staged.local_file && clears_provisional_mark(&track) {
+        // Ya no es la versión provisional de YouTube: sale de "Provisionales".
+        let change = sustain_domain::MetadataChange {
+            comments: sustain_domain::FieldChange::Clear,
+            ..sustain_domain::MetadataChange::default()
+        };
+        let _ = store.apply_track_metadata_change(track.id, &change);
+    }
+    if staged.local_file && !original_retained {
+        settle_chosen_file_name(
+            &canonical_root,
+            store,
+            &track,
+            &location,
+            downloaded.metadata.audio_properties(),
+            copy.bytes_copied,
+            artwork.is_some(),
+        );
+    }
     Ok(YoutubeAudioReplacementOutcome { original_retained })
+}
+
+/// La marca que `lista_youtube.py` pone en el comentario de lo bajado de
+/// YouTube; la lista inteligente "Provisionales" la busca.
+pub const PROVISIONAL_MARK: &str = "YouTube (calidad provisional)";
+
+fn clears_provisional_mark(track: &Track) -> bool {
+    track
+        .metadata
+        .comments
+        .as_deref()
+        .is_some_and(|comment| comment.contains(PROVISIONAL_MARK))
+}
+
+/// Sustain300e: la duración del archivo elegido debe coincidir con la de la
+/// canción (±5 s); si no, probablemente es otra versión. La calidad no se
+/// exige aquí: la ventana de confirmación ya la mostró.
+const MAX_CHOSEN_DURATION_DIFFERENCE: Duration = Duration::from_secs(5);
+
+fn validate_chosen_audio(
+    track: &Track,
+    chosen: &sustain_domain::TrackMetadata,
+) -> ApplicationRuntimeResult<()> {
+    let chosen_duration = chosen
+        .duration
+        .ok_or(ApplicationRuntimeError::ReplacementUnreadable)?;
+    if let Some(original) = track.metadata.duration
+        && original.abs_diff(chosen_duration) > MAX_CHOSEN_DURATION_DIFFERENCE
+    {
+        return Err(ApplicationRuntimeError::ReplacementDurationMismatch);
+    }
+    Ok(())
+}
+
+/// Sustain300e: el archivo elegido se publica junto al original con un
+/// nombre provisional; cuando el original ya se borró toma su nombre (con
+/// la extensión nueva).
+fn chosen_file_destination(
+    library_root: &Path,
+    store: &dyn LibraryStore,
+    track: &Track,
+    staged_path: &Path,
+) -> ApplicationRuntimeResult<TrackRelativePath> {
+    let original = track.location.relative_path.as_path();
+    let parent = original.parent().unwrap_or_else(|| Path::new(""));
+    let stem = original
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .ok_or(ApplicationRuntimeError::YoutubeAudioReplacementFailed)?;
+    let extension = staged_path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .ok_or(ApplicationRuntimeError::YoutubeAudioReplacementFailed)?;
+    for suffix in std::iter::once(String::new()).chain((2..10_000).map(|n| format!(" {n}"))) {
+        let relative = TrackRelativePath::new(
+            parent.join(format!("{stem}.sustain300e-nuevo{suffix}.{extension}")),
+        )
+        .ok_or(ApplicationRuntimeError::YoutubeAudioReplacementFailed)?;
+        if is_free(library_root, store, &relative)? {
+            return Ok(relative);
+        }
+    }
+    Err(ApplicationRuntimeError::YoutubeAudioReplacementFailed)
+}
+
+/// Quita el ".sustain300e-nuevo" del nombre cuando el nombre final está
+/// libre. Si algo falla, la canción queda bien con el nombre provisional.
+fn settle_chosen_file_name(
+    library_root: &Path,
+    store: &dyn LibraryStore,
+    track: &Track,
+    provisional: &TrackLocation,
+    audio: sustain_domain::TrackAudioProperties,
+    bytes: u64,
+    has_artwork: bool,
+) {
+    let provisional_path = provisional.relative_path.as_path();
+    let Some(extension) = provisional_path.extension().and_then(|e| e.to_str()) else {
+        return;
+    };
+    let original = track.location.relative_path.as_path();
+    let Some(stem) = original.file_stem().and_then(|s| s.to_str()) else {
+        return;
+    };
+    let parent = original.parent().unwrap_or_else(|| Path::new(""));
+    let Some(final_relative) = TrackRelativePath::new(parent.join(format!("{stem}.{extension}")))
+    else {
+        return;
+    };
+    if !is_free(library_root, store, &final_relative).unwrap_or(false) {
+        return;
+    }
+    let from = provisional.relative_path.resolve(library_root);
+    let to = final_relative.resolve(library_root);
+    if fs::rename(&from, &to).is_err() {
+        return;
+    }
+    let location = TrackLocation::available(final_relative);
+    if store
+        .replace_track_audio(track.id, &location, audio, bytes, has_artwork)
+        .and_then(|()| store.flush_durable())
+        .is_err()
+    {
+        // La base sigue apuntando al nombre provisional: se deshace.
+        let _ = fs::rename(&to, &from);
+    }
 }
 
 fn track_is_eligible(track: &Track) -> bool {
@@ -591,6 +778,7 @@ mod tests {
             StagedYoutubeAudio {
                 _directory: staging,
                 path: staged_path,
+                local_file: false,
             },
             // Keep the test's files out of every real trash.
             |_original, _capability| Ok(()),
@@ -603,6 +791,100 @@ mod tests {
             .expect("track exists");
         assert_eq!(replaced.metadata.bpm, Bpm::from_whole(120));
         assert_eq!(replaced.metadata.title.as_deref(), Some("Kept"));
+    }
+
+    /// Sustain300e: "Reemplazar archivo…" conserva la pista (id, reproducciones,
+    /// estrellas), borra el archivo viejo y deja el nuevo con el nombre del viejo.
+    #[test]
+    fn un_archivo_elegido_reemplaza_y_conserva_la_pista() {
+        use sustain_metadata::LoftyMetadataService;
+
+        let mut frame = vec![0xFF, 0xFB, 0x90, 0x00];
+        frame.resize(417, 0);
+        let root = tempfile::tempdir().expect("biblioteca");
+        fs::write(root.path().join("old.mp3"), frame.repeat(4)).expect("original");
+        let staging = tempfile::tempdir().expect("preparado");
+        let staged_path = staging.path().join("audio.mp3");
+        let mut nuevo = frame.repeat(4);
+        nuevo[100] = 7; // otro contenido
+        fs::write(&staged_path, &nuevo).expect("nuevo");
+
+        let mut track = sample_track();
+        track.metadata.duration = Some(Duration::ZERO);
+        track.metadata.bitrate_kbps = Some(320); // no aplica el límite de YouTube
+        track.rating = Rating::new(4).expect("estrellas");
+        track.statistics.play_count = 37;
+        track.metadata.comments = Some(format!("Sustain300e: {PROVISIONAL_MARK}"));
+        let store = sustain_library_store::SqliteLibraryStore::open_in_memory().expect("store");
+        store.save_track(track.clone()).expect("pista");
+
+        let outcome = replace_track_audio_from_youtube(
+            root.path(),
+            LibraryManagementMode::ReferenceFilesInPlace,
+            &store,
+            &LoftyMetadataService,
+            track.id,
+            StagedYoutubeAudio {
+                _directory: staging,
+                path: staged_path,
+                local_file: true,
+            },
+            |path, _capability| fs::remove_file(path),
+        )
+        .expect("reemplaza");
+        assert!(!outcome.original_retained);
+
+        let replaced = store.track(track.id).expect("lee").expect("existe");
+        assert_eq!(
+            replaced.location.relative_path.as_path(),
+            Path::new("old.mp3")
+        );
+        assert_eq!(replaced.statistics.play_count, 37);
+        assert_eq!(replaced.rating.stars(), 4);
+        assert_eq!(replaced.metadata.comments, None, "sale de Provisionales");
+        // El audio nuevo, con las etiquetas de la biblioteca copiadas delante.
+        let publicado = fs::read(root.path().join("old.mp3")).expect("archivo");
+        assert!(publicado.ends_with(&nuevo));
+        let restos: Vec<_> = fs::read_dir(root.path())
+            .expect("carpeta")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name())
+            .filter(|name| name != ".sustain-youtube-replacement.journal")
+            .collect();
+        assert_eq!(restos.len(), 1, "solo queda el archivo nuevo: {restos:?}");
+    }
+
+    #[test]
+    fn otra_duracion_no_reemplaza() {
+        use sustain_metadata::LoftyMetadataService;
+
+        let mut frame = vec![0xFF, 0xFB, 0x90, 0x00];
+        frame.resize(417, 0);
+        let root = tempfile::tempdir().expect("biblioteca");
+        fs::write(root.path().join("old.mp3"), frame.repeat(4)).expect("original");
+        let staging = tempfile::tempdir().expect("preparado");
+        let staged_path = staging.path().join("audio.mp3");
+        fs::write(&staged_path, frame.repeat(4)).expect("nuevo");
+        let track = sample_track(); // 180 s; el archivo dura una fracción de segundo
+        let store = sustain_library_store::SqliteLibraryStore::open_in_memory().expect("store");
+        store.save_track(track.clone()).expect("pista");
+
+        let error = replace_track_audio_from_youtube(
+            root.path(),
+            LibraryManagementMode::ReferenceFilesInPlace,
+            &store,
+            &LoftyMetadataService,
+            track.id,
+            StagedYoutubeAudio {
+                _directory: staging,
+                path: staged_path,
+                local_file: true,
+            },
+            |path, _capability| fs::remove_file(path),
+        )
+        .expect_err("no reemplaza");
+        assert_eq!(error, ApplicationRuntimeError::ReplacementDurationMismatch);
+        assert!(root.path().join("old.mp3").exists(), "el original sigue");
     }
 
     fn sample_track() -> Track {
@@ -618,6 +900,7 @@ mod tests {
             statistics: PlayStatistics::default(),
             file_size_bytes: Some(1),
             has_embedded_artwork: Some(false),
+            checked: true,
             file_modified_at: Some(SystemTime::UNIX_EPOCH),
         }
     }
