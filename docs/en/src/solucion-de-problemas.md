@@ -17,3 +17,7 @@ Ensure `gnome-keyring` and `secret-tool` (`libsecret`) are installed and running
 
 ## DAAP library sharing is not visible
 Verify `avahi-daemon` is running (`systemctl status avahi-daemon`) and your local firewall permits mDNS (UDP 5353) and the DAAP TCP port.
+
+## Transparent panels outside GNOME
+
+Some panels (Preferences, for example) use named colours from the GNOME/libadwaita theme such as `@window_bg_color`. On Debian 13 with GNOME they render correctly. On other desktops or GTK4 themes that do not define those colours, the panel background may look transparent. **This has not been tested outside GNOME.** Workaround: add `@define-color window_bg_color #f6f5f4;` (or a dark colour for dark themes) to `~/.config/gtk-4.0/gtk.css` and restart Sustain-AFC.

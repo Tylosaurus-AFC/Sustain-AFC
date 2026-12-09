@@ -6,3 +6,4 @@ packaging/deb/sustain300e-respaldo text eol=lf
 packaging/deb/sustain300e-salud text eol=lf
 packaging/deb/*.env.example text eol=lf
 packaging/deb/*.desktop text eol=lf
+THIRD-PARTY-LICENSES.md -text

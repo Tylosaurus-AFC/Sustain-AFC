@@ -111,6 +111,12 @@ jobs:
             echo "::error::  cargo about generate --locked --fail about.hbs -o THIRD-PARTY-LICENSES.md"
             exit 1
           }
+      - name: Upload regenerated license inventory
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: THIRD-PARTY-LICENSES
+          path: THIRD-PARTY-LICENSES.md
 
   machete:
     name: cargo-machete

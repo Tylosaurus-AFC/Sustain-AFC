@@ -6703,8 +6703,8 @@ msgstr "Sin conectar"
 msgid "{account}\nPending scrobbles: {pending}\nLast sent: {last_sent}"
 msgstr "{account}\nScrobbles pendientes: {pending}\nÚltimo envío: {last_sent}"
 
-msgid "\nAdd api_key and shared_secret to lastfm.json, then connect. Existing ipod300e credentials are imported automatically."
-msgstr "\nAñade api_key y shared_secret a lastfm.json y conecta. Las credenciales existentes de ipod300e se importan automáticamente."
+msgid "\nAdd api_key and shared_secret to lastfm.json, then connect."
+msgstr "\nAgrega api_key y shared_secret a lastfm.json y conecta."
 
 msgid "Last.fm: reconnect your account. Pending scrobbles are retained."
 msgstr "Last.fm: reconecta tu cuenta. Los scrobbles pendientes se conservan."

@@ -22,7 +22,7 @@ const VOICEOVER_CACHE_VERSION: &str = "norm-v2";
 fn cache_dir() -> PathBuf {
     std::env::var_os("SUSTAIN300E_DIR")
         .map(PathBuf::from)
-        .or_else(|| sustain_domain::identity::data_dir())
+        .or_else(sustain_domain::identity::data_dir)
         .unwrap_or_else(std::env::temp_dir)
         .join("voiceover")
 }
