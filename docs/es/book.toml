@@ -1,0 +1,21 @@
+[book]
+title = "Sustain-AFC: Anatomía de un gestor musical"
+description = "Manual de usuario y libro técnico de Sustain-AFC: cómo recuperamos la experiencia de iTunes, mantuvimos vivos nuestros iPods y construimos un ecosistema musical para Linux."
+authors = ["Tylosaurus-AFC"]
+language = "es"
+src = "src"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "ayu"
+git-repository-url = "https://github.com/Tylosaurus-AFC/Sustain-AFC"
+edit-url-template = "https://github.com/Tylosaurus-AFC/Sustain-AFC/edit/main/docs/es/{path}"
+no-section-label = true
+
+# Nota sobre Mermaid: si mdbook-mermaid está instalado en el entorno de compilación,
+# se puede activar [preprocessor.mermaid]. Mientras tanto, los bloques ```mermaid
+# se conservan como bloques de código legibles en cualquier visor Markdown.

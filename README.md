@@ -1,205 +1,100 @@
-<h1>
-  <img src=".github/assets/logo.svg" alt="" height="48" align="left" />
-  Sustain
-</h1>
+<p align="center">
+  <img src="data/icons/io.github.tylosaurus_afc.SustainAFC.svg" alt="Sustain-AFC icon" width="112" height="112" />
+</p>
 
-
-![Sustain interface screenshot dark albums](.github/assets/screenshot-dark-albums.png)
-
-![Sustain interface screenshot light songs](.github/assets/screenshot-light-songs.png)
+<h1 align="center">Sustain-AFC</h1>
 
 <p align="center">
-	<img src=".github/assets/screenshot-dark-consolidate.png" alt="Sustain interface screenshot duplicates consolidation" width="49%" />
-	<img src=".github/assets/screenshot-dark-sync-pioneer-rekordbox.png" alt="Sustain interface screenshot device sync with Pioneer Rekordbox export" width="49%" />
+  <strong>Your music. Your library. Your iPod.</strong>
 </p>
 
 <p align="center">
-  <img src=".github/assets/settings-library.png" alt="Sustain interface screenshot settings library" width="32%" />
-  <img src=".github/assets/settings-analysis.png" alt="Sustain interface screenshot settings analysis" width="32%" />
-  <img src=".github/assets/settings-online.png" alt="Sustain interface screenshot settings online" width="32%" />
-  <img src=".github/assets/settings-shuffle.png" alt="Sustain interface screenshot settings online" width="32%" />
-  <img src=".github/assets/settings-views.png" alt="Sustain interface screenshot settings online" width="32%" />
-  <img src=".github/assets/settings-about.png" alt="Sustain interface screenshot settings online" width="32%" />
+  <em>English</em> · <a href="README.es.md">Español</a> · <a href="https://tylosaurus-afc.github.io/Sustain-AFC/">Website</a> · <a href="https://tylosaurus-afc.github.io/Sustain-AFC/libro/en/">Manual &amp; Technical Book</a>
 </p>
 
-Sustain (`open-sustain/sustain`) is a Linux music player heavily inspired by old iTunes builds.
+---
 
-> I was an Apple fanboy during the iTunes golden era (2005-2015).
-> Each new release was a treat and what I still miss years after switching to Linux.
-> Advent of solid LLM agents in late 2025 allowed me to get a spiritual successor rolling.
+**Sustain-AFC** is a native Linux desktop music library manager, player, and iPod synchronization suite written in Rust with GTK4 and GStreamer. It is designed for people who own their local music files, care about play counts, ratings, and smart playlists, and still want to sync classic iPods without cloud subscriptions, telemetry, or account walls.
 
-This player is not pixel-perfect iTunes taxidermy for a few reasons :
-- each versions brought and took away good things, I'm cherry picking what I believe to be tasteful,
-- captivity has been converted into freedom, especially sync, which isn't iPod-bound
-- features for local-first music lovers have been added.
+## Provenance
 
-This player is not designed by commity. 
-It's autoritarian*, as I believe was the case for most good Apple products.
+Sustain-AFC is an independent derivative of [Sustain](https://github.com/open-sustain/sustain) (`open-sustain/sustain`), created by **AnnoyingTechnology** and its contributors.
 
-The interface respects both light and dark modes natively. It leverages GNOME's core features to strike the right balance of bespoke visual components without abusing GTK or fighting the desktop environment. For instance, it uses your native system icons and accent colors out of the box.
-
-The library management has two modes, similar to what iTunes did :
-- "Don't touch my files" (default), which only scans a designated library folder. In this mode, your audio files can only be "enhanced" by populating more ID.3 tags. They are never moved or re-organized.
-- "Keep my library organized", which arranges and sorts the files cleanly by Artist and Album in the designated library folder. 
-
-Managed-library organization can depend on hard links to move files without
-copying file contents and without overwriting existing files. This is suitable
-for normal local Linux filesystems such as ext4, XFS, Btrfs, and ZFS, but it can
-fail on filesystems or mounts that do not support hard links, such as some SMB,
-FUSE, FAT/exFAT, or restricted network shares. Sustain permits those locations
-for "Don't touch my files" indexing and playback, but refuses to enable or run
-organized-library mutations there. Metadata edits still mirror tags back to
-individual files: where a filesystem cannot exchange two names, as on exFAT,
-NTFS or a network share, the tagged copy is renamed over the file instead.
-Where a filesystem or permission policy refuses even that, SQLite remains
-authoritative and Sustain retains the pending mirror for retry. A behavioral preflight catches incompatible organized roots,
-but no probe can prove crash durability: use a normal local Linux filesystem
-for "Keep my library organized".
-
-`*` _If you have ideas I'm open to discussion. A consolidated Sustain is probably preferable over a fork with marginal changes._
-
-## Stack
-
-* Language: Rust (for speed, safety, and keeping the codebase maintainable)
-* UI: GTK4 (integrated natively with GNOME)
-* Audio Engine: GStreamer
-* Database: SQLite
-
-No Electron, no web wrappers. It’s built to be fast, lightweight, and play nice with pretty much any Linux distro.
-
-## Features
-
-See the [documentation](https://open-sustain.github.io/sustain/docs/) for the full reference.
-
-- Library management with two modes: "Don't touch my files" or "Keep my library organized" (*iso-iTunes*)
-- Sidebar-driven navigation: LIBRARY (Music, Albums, Duplicates, Statistics) and PLAYLISTS, with a collapsible left column (*Sustain-native*)
-- Dense, keyboard-friendly Music and playlist track tables, full-width album grid (*iso-iTunes*)
-- Playlists, smart playlists, and playlist folders (*iso-iTunes*)
-- 5-star ratings, play count, skip count, last played, last skipped (*iso-iTunes*), counted with Sustain's own play and skip thresholds (*iTunes-adjacent*)
-- Up Next queue with `Play Next` and `Add to Queue` (*iso-iTunes*), surfaced as a right-click Next-button popover with two-line artwork rows, drag-to-reorder, evict, and a bounded continuation peek (*Sustain-native*)
-- Real-time search, sortable and customizable columns (*iso-iTunes*)
-- Library-wide Statistics screen: genre and bitrate distributions with slash-delimited genre splitting, most-played and most-liked genres, release-year and year-added histograms (*Sustain-native*)
-- Deferred duplicate detection and journaled consolidation with independent audio, metadata, and artwork choices (*iTunes-adjacent*)
-- Waveform-verified duplicate detection that tells recordings and edits apart, with a previewed batch merge of verified copies (*Sustain-native*)
-- Optional low-bitrate track replacement from a pasted YouTube URL via installed `yt-dlp` and FFmpeg tools in Debian installs (*Sustain-native*)
-- Background BPM, beat-grid, and musical-key detection, with a tempo/harmony-aware smart-playlist rule engine (*Sustain-native*)
-- Background backfill of missing artwork, tags, and lyrics via MusicBrainz, Cover Art Archive, Deezer, the iTunes Search API, and LRClib (*iTunes-adjacent*)
-- Smart Shuffle that picks each next track as a continuation of the one playing: a local, transparent perceptual match, no cloud, no learning (*Sustain-native*)
-- Sync playlists, smart playlists, and artists to USB sticks, SD cards, and Android phones over MTP, incrementally, as a deduplicated `.m3u8` tree or one folder per selected source (*Sustain-native*)
-- Sync to a classic iPod (beta): the iPod's own menus list the synced artists, albums, songs and playlists, with album covers, on every iPod classic, iPod nano up to the 4th generation, iPod mini, and iPod 1G–5G (*iTunes-adjacent*)
-- **CDJ/XDJ-ready Rekordbox export**: writes the full Pioneer feature set to the drive (BPM, key, beat grids, waveforms and artwork) so the hardware reads it natively; the only Linux music app I know of that does this, not just copies files (*Sustain-native*)
-- Play and rip audio CDs: play a disc straight from the drive, or rip it into the library with MusicBrainz Disc ID lookup, embedded cover art, and FLAC / MP3 256 / MP3 320 encoding (*iso-iTunes*)
-- MPRIS integration: media keys, the desktop's media controls, and the lock screen drive playback (*Sustain-native*)
-- Native light / dark theme and system accent color (*Sustain-native*)
-- Localized in French, German, Spanish, Portuguese, Italian, Dutch, and Korean, following the desktop's language (*iso-iTunes*)
-
-## Install
-
-Pre-built artefacts are attached to each [GitHub release](https://github.com/open-sustain/sustain/releases).
-
-**Debian / Ubuntu (amd64 or arm64)**: the same `.deb` is built against Debian trixie's GTK 4.18 and is verified to install cleanly on Ubuntu 25.10 and Ubuntu 26.04 LTS.
-
-```sh
-sudo apt install ./sustain_<version>_<arch>.deb
+```text
+open-sustain/sustain (commit b3a41491b0eb2cf8845c718fce49b2284da2032a, Nov 25, 2026)
+   │
+   ▼
+Sustain300e (private development repository)
+   │
+   ▼
+Sustain-AFC (public release repository)
 ```
 
-**Any other Linux distribution (Fedora, openSUSE, Elementary, Zorin, Mint, …)**: install the Flatpak bundle from the same release. It runs against the `org.gnome.Platform//48` runtime and brings its own GTK 4 / GStreamer stack.
+Full attribution and the exact boundary between upstream Sustain and our additions are documented in [ORIGIN.md](ORIGIN.md).
 
-```sh
-flatpak install --user ./sustain.flatpak
-flatpak run io.github.open_sustain.sustain
+## Philosophy
+
+- **Local-first:** SQLite is the source of truth for your library, ratings, playlists, and listening statistics. Your files stay yours.
+- **No lock-in, no tracking:** Offline by default. No ads, no accounts, no telemetry. Online integrations (Last.fm, MusicBrainz, AcoustID, LRClib) are strictly opt-in.
+- **Conservative defaults:** Sustain-AFC does not rewrite your iPod, reorganize your folders, or delete duplicates unless you explicitly ask it to.
+- **Honest compatibility:** We document what has been physically tested, what is verified only in code/structure, and what is unsupported.
+
+## Key Features
+
+- **Classic library views:** Dense sortable Songs table, Albums grid and **Cover Flow**, Artists / Genres / Composers discography views, Column Browser, and inline star ratings (including album ratings).
+- **Playlists & Smart Playlists:** Manual playlists, folders, iTunes library XML import, nested rules (all/any groups), relative dates, live updates, and JSON import/export.
+- **Playback & DSP:** Native GStreamer playback (FLAC, ALAC, AAC, MP3, Ogg, Opus, WAV), gapless playback, ReplayGain / Sound Check, 10-band equalizer, fullscreen Visualizer, and Google Cast output.
+- **Genius & Genius Mixes:** Local similarity engine and continuous mixes that work offline on your desktop and export to compatible iPods.
+- **iPod synchronization:** Two-way sync of play counts, skip counts, and ratings; on-the-fly transcoding with cache (e.g., FLAC/ALAC to AAC); Sound Check projection; VoiceOver generation (shuffle 4G); previews and automatic backups before writing.
+- **Beyond music:** Podcasts, Audiobooks, Music Videos, Voice Memos (excluded from Last.fm/iPod sync), CD import/burning, built-in Last.fm scrobbling, and local network library sharing (DAAP).
+
+## Supported Platform & iPods
+
+- **Operating System:** Linux only. Reference target is **Debian 13 (Trixie) `amd64`** with GNOME / GTK4. Windows and macOS are out of scope.
+- **Supported iPods:** Hardware support varies strictly by model and firmware (iPod Classic, iPod nano 6G, iPod shuffle 4G have different levels of verification). **Do not assume your model is supported without checking the [Compatibility Matrix](docs/en/src/compatibilidad.md) first.**
+
+## Download & Installation (Debian 13 `amd64`)
+
+Download the latest `.deb` package from [GitHub Releases](https://github.com/Tylosaurus-AFC/Sustain-AFC/releases) and install it with `apt` so runtime dependencies (GTK4, GStreamer, Avahi, etc.) are resolved automatically:
+
+```bash
+sudo apt install ./sustain-afc_*.deb
 ```
 
-A Flathub submission will follow once the application stabilises.
+To upgrade, install the newer `.deb` the same way. To uninstall:
 
-## Key locations
-
-- Config: `~/.config/sustain/settings.toml`
-- Database: `~/.local/share/sustain/library.sqlite`
-
-## Development
-
-```sh
-sudo apt install libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libdiscid-dev libclang-dev
-
-cargo run -p sustain-app
-cargo test --workspace
-cargo clippy --workspace --all-targets
+```bash
+sudo apt remove sustain-afc
 ```
 
-### Running against a throwaway library
+See the [Getting Started guide](docs/en/src/primeros-pasos/instalacion.md) for first-run setup, migrating from iTunes, or [building from source](docs/en/src/desarrollo.md).
 
-By default, whether installed or run via `cargo run`, Sustain reads and writes the
-real user locations above. To work on a branch without touching the
-installed instance's library, settings, or artwork cache, isolate the
-dev instance with CLI flags (after `--`):
+## Documentation
 
-```sh
-# Keep config, database, and cache in the current directory
-# (sustain.toml, sustain.sqlite, sustain.cache/):
-cargo run -p sustain-app -- --local-scope
+- **Website:** [tylosaurus-afc.github.io/Sustain-AFC](https://tylosaurus-afc.github.io/Sustain-AFC/)
+- **User Manual & Technical Book:**
+  - [English edition](docs/en/src/SUMMARY.md) ([web](https://tylosaurus-afc.github.io/Sustain-AFC/libro/en/))
+  - [Edición en español](docs/es/src/SUMMARY.md) ([web](https://tylosaurus-afc.github.io/Sustain-AFC/libro/es/))
+- **Compatibility Matrix:** [English](docs/en/src/compatibilidad.md) · [Español](docs/es/src/compatibilidad.md)
 
-# Or point at explicit files (both accept absolute or relative paths):
-cargo run -p sustain-app -- --config /tmp/dev.toml --database /tmp/dev.sqlite
-```
+## Known Limitations
 
-`--local-scope` (alias `--dev`) is the recommended way to run against
-anything other than the installed user's real library. Explicit
-`--config` / `--database` win over `--local-scope`, and whenever any of
-these flags is present Sustain never falls back to the XDG locations, so
-the instance is fully self-contained. The resolved paths are printed at
-startup. The single-instance lock keys off the database itself, so a
-dev instance never writes the installed library. Both register the
-same desktop application ID, though: while one runs, launching the
-other raises the running one's window instead of opening a second.
+- **No DRM support:** FairPlay `.m4p` files, Apple Music streaming tracks, and DRM-protected audiobooks cannot be played or synced.
+- **No iOS devices:** iPhone, iPad, and iPod touch are not supported.
+- **No firmware or games distributed:** Sustain-AFC never distributes Apple firmware, encryption keys, or copyrighted iPod Click Wheel games.
+- **Beta status:** Always keep an external backup of your music and iPod before syncing.
 
+## Contributing & Governance
 
-### A note on the AI development
+Contributions, bug reports, and documentation fixes are welcome. Please read:
 
-It’s easy to look at this and write it off as "just another AI app."
+- [CONTRIBUTING.md](CONTRIBUTING.md) — How issues, pull requests, and upstream/private sync work while preserving your authorship.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — Community standards.
+- [SECURITY.md](SECURITY.md) — Responsible vulnerability reporting.
+- [ROADMAP.md](ROADMAP.md) & [CHANGELOG.md](CHANGELOG.md) — Project direction and release history.
 
-But directing this project took weeks of full-time work, even with the best LLM agents available. Even without writing a single line of code, crafting a mature, high-quality app still takes serious human expertise.
+## License & Legal
 
-A huge amount of time went into the engineering details: anticipating race conditions, resolving conflicting features, optimizing performance, and making sure the code quality doesn't degrade. It still requires doing the research, choosing between different technical approaches, ensuring the app is a good citizen with online services, making sure it’s gentle on the user's hardware, testing features, and maintaining strict visual consistency.
+Sustain-AFC is licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [LICENSE](LICENSE) for the full text and [NOTICE.md](NOTICE.md) for trademark disclaimers.
 
-### Why Linux only
-
-Sustain won't ship for macOS or Windows. Doing it right would mean a native rewrite per platform (proper AppKit/Win32, not GTK bolted onto a foreign desktop) plus replacing all the wiring that just isn't there or isn't clean off Linux. That's most of the invisible work that built Sustain, all over again.
-
-It's also not where I want to be. Windows is a dying OS, and the direction Apple has taken for years isn't something I can condone.
-
-Seeing where Apple Music is today, there's probably room for a deshitified iTunes on macOS, and some users over there would likely appreciate it. Just not from me.
-
-## Acknowledgements
-
-Sustain exists because an enormous amount of work was freely shared before it.
-It builds on Rust, GTK, GStreamer, SQLite, lofty, Symphonia, and many other
-open-source projects. Its DSP core began as a trimmed, adapted subset of
-[stratum-dsp](https://github.com/HLLMR/stratum-dsp), with the exact provenance
-and Sustain-authored additions documented in
-[`crates/dsp/PROVENANCE.md`](crates/dsp/PROVENANCE.md). The complete dependency
-and licensing record is documented in
-[`docs/licensing.md`](docs/licensing.md) and
-[`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md).
-
-The Pioneer/Rekordbox exporter deserves a specific acknowledgement. Although
-Sustain has its own writer, its implementation directly benefited from
-[Deep Symmetry's analysis of the PDB and ANLZ formats](https://djl-analysis.deepsymmetry.org/rekordbox-export-analysis/),
-the Kaitai format specifications and research collected in
-[`crate-digger`](https://github.com/Deep-Symmetry/crate-digger), and the Rust
-format model, parser, and serialization work in
-[`rekordcrate`](https://github.com/Holzhaus/rekordcrate).
-
-I filled the remaining hardware-specific gaps by testing directly against my
-XDJ, including reverse-engineering the ANLZ directory hash required to make
-generated waveforms appear on the hardware.
-
-Without all these people choosing to document, publish, and share their work,
-large parts of Sustain would either have taken vastly more effort or simply
-would not exist. I am immensely grateful to everyone whose work made mine
-possible.
-
-
-## No Apple intellectual property
-
-This project was written from scratch in Rust, against GTK4 and GStreamer. No Apple source code was read, decompiled, disassembled, or reverse-engineered in the making of Sustain. No Apple binaries, icons, fonts, artwork, sound effects, or localized strings are bundled or redistributed here. The visual and behavioral inspiration comes entirely from my memory and taste as a long-time iTunes user: the publicly observable user experience of the application, which is not protected by copyright under EU law (cf. CJEU C-406/10, *SAS Institute v. World Programming*). Sustain is not affiliated with, endorsed by, or connected to Apple Inc. in any way. "iTunes" and "Apple Music" are trademarks of Apple Inc., referenced here only descriptively.
+Apple, iTunes, iPod, and Cover Flow are trademarks of Apple Inc., registered in the U.S. and other countries. Sustain-AFC is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Apple Inc.

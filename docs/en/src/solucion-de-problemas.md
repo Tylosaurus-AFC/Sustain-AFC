@@ -1,0 +1,19 @@
+# Troubleshooting
+
+## Missing libraries when installing the `.deb`
+If you used `dpkg -i` instead of `apt`, run `sudo apt --fix-broken install`. Ensure you are on Debian 13 (Trixie) `amd64` with GTK4 `>= 4.18` and GStreamer.
+
+## Tracks show as "missing"
+Verify that external drives or network shares are mounted before launching Sustain-AFC, and check that **Preferences → Library** points to the right folder. Symlinks are followed only when the link name shares the target file's extension.
+
+## iPod does not appear
+Confirm your USB cable carries data, verify Linux mounted the iPod with read/write permissions, and check the [Compatibility Matrix](compatibilidad.md). iOS devices (iPhone, iPad, iPod touch) are not supported.
+
+## `.m4p` or Apple Music tracks do not play
+DRM-protected files are not supported. Sustain-AFC does not include DRM circumvention.
+
+## Last.fm session is not saved
+Ensure `gnome-keyring` and `secret-tool` (`libsecret`) are installed and running.
+
+## DAAP library sharing is not visible
+Verify `avahi-daemon` is running (`systemctl status avahi-daemon`) and your local firewall permits mDNS (UDP 5353) and the DAAP TCP port.

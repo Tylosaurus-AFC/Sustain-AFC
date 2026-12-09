@@ -1,0 +1,17 @@
+[book]
+title = "Sustain-AFC: Anatomy of a Music Manager"
+description = "User manual and technical book for Sustain-AFC: how we recovered the iTunes workflow, kept our iPods alive, and built a local-first music ecosystem for Linux."
+authors = ["Tylosaurus-AFC"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "ayu"
+git-repository-url = "https://github.com/Tylosaurus-AFC/Sustain-AFC"
+edit-url-template = "https://github.com/Tylosaurus-AFC/Sustain-AFC/edit/main/docs/en/{path}"
+no-section-label = true

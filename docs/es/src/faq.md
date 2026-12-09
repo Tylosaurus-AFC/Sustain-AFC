@@ -1,0 +1,22 @@
+# Preguntas frecuentes (FAQ)
+
+### ¿Sustain-AFC es iTunes o está hecho por Apple?
+No. Sustain-AFC es un proyecto independiente de código abierto (`GPL-3.0-or-later`) sin ninguna relación con Apple Inc. Recupera el flujo de trabajo clásico de biblioteca local y sincronización de iPod en Linux.
+
+### ¿Cuál es la diferencia entre Sustain y Sustain-AFC?
+Sustain (`open-sustain/sustain`) es el proyecto original creado por AnnoyingTechnology y sus colaboradores. Sustain-AFC parte de su commit `b3a41491b0eb2cf8845c718fce49b2284da2032a` (25 de noviembre de 2026) y añade sincronización bidireccional de iPod (Classic, nano 6G, shuffle 4G), Genius y Genius Mixes locales, Cover Flow, valoración de álbumes, Last.fm integrado, VoiceOver y empaquetado para Debian 13. Consulte `ORIGIN.md` para el detalle completo.
+
+### ¿Habrá versión para Windows o macOS?
+No. Sustain-AFC es exclusivamente para Linux (GTK4 + GStreamer, con Debian 13 `amd64` como plataforma de referencia). Windows y macOS están fuera de alcance.
+
+### ¿Sustain-AFC modifica o borra mis archivos de música?
+Por omisión, **no**. El modo por omisión es *No tocar mis archivos*, donde nunca mueve, renombra ni copia archivos. Las estadísticas de escucha (reproducciones, saltos, estrellas) viven únicamente en SQLite.
+
+### ¿Puedo sincronizar un iPhone, iPad o iPod touch?
+No. Esos dispositivos usan protocolos completamente distintos a los iPods clásicos (USB Mass Storage).
+
+### ¿Incluye juegos para iPod o firmware de Apple?
+No. Sustain-AFC nunca distribuye firmware, llaves criptográficas ni juegos comerciales de iPod.
+
+### ¿Necesito conexión a internet o una cuenta para usarlo?
+No. Funciona 100 % sin conexión. Los servicios en línea (Last.fm, MusicBrainz, AcoustID, LRClib) son opcionales y están desactivados hasta que usted los configure.
