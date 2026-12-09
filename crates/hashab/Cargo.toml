@@ -1,0 +1,15 @@
+[package]
+name = "sustain-hashab"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Sustain300e: HashAB (iPod nano 6G/7G). Envuelve el C de dstaley/hashab (dominio público, vendor/hashab).
+
+[build-dependencies]
+cc = "1.2"
+
+[lints]
+workspace = true
