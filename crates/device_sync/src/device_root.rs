@@ -69,6 +69,28 @@ pub struct DeviceRoot {
 }
 
 impl DeviceRoot {
+    /// Sustain300e: enumera nombres sin seguir enlaces, con trabajo acotado.
+    pub(crate) fn child_names(&self, path: &DeviceRelativePath) -> io::Result<Vec<String>> {
+        let directory = match self.open_dir(path, false) {
+            Ok(directory) => directory,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        let mut buffer = [MaybeUninit::<u8>::uninit(); 8192];
+        let mut entries = RawDir::new(&directory, &mut buffer);
+        let mut budget = DirectoryWorkBudget::new();
+        let mut names = Vec::new();
+        while let Some(entry) = entries.next() {
+            let name = entry.map_err(io::Error::from)?.file_name().to_owned();
+            if name.to_bytes() == b"." || name.to_bytes() == b".." {
+                continue;
+            }
+            budget.consume_entry()?;
+            names.push(name.to_string_lossy().into_owned());
+        }
+        Ok(names)
+    }
+
     pub fn open(path: &Path) -> io::Result<Self> {
         let fd = open(path, DIRECTORY_FLAGS, Mode::empty()).map_err(io::Error::from)?;
         Ok(Self {
@@ -97,6 +119,7 @@ impl DeviceRoot {
             hfs_plus: i128::from(filesystem.f_type) == HFSPLUS_SUPER_MAGIC,
             read_only: mount.f_flag.contains(StatVfsMountFlags::RDONLY),
             usb_serial: usb_serial(major(device), minor(device)),
+            usb_product_id: usb_product_id(major(device), minor(device)),
         })
     }
 
@@ -439,6 +462,17 @@ fn usb_serial(major: u32, minor: u32) -> Option<String> {
         .and_then(|usb| std::fs::read_to_string(usb.join("serial")).ok())
         .map(|serial| serial.trim().to_owned())
         .filter(|serial| !serial.is_empty())
+}
+
+/// Sustain300e: el `idProduct` del dispositivo USB que tiene el bloque `major:minor`.
+fn usb_product_id(major: u32, minor: u32) -> Option<u16> {
+    let block = std::fs::canonicalize(format!("/sys/dev/block/{major}:{minor}")).ok()?;
+    let usb = block
+        .ancestors()
+        .take_while(|path| path.starts_with("/sys/devices"))
+        .find(|path| path.join("idVendor").is_file())?;
+    let text = std::fs::read_to_string(usb.join("idProduct")).ok()?;
+    u16::from_str_radix(text.trim(), 16).ok()
 }
 
 fn split_parent(path: &DeviceRelativePath) -> io::Result<(DeviceRelativePath, &str)> {

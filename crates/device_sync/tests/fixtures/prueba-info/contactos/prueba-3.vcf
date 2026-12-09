@@ -1,0 +1,8 @@
+BEGIN:VCARD
+VERSION:3.0
+N:Ensueño;Lucía;;;
+FN:PRUEBA Lucía Ensueño
+ORG:Laboratorio ficticio CL-29
+EMAIL;TYPE=INTERNET:prueba3@example.invalid
+NOTE:Contacto ficticio para probar acentos. No es una persona real.
+END:VCARD

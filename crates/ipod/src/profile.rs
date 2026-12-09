@@ -44,6 +44,14 @@ pub enum Family {
     /// iPod nano with video.
     Nano3,
     Nano4,
+    /// Sustain300e: iPod nano 6.ª generación (2010): iTunesCDB comprimida con firma HashAB y bases SQLite.
+    Nano6,
+    /// Sustain300e: iPod nano 7.ª generación (2012–2015): como el 6G.
+    Nano7,
+    /// Sustain300e: iPod shuffle 3.ª generación (2009): sin pantalla, base `iTunesSD`, VoiceOver.
+    Shuffle3,
+    /// Sustain300e: iPod shuffle 4.ª generación (2010–2015): como el 3G.
+    Shuffle4,
 }
 
 impl Family {
@@ -63,9 +71,41 @@ impl Family {
             .map(|&(_, family)| family)
     }
 
+    /// Sustain300e: la familia por el id de producto USB (el shuffle no tiene `SysInfo`).
+    pub const fn from_usb_product(product_id: u16) -> Option<Self> {
+        match product_id {
+            0x1302 => Some(Self::Shuffle3),
+            0x1303 => Some(Self::Shuffle4),
+            0x1266 => Some(Self::Nano6),
+            0x1267 => Some(Self::Nano7),
+            _ => None,
+        }
+    }
+
+    /// Sustain300e: el shuffle 3G/4G no lee la iTunesDB sino `iTunesSD` (y VoiceOver).
+    pub const fn uses_itunes_sd(self) -> bool {
+        matches!(self, Self::Shuffle3 | Self::Shuffle4)
+    }
+
+    /// Sustain300e: el nano 6G/7G lee bases SQLite (`iTunes Library.itlp`) y una iTunesCDB comprimida.
+    pub const fn uses_sqlite(self) -> bool {
+        matches!(self, Self::Nano6 | Self::Nano7)
+    }
+
+    /// Sustain300e: el iPod Classic (6G/6.5G/7G) soporta fotos en `Photos/Photo Database`.
+    pub const fn is_classic(self) -> bool {
+        matches!(self, Self::Classic1 | Self::Classic2 | Self::Classic3)
+    }
+
+    /// Sustain300e: el iPod Classic admite contactos (`Contacts/`), calendarios (`Calendars/`) y notas (`Notes/`).
+    pub const fn supports_info_sync(self) -> bool {
+        self.is_classic()
+    }
+
     /// What the firmware of this family needs.
     pub const fn profile(self) -> Profile {
         let checksum = match self {
+            Self::Nano6 | Self::Nano7 => Checksum::HashAb,
             Self::Classic1 | Self::Classic2 | Self::Classic3 | Self::Nano3 | Self::Nano4 => {
                 Checksum::Hash58
             }
@@ -79,7 +119,9 @@ impl Family {
             | Self::Nano1
             | Self::Nano2
             | Self::Video1
-            | Self::Video2 => Checksum::None,
+            | Self::Video2
+            | Self::Shuffle3
+            | Self::Shuffle4 => Checksum::None,
         };
         let plays_video = matches!(
             self,
@@ -95,7 +137,13 @@ impl Family {
         // image; older firmwares look a cover up by the track that owns it.
         let sparse_artwork = matches!(
             self,
-            Self::Classic1 | Self::Classic2 | Self::Classic3 | Self::Nano3 | Self::Nano4
+            Self::Classic1
+                | Self::Classic2
+                | Self::Classic3
+                | Self::Nano3
+                | Self::Nano4
+                | Self::Nano6
+                | Self::Nano7
         );
         let cover_formats: &'static [CoverFormat] = match self {
             Self::Photo => &PHOTO_COVERS,
@@ -103,9 +151,16 @@ impl Family {
             Self::Nano1 | Self::Nano2 => &NANO_COVERS,
             Self::Classic1 | Self::Classic2 | Self::Classic3 | Self::Nano3 => &CLASSIC_COVERS,
             Self::Nano4 => &NANO4_COVERS,
-            Self::First | Self::Second | Self::Third | Self::Fourth | Self::Mini1 | Self::Mini2 => {
-                &[]
-            }
+            Self::Nano6 => &NANO6_COVERS,
+            Self::Nano7 => &NANO7_COVERS,
+            Self::First
+            | Self::Second
+            | Self::Third
+            | Self::Fourth
+            | Self::Mini1
+            | Self::Mini2
+            | Self::Shuffle3
+            | Self::Shuffle4 => &[],
         };
         Profile {
             family: self,
@@ -167,6 +222,8 @@ const CLASSIC_COVERS: [CoverFormat; 3] = [
     CoverFormat::tight(1055, 128),
     CoverFormat::tight(1060, 320),
 ];
+/// Sustain300e: carátula dedicada de Mezclas Genius en el iPod Classic (fw 2.0.4/2.0.5, ADR-0291).
+pub const CLASSIC_GENIUS_MIX_COVER: CoverFormat = CoverFormat::tight(1069, 142);
 /// iPod nano 4G: libgpod's table, which matches the device's own list.
 const NANO4_COVERS: [CoverFormat; 6] = [
     CoverFormat::tight(1055, 128),
@@ -177,6 +234,25 @@ const NANO4_COVERS: [CoverFormat; 6] = [
     CoverFormat::tight(1084, 240),
 ];
 
+// Sustain300e: iOpenPod, device_registry/data/catalog.py; RGB565 little-endian.
+const NANO6_COVERS: [CoverFormat; 4] = [
+    CoverFormat::tight(1073, 240),
+    CoverFormat::tight(1085, 88),
+    CoverFormat::tight(1089, 58),
+    CoverFormat::tight(1074, 50),
+];
+const NANO7_COVERS: [CoverFormat; 4] = [
+    CoverFormat::tight(1010, 240),
+    CoverFormat::tight(1013, 50),
+    CoverFormat::tight(1015, 58),
+    CoverFormat {
+        id: 1016,
+        width: 57,
+        height: 57,
+        row_bytes: 116,
+    },
+];
+
 /// How a family's catalogue must be signed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Checksum {
@@ -184,6 +260,8 @@ pub enum Checksum {
     None,
     /// [`crate::hash58`], keyed by the device's FireWire GUID.
     Hash58,
+    /// Sustain300e: HashAB (nano 6G/7G), también con el FireWire GUID; la base va comprimida (iTunesCDB).
+    HashAb,
 }
 
 /// What the catalogue must carry for one family.
@@ -263,6 +341,66 @@ impl SysInfo {
 
 /// Model numbers of the supported iPods, from libgpod's table.
 const MODEL_NUMBERS: &[(&str, Family)] = &[
+    // Sustain300e: iPod nano 6G y 7G.
+    ("C525", Family::Nano6),
+    ("C526", Family::Nano6),
+    ("C688", Family::Nano6),
+    ("C689", Family::Nano6),
+    ("C690", Family::Nano6),
+    ("C691", Family::Nano6),
+    ("C692", Family::Nano6),
+    ("C693", Family::Nano6),
+    ("C694", Family::Nano6),
+    ("C695", Family::Nano6),
+    ("C696", Family::Nano6),
+    ("C697", Family::Nano6),
+    ("C698", Family::Nano6),
+    ("C699", Family::Nano6),
+    ("D475", Family::Nano7),
+    ("D476", Family::Nano7),
+    ("D477", Family::Nano7),
+    ("D478", Family::Nano7),
+    ("D479", Family::Nano7),
+    ("D480", Family::Nano7),
+    ("D481", Family::Nano7),
+    ("D744", Family::Nano7),
+    ("KMV2", Family::Nano7),
+    ("KMX2", Family::Nano7),
+    ("KN02", Family::Nano7),
+    ("KN22", Family::Nano7),
+    ("KN52", Family::Nano7),
+    ("KN72", Family::Nano7),
+    // Sustain300e: iPod shuffle 3G y 4G (tabla de modelos de Sustain300e, de libgpod y Apple).
+    ("B867", Family::Shuffle3),
+    ("C164", Family::Shuffle3),
+    ("C303", Family::Shuffle3),
+    ("C306", Family::Shuffle3),
+    ("C307", Family::Shuffle3),
+    ("C323", Family::Shuffle3),
+    ("C328", Family::Shuffle3),
+    ("C331", Family::Shuffle3),
+    ("C381", Family::Shuffle3),
+    ("C384", Family::Shuffle3),
+    ("C387", Family::Shuffle3),
+    ("C584", Family::Shuffle4),
+    ("C585", Family::Shuffle4),
+    ("C749", Family::Shuffle4),
+    ("C750", Family::Shuffle4),
+    ("C751", Family::Shuffle4),
+    ("D773", Family::Shuffle4),
+    ("D774", Family::Shuffle4),
+    ("D775", Family::Shuffle4),
+    ("D776", Family::Shuffle4),
+    ("D777", Family::Shuffle4),
+    ("D778", Family::Shuffle4),
+    ("D779", Family::Shuffle4),
+    ("D780", Family::Shuffle4),
+    ("KM72", Family::Shuffle4),
+    ("KM92", Family::Shuffle4),
+    ("KME2", Family::Shuffle4),
+    ("KMG2", Family::Shuffle4),
+    ("KMJ2", Family::Shuffle4),
+    ("KML2", Family::Shuffle4),
     ("8513", Family::First),
     ("8541", Family::First),
     ("8697", Family::First),

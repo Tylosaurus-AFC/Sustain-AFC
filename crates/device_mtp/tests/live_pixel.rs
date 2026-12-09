@@ -161,6 +161,9 @@ fn engine_sync_lays_out_android_paths() {
         std::fs::write(&path, format!("sustain-e2e-audio-{index}").repeat(64)).expect("seed audio");
         let fingerprint = resolve_source_fingerprint(&path, None).expect("fingerprint");
         tracks.push(SyncInputTrack {
+            fallback_artwork_path: None,
+            lyrics: None,
+            podcast: None,
             track_id: TrackId::new(index).expect("id"),
             source_path: path,
             title: format!("E2E Title {index}"),
@@ -183,6 +186,7 @@ fn engine_sync_lays_out_android_paths() {
             year: Some(2026),
             duration_ms: 123_000,
             rating: 0,
+            album_rating: 0,
             bpm: None,
             key: None,
             bitrate_kbps: Some(320),
@@ -190,11 +194,14 @@ fn engine_sync_lays_out_android_paths() {
             bit_depth: 16,
             source: SourceSnapshot::resolved(fingerprint),
             date_added: Some(1780790400),
+            plays: Default::default(),
             extension: "mp3".to_owned(),
+            manifest_source_state: None,
         });
     }
 
     let device = SyncDevice {
+        checked_only: false,
         id: SyncDeviceId::new("e2e-android").expect("id"),
         label: "E2E Pixel".to_owned(),
         kind: DeviceKind::Android,
@@ -209,12 +216,20 @@ fn engine_sync_lays_out_android_paths() {
         playlists: vec![SyncInputPlaylist {
             name: "Sustain E2E Set".to_owned(),
             track_indices: vec![0, 1],
+            smart: None,
         }],
         previous_manifest: Vec::new(),
         previous_playlist_files: Vec::new(),
         previous_catalogue: sustain_domain::CatalogueRecord::default(),
         remove_stale: false,
         export_date: "2026-06-07".to_owned(),
+        ipod_genius: None,
+        compact_kbps: None,
+        ipod_photos_folder: None,
+        ipod_photos_folders: None,
+        ipod_write_authorized: false,
+        ipod_voiceover_enabled: true,
+        ipod_voiceover_language: None,
     };
     let prepared = PreparedSyncRequest::new(request, PreparedAssets::None).expect("prepared");
 

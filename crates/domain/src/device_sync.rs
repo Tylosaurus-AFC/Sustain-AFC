@@ -305,6 +305,8 @@ impl DeviceKind {
 /// this is everything else.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SyncDevice {
+    /// Sustain300e: excluye canciones desmarcadas del catálogo y las listas.
+    pub checked_only: bool,
     pub id: SyncDeviceId,
     /// Human-readable name shown in the sidebar.
     pub label: String,
@@ -367,6 +369,20 @@ pub struct SyncManifestEntry {
     /// it. `None` for other layouts, and for a track whose analysis files
     /// are not (or no longer) known to be its own.
     pub anlz: Option<AnlzRecord>,
+    /// Sustain300e: estado del archivo de origen y opciones relevantes al
+    /// copiar esta pista al dispositivo (tamaño, mtime y hash de opciones).
+    /// Permite decidir si la copia en el iPod sigue vigente sin depender de
+    /// la caché local de conversiones.
+    pub source_state: Option<SyncManifestSourceState>,
+}
+
+/// Sustain300e: estado del archivo de origen y opciones de preparación
+/// guardados en `sync_manifest` al copiar una pista al dispositivo.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SyncManifestSourceState {
+    pub size_bytes: u64,
+    pub modified_at_ns: i64,
+    pub options_hash: String,
 }
 
 /// Ownership record for one track's Pioneer analysis pair.

@@ -36,10 +36,58 @@ fn device_base(req: &SyncRequest) -> DeviceRelativePath {
 
 /// The iPod behind `transport`, once it is known Sustain may write its
 /// library.
-fn writable_ipod(transport: &dyn DeviceTransport, req: &SyncRequest) -> Result<Ipod, SyncError> {
+fn writable_ipod(
+    transport: &dyn DeviceTransport,
+    req: &SyncRequest,
+    writing: bool,
+) -> Result<Ipod, SyncError> {
     let ipod = ipod_library::identify(transport)?;
-    ipod_library::ensure_library_is_ours(transport, &req.previous_catalogue)?;
+    // Sustain300e: candado propio. Escribir el iPod borra sus `Play Counts`;
+    // hasta que la fase 4 lea y respalde antes de escribir, solo se permite
+    // a propósito (ensayos sobre una copia).
+    if writing
+        && !cfg!(test)
+        && !req.ipod_write_authorized
+        && std::env::var_os("SUSTAIN300E_PERMITIR_ESCRIBIR_IPOD").is_none_or(|value| value != "1")
+    {
+        return Err(SyncError::Blocked(SyncBlocker::ForeignIpodLibrary));
+    }
+    // Sustain300e: al planear no se exige: la sincronización lee las reproducciones justo antes de escribir.
+    if writing && !cfg!(test) && !play_counts_were_read(transport)? {
+        eprintln!(
+            "Sustain300e: el iPod tiene reproducciones sin leer (Play Counts). \
+             Cierra Sustain y corre leer_ipod.py antes de sincronizar."
+        );
+        return Err(SyncError::Blocked(SyncBlocker::ForeignIpodLibrary));
+    }
+    ipod_library::ensure_library_is_ours(transport, &req.previous_catalogue, ipod.profile())?;
     Ok(ipod)
+}
+
+/// Sustain300e: escribir la base del iPod borra `Play Counts` (lo escuchado
+/// desde la última sincronización). Solo se permite cuando no existe o cuando
+/// `leer_ipod.py` dejó al lado una marca con su SHA-256.
+fn play_counts_were_read(transport: &dyn DeviceTransport) -> Result<bool, SyncError> {
+    use sha2::{Digest, Sha256};
+    const PLAY_COUNTS: &str = "iPod_Control/iTunes/Play Counts";
+    const MARK: &str = "iPod_Control/iTunes/Play Counts.leido-sustain300e";
+    let path = DeviceRelativePath::new(PLAY_COUNTS).expect("static iPod path is safe");
+    let io_error = |error| SyncError::io(PLAY_COUNTS, error);
+    let Some(len) = transport.regular_file_len(&path).map_err(io_error)? else {
+        return Ok(true);
+    };
+    let bytes = transport.read_file(&path, len).map_err(io_error)?;
+    let digest: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let mark = DeviceRelativePath::new(MARK).expect("static iPod path is safe");
+    let mark_error = |error| SyncError::io(MARK, error);
+    let Some(mark_len) = transport.regular_file_len(&mark).map_err(mark_error)? else {
+        return Ok(false);
+    };
+    let recorded = transport.read_file(&mark, mark_len).map_err(mark_error)?;
+    Ok(String::from_utf8_lossy(&recorded).trim() == digest)
 }
 
 /// The blocker a refused `check` names; any other failure stays an error.
@@ -163,10 +211,50 @@ fn compute_diff(
     })
 }
 
+/// Sustain300e: lo que ocupará la pista en el dispositivo; con conversión a AAC, a lo más su duración a esos kbps.
+fn estimated_size(req: &SyncRequest, index: usize) -> u64 {
+    let track = &req.tracks[index];
+    let size = track.source.stat.size_bytes;
+    match req.compact_kbps {
+        Some(kbps) => size.min(u64::from(track.duration_ms) * u64::from(kbps) / 8 + 64 * 1024),
+        None => size,
+    }
+}
+
+/// Sustain300e: pico adicional al sustituir en la misma ruta. El temporal
+/// necesita la copia completa; solo después del rename se recupera la vieja.
+/// No descontamos bajas ni archivos con otra ruta: las bases aún pueden nombrarlos.
+fn ipod_copy_peak(
+    transport: &dyn DeviceTransport,
+    req: &SyncRequest,
+    placements: &[Placement],
+    diff: &Diff,
+) -> Result<u64, SyncError> {
+    let mut balance = 0_i128;
+    let mut peak = 0_i128;
+    for &index in &diff.to_write {
+        let placement = &placements[index];
+        let size = estimated_size(req, placement.track_index);
+        peak = peak.max(balance + i128::from(size));
+        let old = if diff.updates.contains(&index) && !diff.respelled.contains(&placement.rel_path)
+        {
+            transport
+                .regular_file_len(&placement.rel_path)
+                .map_err(|error| SyncError::io(placement.rel_path.as_str(), error))?
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        balance += i128::from(size) - i128::from(old);
+    }
+    Ok(u64::try_from(peak.max(balance)).unwrap_or(u64::MAX))
+}
+
 /// Compute what a sync would do, without writing anything. The UI shows
 /// this — particularly `to_remove` — before confirming a destructive run.
 pub fn plan(transport: &dyn DeviceTransport, req: &SyncRequest) -> Result<SyncPlan, SyncError> {
-    if req.tracks.is_empty() {
+    // Sustain300e: una lista seleccionada puede quedar vacía al filtrar desmarcadas.
+    if req.tracks.is_empty() && req.playlists.is_empty() {
         return Err(SyncError::Empty);
     }
     let base = device_base(req);
@@ -175,11 +263,11 @@ pub fn plan(transport: &dyn DeviceTransport, req: &SyncRequest) -> Result<SyncPl
     let audio_bytes_to_copy: u64 = diff
         .to_write
         .iter()
-        .map(|&i| req.tracks[placements[i].track_index].source.stat.size_bytes)
+        .map(|&i| estimated_size(req, placements[i].track_index))
         .sum();
     let bytes_total = placements
         .iter()
-        .map(|p| req.tracks[p.track_index].source.stat.size_bytes)
+        .map(|p| estimated_size(req, p.track_index))
         .sum();
     let genre_bytes = genre_breakdown(req, &placements);
     let (blocker, cover_bytes) = match req.device.layout {
@@ -192,7 +280,7 @@ pub fn plan(transport: &dyn DeviceTransport, req: &SyncRequest) -> Result<SyncPl
             0,
         ),
         // The covers are rewritten on every sync, beside the audio.
-        DeviceLayout::Ipod => match writable_ipod(transport, req) {
+        DeviceLayout::Ipod => match writable_ipod(transport, req, false) {
             Ok(ipod) => (
                 None,
                 ipod_library::cover_bytes_to_write(transport, req, &placements, ipod.profile())?,
@@ -201,6 +289,21 @@ pub fn plan(transport: &dyn DeviceTransport, req: &SyncRequest) -> Result<SyncPl
             Err(error) => return Err(error),
         },
         DeviceLayout::M3u | DeviceLayout::FolderPerPlaylist => (None, 0),
+    };
+    let bytes_to_copy = audio_bytes_to_copy.saturating_add(cover_bytes);
+    // Sustain300e: conservar el criterio habitual cuando cabe. Si no, el
+    // transporte montado ya publica cada sustitución atómicamente, sin cambiar
+    // las rutas que nombran CDB y SQLite ni el orden de sus reproducciones.
+    let space_required = if req.device.layout == DeviceLayout::Ipod
+        && bytes_to_copy
+            > transport
+                .capacity()
+                .map_err(|e| SyncError::io("", e))?
+                .available_bytes
+    {
+        ipod_copy_peak(transport, req, &placements, &diff)?.saturating_add(cover_bytes)
+    } else {
+        bytes_to_copy
     };
     Ok(SyncPlan {
         to_copy: diff.copy_count(),
@@ -211,7 +314,8 @@ pub fn plan(transport: &dyn DeviceTransport, req: &SyncRequest) -> Result<SyncPl
             .chain(diff.stale_playlist_files)
             .collect(),
         unchanged: diff.unchanged.len(),
-        bytes_to_copy: audio_bytes_to_copy.saturating_add(cover_bytes),
+        bytes_to_copy,
+        space_required,
         bytes_total,
         genre_bytes,
         blocker,
@@ -292,7 +396,8 @@ pub fn sync(
             catalogue: req.previous_catalogue.clone(),
         })
     };
-    if req.tracks.is_empty() {
+    // Sustain300e: una lista seleccionada puede quedar vacía al filtrar desmarcadas.
+    if req.tracks.is_empty() && req.playlists.is_empty() {
         return Err(untouched(SyncError::Empty));
     }
     if cancel() {
@@ -326,12 +431,15 @@ pub fn sync(
     }
     // Nor is an iPod Sustain cannot write, or whose library is not its own.
     let ipod = match req.device.layout {
-        DeviceLayout::Ipod => Some(writable_ipod(transport, req).map_err(untouched)?),
+        DeviceLayout::Ipod => Some(writable_ipod(transport, req, true).map_err(untouched)?),
         DeviceLayout::M3u | DeviceLayout::FolderPerPlaylist | DeviceLayout::Pioneer => None,
     };
     transport
         .cleanup_stale_temporary_files(&base, cancel)
         .map_err(|error| untouched(SyncError::io(base.as_str(), error)))?;
+    if req.device.layout == DeviceLayout::Ipod {
+        ipod_library::cleanup_stale_temporary_files(transport, cancel).map_err(untouched)?;
+    }
     transport
         .ensure_dir_all(&base)
         .map_err(|error| untouched(SyncError::io(base.as_str(), error)))?;
@@ -495,8 +603,12 @@ impl<'a> Run<'a> {
             let dest = base.join(&placement.rel_path);
             // Whatever the write leaves in the slot, the file the manifest
             // knew there is gone.
-            self.claim(placement_index);
-            if diff.updates.contains(&placement_index) {
+            // Sustain300e: el iPod montado conserva la copia vieja si falla
+            // antes del rename. No olvidarla en el diario antes de publicar.
+            if req.device.layout != DeviceLayout::Ipod {
+                self.claim(placement_index);
+            }
+            if diff.updates.contains(&placement_index) && req.device.layout != DeviceLayout::Ipod {
                 journal
                     .forget(&placement.rel_path)
                     .map_err(SyncError::Journal)?;
@@ -513,7 +625,12 @@ impl<'a> Run<'a> {
                     let entry = self.manifest.last().expect("the write was just kept");
                     journal.record(entry).map_err(SyncError::Journal)?;
                 }
-                Err(error) if transport.can_continue_after_copy_error(&error) => {
+                // Sustain300e: una fuente desaparecida no cancela las demás pistas.
+                Err(error)
+                    if (error.kind() == std::io::ErrorKind::NotFound
+                        && !track.source_path.is_file())
+                        || transport.can_continue_after_copy_error(&error) =>
+                {
                     self.outcome.copy_failures.push(SyncTrackFailure {
                         track_id: track.track_id,
                         source_path: track.source_path.clone(),
@@ -723,11 +840,13 @@ fn manifest_entry(
     placement: &Placement,
     anlz: Option<AnlzRecord>,
 ) -> SyncManifestEntry {
+    let track = &req.tracks[placement.track_index];
     SyncManifestEntry {
-        track_id: req.tracks[placement.track_index].track_id,
+        track_id: track.track_id,
         on_device_path: placement.rel_path.clone(),
         fingerprint: placement.fingerprint.clone(),
         anlz,
+        source_state: track.manifest_source_state.clone(),
     }
 }
 

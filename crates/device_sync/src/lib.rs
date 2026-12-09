@@ -18,6 +18,7 @@ mod catalogue;
 mod device_root;
 pub mod engine;
 pub mod identity;
+pub mod ipod_info;
 mod ipod_library;
 pub mod journal;
 mod layout;
@@ -26,6 +27,7 @@ mod pioneer_export;
 mod sanitize;
 mod source;
 pub mod transport;
+mod voiceover;
 
 pub use device_root::DeviceRoot;
 pub use engine::{plan, sync};
@@ -33,13 +35,18 @@ pub use identity::{
     ConnectedDevice, MARKER_FILE, discover, generate_device_id, read_marker,
     read_marker_via_transport, write_marker, write_marker_via_transport,
 };
+pub use ipod_info::{
+    IPOD_INFO_MANIFEST_FILE, IPOD_NOTE_MAX_BYTES, IpodInfoAction, IpodInfoCategory,
+    IpodInfoOutcome, IpodInfoPlan, IpodInfoPlanItem, IpodInfoSyncConfig, TruncatedNoteWarning,
+    plan_ipod_info_sync, sync_ipod_info,
+};
 pub use journal::{JournalError, ManifestJournal};
 pub use layout::device_path_key;
 pub use model::{
-    DeviceCapacity, GenreBytes, PioneerTrackAnalysis, Placement, PreparedAssets,
-    PreparedIpodCovers, PreparedPioneerAssets, PreparedSyncRequest, SourceSnapshot, SyncBlocker,
-    SyncError, SyncFailure, SyncInputPlaylist, SyncInputTrack, SyncOutcome, SyncPlan, SyncProgress,
-    SyncRequest, SyncStage, SyncTrackFailure, calendar_date,
+    DeviceCapacity, GeniusMixInput, GenreBytes, IpodGenius, PioneerTrackAnalysis, Placement,
+    PlayHistory, PreparedAssets, PreparedIpodCovers, PreparedPioneerAssets, PreparedSyncRequest,
+    SourceSnapshot, SyncBlocker, SyncError, SyncFailure, SyncInputPlaylist, SyncInputTrack,
+    SyncOutcome, SyncPlan, SyncProgress, SyncRequest, SyncStage, SyncTrackFailure, calendar_date,
 };
 pub use source::{ensure_source_unchanged, resolve_source_fingerprint, source_file_stat};
 pub use transport::{DeviceTarget, DeviceTransport, DirectoryWorkBudget, MtpTarget, VolumeFacts};
@@ -84,6 +91,9 @@ mod tests {
                 resolve_source_fingerprint(&path, None).expect("resolve source fingerprint"),
             );
             tracks.push(SyncInputTrack {
+                fallback_artwork_path: None,
+                lyrics: None,
+                podcast: None,
                 track_id: TrackId::new(i as i64).expect("id"),
                 source_path: path,
                 title: format!("Title {i}"),
@@ -106,6 +116,7 @@ mod tests {
                 year: Some(2020),
                 duration_ms: 200_000,
                 rating: 3,
+                album_rating: 0,
                 bpm: Bpm::from_whole(128),
                 key: Some(sustain_domain::MusicalKey::AMinor),
                 bitrate_kbps: Some(320),
@@ -113,7 +124,9 @@ mod tests {
                 bit_depth: 16,
                 source,
                 date_added: Some(1767225600),
+                plays: Default::default(),
                 extension: "mp3".into(),
+                manifest_source_state: None,
             });
         }
         Fixture {
@@ -125,6 +138,7 @@ mod tests {
 
     fn device(layout: DeviceLayout) -> SyncDevice {
         SyncDevice {
+            checked_only: false,
             id: SyncDeviceId::new("test-device").expect("id"),
             label: "Test".into(),
             kind: DeviceKind::UsbDrive,
@@ -422,12 +436,20 @@ mod tests {
             playlists: vec![SyncInputPlaylist {
                 name: "My Set".into(),
                 track_indices: (0..fx.tracks.len()).collect(),
+                smart: None,
             }],
             previous_manifest: prev,
             previous_playlist_files: Vec::new(),
             previous_catalogue: sustain_domain::CatalogueRecord::default(),
             remove_stale: remove,
             export_date: "2026-01-01".into(),
+            ipod_genius: None,
+            compact_kbps: None,
+            ipod_photos_folder: None,
+            ipod_photos_folders: None,
+            ipod_write_authorized: false,
+            ipod_voiceover_enabled: true,
+            ipod_voiceover_language: None,
         }
     }
 
@@ -503,6 +525,7 @@ mod tests {
                 .map(|name| SyncInputPlaylist {
                     name: (*name).into(),
                     track_indices: (0..fx.tracks.len()).collect(),
+                    smart: None,
                 })
                 .collect(),
             previous_manifest: previous.manifest.clone(),
@@ -631,6 +654,7 @@ mod tests {
             .map(|(index, name)| SyncInputPlaylist {
                 name: name.into(),
                 track_indices: vec![index % 2],
+                smart: None,
             })
             .collect();
         run(fx.dest.path(), &req);
@@ -732,6 +756,9 @@ mod tests {
 
     fn named_track(id: i64, title: &str, artist: &str, album: &str) -> SyncInputTrack {
         SyncInputTrack {
+            fallback_artwork_path: None,
+            lyrics: None,
+            podcast: None,
             track_id: TrackId::new(id).expect("id"),
             source_path: PathBuf::from(format!("/src/{id}.mp3")),
             title: title.into(),
@@ -754,6 +781,7 @@ mod tests {
             year: None,
             duration_ms: 1000,
             rating: 0,
+            album_rating: 0,
             bpm: None,
             key: None,
             bitrate_kbps: None,
@@ -770,7 +798,9 @@ mod tests {
                 changed_at_ns: 0,
             }),
             date_added: None,
+            plays: Default::default(),
             extension: "mp3".into(),
+            manifest_source_state: None,
         }
     }
 
@@ -789,6 +819,13 @@ mod tests {
             previous_catalogue: sustain_domain::CatalogueRecord::default(),
             remove_stale: false,
             export_date: "2026-01-01".into(),
+            ipod_genius: None,
+            compact_kbps: None,
+            ipod_photos_folder: None,
+            ipod_photos_folders: None,
+            ipod_write_authorized: false,
+            ipod_voiceover_enabled: true,
+            ipod_voiceover_language: None,
         }
     }
 
@@ -888,10 +925,12 @@ mod tests {
             SyncInputPlaylist {
                 name: "Techno".into(),
                 track_indices: vec![0],
+                smart: None,
             },
             SyncInputPlaylist {
                 name: "techno".into(),
                 track_indices: vec![1],
+                smart: None,
             },
         ];
         let req = plan_request(
@@ -917,10 +956,12 @@ mod tests {
             SyncInputPlaylist {
                 name: name.into(),
                 track_indices: vec![0],
+                smart: None,
             },
             SyncInputPlaylist {
                 name: name.into(),
                 track_indices: vec![1],
+                smart: None,
             },
         ];
         let req = plan_request(
@@ -952,10 +993,12 @@ mod tests {
             SyncInputPlaylist {
                 name: name.clone(),
                 track_indices: vec![0],
+                smart: None,
             },
             SyncInputPlaylist {
                 name,
                 track_indices: vec![0],
+                smart: None,
             },
         ];
         let files: Vec<String> = crate::layout::playlist_files(&req)
@@ -997,6 +1040,7 @@ mod tests {
         let playlists = vec![SyncInputPlaylist {
             name: "Mix".into(),
             track_indices: vec![0, 0],
+            smart: None,
         }];
         let prev = vec![sustain_domain::SyncManifestEntry {
             track_id: TrackId::new(7).expect("id"),
@@ -1004,6 +1048,7 @@ mod tests {
                 .expect("safe path"),
             fingerprint: "fp-7".into(),
             anlz: None,
+            source_state: None,
         }];
         let req = plan_request(tracks, DeviceLayout::FolderPerPlaylist, playlists, prev);
         let paths = placement_paths(&req);
@@ -1812,12 +1857,20 @@ mod tests {
             playlists: vec![SyncInputPlaylist {
                 name: "My Set".into(),
                 track_indices: vec![0, 1],
+                smart: None,
             }],
             previous_manifest: Vec::new(),
             previous_playlist_files: Vec::new(),
             previous_catalogue: sustain_domain::CatalogueRecord::default(),
             remove_stale: false,
             export_date: "2026-01-01".into(),
+            ipod_genius: None,
+            compact_kbps: None,
+            ipod_photos_folder: None,
+            ipod_photos_folders: None,
+            ipod_write_authorized: false,
+            ipod_voiceover_enabled: true,
+            ipod_voiceover_language: None,
         };
         let mut assets = PreparedPioneerAssets::new();
         for _ in &req.tracks {
@@ -1916,6 +1969,21 @@ mod tests {
     }
 
     #[test]
+    fn missing_prepared_source_does_not_abort_other_tracks() {
+        let fx = fixture(20);
+        let req = request(&fx, DeviceLayout::M3u, Vec::new(), false);
+        let prepared = prepared(&req);
+        std::fs::remove_file(&fx.tracks[1].source_path).unwrap();
+        let outcome = journaled_sync(&transport(fx.dest.path()), &prepared, &mut |_| {}, &|| {
+            false
+        })
+        .expect("continúa con las demás pistas");
+        assert_eq!(outcome.copied, 19);
+        assert_eq!(outcome.copy_failures.len(), 1);
+        assert_eq!(outcome.manifest.len(), 19);
+    }
+
+    #[test]
     fn recoverable_copy_failure_keeps_syncing_and_persists_successes() {
         let fx = fixture(3);
         let req = request(&fx, DeviceLayout::M3u, Vec::new(), false);
@@ -1992,12 +2060,20 @@ mod tests {
             playlists: vec![SyncInputPlaylist {
                 name: "My Set".into(),
                 track_indices: vec![0, 1],
+                smart: None,
             }],
             previous_manifest: first.manifest.clone(),
             previous_playlist_files: Vec::new(),
             previous_catalogue: sustain_domain::CatalogueRecord::default(),
             remove_stale: false,
             export_date: "2026-01-01".into(),
+            ipod_genius: None,
+            compact_kbps: None,
+            ipod_photos_folder: None,
+            ipod_photos_folders: None,
+            ipod_write_authorized: false,
+            ipod_voiceover_enabled: true,
+            ipod_voiceover_language: None,
         };
         let second = run(fx.dest.path(), &req);
         // Only the rewritten track is re-copied; the untouched one is skipped.
@@ -2023,12 +2099,20 @@ mod tests {
             playlists: vec![SyncInputPlaylist {
                 name: "My Set".into(),
                 track_indices: vec![0, 1],
+                smart: None,
             }],
             previous_manifest: first.manifest.clone(),
             previous_playlist_files: Vec::new(),
             previous_catalogue: sustain_domain::CatalogueRecord::default(),
             remove_stale: remove,
             export_date: "2026-01-01".into(),
+            ipod_genius: None,
+            compact_kbps: None,
+            ipod_photos_folder: None,
+            ipod_photos_folders: None,
+            ipod_write_authorized: false,
+            ipod_voiceover_enabled: true,
+            ipod_voiceover_language: None,
         };
 
         // Without confirmation, the third file stays and remains tracked.
@@ -2067,12 +2151,20 @@ mod tests {
             playlists: vec![SyncInputPlaylist {
                 name: "My Set".into(),
                 track_indices: vec![0, 1],
+                smart: None,
             }],
             previous_manifest: first.manifest.clone(),
             previous_playlist_files: Vec::new(),
             previous_catalogue: sustain_domain::CatalogueRecord::default(),
             remove_stale: true,
             export_date: "2026-01-01".into(),
+            ipod_genius: None,
+            compact_kbps: None,
+            ipod_photos_folder: None,
+            ipod_photos_folders: None,
+            ipod_write_authorized: false,
+            ipod_voiceover_enabled: true,
+            ipod_voiceover_language: None,
         };
 
         let outcome = journaled_sync(
@@ -2154,12 +2246,20 @@ mod tests {
             playlists: vec![SyncInputPlaylist {
                 name: "My Set".into(),
                 track_indices: vec![0, 1, 2],
+                smart: None,
             }],
             previous_manifest: first.manifest.clone(),
             previous_playlist_files: Vec::new(),
             previous_catalogue: sustain_domain::CatalogueRecord::default(),
             remove_stale: true,
             export_date: "2026-01-01".into(),
+            ipod_genius: None,
+            compact_kbps: None,
+            ipod_photos_folder: None,
+            ipod_photos_folders: None,
+            ipod_write_authorized: false,
+            ipod_voiceover_enabled: true,
+            ipod_voiceover_language: None,
         };
         let copied = std::cell::Cell::new(false);
         let outcome = journaled_sync(
@@ -2311,12 +2411,20 @@ mod tests {
             playlists: vec![SyncInputPlaylist {
                 name: "My Set".into(),
                 track_indices: vec![0],
+                smart: None,
             }],
             previous_manifest: first.manifest,
             previous_playlist_files: Vec::new(),
             previous_catalogue: sustain_domain::CatalogueRecord::default(),
             remove_stale: true,
             export_date: "2026-01-01".into(),
+            ipod_genius: None,
+            compact_kbps: None,
+            ipod_photos_folder: None,
+            ipod_photos_folders: None,
+            ipod_write_authorized: false,
+            ipod_voiceover_enabled: true,
+            ipod_voiceover_language: None,
         };
         assert!(
             journaled_sync(
@@ -2522,6 +2630,25 @@ mod tests {
     }
 
     #[test]
+    fn a_selected_playlist_can_be_published_empty_after_unchecking_every_song() {
+        let fx = fixture(2);
+        let mut req = request(&fx, DeviceLayout::M3u, Vec::new(), false);
+        let previous = run(fx.dest.path(), &req);
+        req.previous_manifest = previous.manifest;
+        req.previous_playlist_files = previous.playlist_files;
+        req.previous_catalogue = previous.catalogue;
+        req.tracks.clear();
+        req.playlists[0].track_indices.clear();
+        let preview = plan(&transport(fx.dest.path()), &req).expect("empty playlist preview");
+        assert_eq!(preview.to_copy, 0);
+        let outcome = run(fx.dest.path(), &req);
+        assert_eq!(outcome.copied, 0);
+        let m3u = std::fs::read_to_string(fx.dest.path().join("My Set.m3u8")).expect("playlist");
+        assert!(!m3u.contains("Music/"));
+        assert_eq!(walk_files(fx.dest.path().join("Music")), 2);
+    }
+
+    #[test]
     fn empty_selection_is_rejected() {
         let fx = fixture(0);
         let req = SyncRequest {
@@ -2533,6 +2660,13 @@ mod tests {
             previous_catalogue: sustain_domain::CatalogueRecord::default(),
             remove_stale: false,
             export_date: "2026-01-01".into(),
+            ipod_genius: None,
+            compact_kbps: None,
+            ipod_photos_folder: None,
+            ipod_photos_folders: None,
+            ipod_write_authorized: false,
+            ipod_voiceover_enabled: true,
+            ipod_voiceover_language: None,
         };
         let failure = journaled_sync(
             &transport(fx.dest.path()),

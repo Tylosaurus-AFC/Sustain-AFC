@@ -48,6 +48,8 @@ pub struct DeviceSyncFailure {
 
 impl DeviceSyncFailure {
     pub fn new(message: String) -> Self {
+        // Sustain300e: que cada fallo de sincronización quede en el registro (la barra de estado los oculta).
+        eprintln!("Sustain300e: sincronización fallida: {message}");
         Self { message }
     }
 }
@@ -275,6 +277,51 @@ mod tests {
     use sustain_device_sync::{SyncOutcome, SyncProgress, SyncStage};
 
     use super::{DeviceSyncEvent, DeviceSyncScheduler, DeviceSyncStartOutcome};
+
+    #[test]
+    fn un_fallo_de_desconexion_permite_reintentar_tras_aplicar_el_evento() {
+        // Sustain300e: un fallo no debe dejar ocupado el planificador al reconectar.
+        let scheduler = DeviceSyncScheduler::new();
+        let first = scheduler.start_test_task(|_, _| {
+            Err(super::DeviceSyncFailure::new(
+                "desconexión simulada".to_owned(),
+            ))
+        });
+        assert!(matches!(first, DeviceSyncStartOutcome::Started(_)));
+        let DeviceSyncStartOutcome::Started(first_id) = first else {
+            return;
+        };
+        let receiver = scheduler.event_receiver();
+        assert!(matches!(
+            receiver.recv_blocking(),
+            Ok(DeviceSyncEvent::Started { .. })
+        ));
+        assert!(
+            matches!(receiver.recv_blocking(), Ok(DeviceSyncEvent::Finished {
+            run_id, result: Err(failure)
+        }) if run_id == first_id && failure.message == "desconexión simulada")
+        );
+        scheduler.request_cancellation();
+        assert!(scheduler.acknowledge_completion(first_id));
+        let second = scheduler.start_test_task(|_, cancelled| {
+            assert!(!cancelled());
+            Ok(SyncOutcome::default())
+        });
+        assert!(matches!(second, DeviceSyncStartOutcome::Started(_)));
+        let DeviceSyncStartOutcome::Started(second_id) = second else {
+            return;
+        };
+        assert_ne!(first_id, second_id);
+        assert!(!scheduler.acknowledge_completion(first_id));
+        assert!(
+            matches!(receiver.recv_blocking(), Ok(DeviceSyncEvent::Started { run_id }) if run_id == second_id)
+        );
+        assert!(
+            matches!(receiver.recv_blocking(), Ok(DeviceSyncEvent::Finished { run_id, result: Ok(_) }) if run_id == second_id)
+        );
+        assert!(scheduler.acknowledge_completion(second_id));
+        assert!(!scheduler.is_syncing());
+    }
 
     #[test]
     fn idle_scheduler_never_reports_cancelling() {

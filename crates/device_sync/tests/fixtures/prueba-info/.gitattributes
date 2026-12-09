@@ -1,0 +1,4 @@
+# Sustain300e: conservar CRLF y UTF-8 idénticos a los archivos del generador.
+*.vcf -text whitespace=cr-at-eol
+*.ics -text whitespace=cr-at-eol
+*.txt -text whitespace=cr-at-eol

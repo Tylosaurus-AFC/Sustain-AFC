@@ -63,10 +63,33 @@ impl SourceSnapshot {
     }
 }
 
+/// Reproducciones y saltos de una pista (Sustain300e).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PlayHistory {
+    pub options: sustain_domain::SongOptions,
+    pub play_count: u32,
+    pub skip_count: u32,
+    /// Segundos desde la época Unix.
+    pub last_played: Option<i64>,
+    pub last_skipped: Option<i64>,
+    /// Sound Check (como `soundcheck` de libgpod; 1000 = sin cambio, 0 = sin
+    /// valor). Sustain300e solo lo pone en pistas con pérdida: las sin pérdida
+    /// conservan su volumen original.
+    pub sound_check: u32,
+    /// Sustain300e: marca de contenido explícito para iPod (`0 = ninguno, 1 = explícito, 2 = limpio`).
+    pub explicit_flag: u8,
+}
+
 /// One track in the resolved set to sync. Carries everything the writers need
 /// plus a live source observation for staleness detection.
 #[derive(Clone, Debug)]
 pub struct SyncInputTrack {
+    /// Sustain300e: portada alternativa local, independiente de la huella del audio.
+    pub fallback_artwork_path: Option<PathBuf>,
+    /// Sustain300e: letra autoritativa para la copia del iPod.
+    pub lyrics: Option<String>,
+    /// Sustain300e: episodio ajeno a la biblioteca de música.
+    pub podcast: Option<sustain_ipod::PodcastInfo>,
     pub track_id: TrackId,
     /// Absolute path to the source audio file in the library.
     pub source_path: PathBuf,
@@ -93,6 +116,8 @@ pub struct SyncInputTrack {
     pub duration_ms: u32,
     /// 0 (unrated) through 5.
     pub rating: u8,
+    /// Sustain300e: valoración efectiva del álbum (0–100).
+    pub album_rating: u8,
     pub bpm: Option<Bpm>,
     pub key: Option<MusicalKey>,
     pub bitrate_kbps: Option<u32>,
@@ -104,8 +129,13 @@ pub struct SyncInputTrack {
     /// When the track entered the library, as seconds since the Unix
     /// epoch.
     pub date_added: Option<i64>,
+    /// Reproducciones, saltos y fechas (Sustain300e), para el iPod.
+    pub plays: PlayHistory,
     /// Lower-case file extension without the dot (e.g. `mp3`).
     pub extension: String,
+    /// Sustain300e: estado del archivo de origen y opciones relevantes al
+    /// preparar esta pista, para guardarlo en `sync_manifest`.
+    pub manifest_source_state: Option<sustain_domain::SyncManifestSourceState>,
 }
 
 /// One resolved playlist: a name and the indices (into the request's
@@ -114,6 +144,9 @@ pub struct SyncInputTrack {
 pub struct SyncInputPlaylist {
     pub name: String,
     pub track_indices: Vec<usize>,
+    /// Sustain300e: las reglas, si es una lista inteligente; el iPod las
+    /// recibe como lista inteligente propia cuando todas tienen equivalente.
+    pub smart: Option<sustain_domain::SmartPlaylistRuleSet>,
 }
 
 /// A complete sync request.
@@ -143,6 +176,44 @@ pub struct SyncRequest {
     /// `YYYY-MM-DD` stamped into the Pioneer analyze-date field (see
     /// [`calendar_date`]).
     pub export_date: String,
+    /// Sustain300e: Genius del iPod (ids por pista y `Extras.itdb`); `None`
+    /// deja Genius apagado en la iTunesDB y no toca `Extras.itdb`.
+    pub ipod_genius: Option<IpodGenius>,
+    /// Sustain300e: el shuffle y el nano reciben AAC a estos kbps (ver `ipod_transcode`); el plan estima el
+    /// espacio con eso y no con el tamaño del original.
+    pub compact_kbps: Option<u32>,
+    /// Sustain300e: carpeta de fotos a sincronizar en iPod Classic (solo lectura; subcarpetas como álbumes).
+    pub ipod_photos_folder: Option<std::path::PathBuf>,
+    /// Sustain300e: subcarpetas de fotos permitidas (`None` = todas; `Some` filtra por nombre de subcarpeta, `""` = raíz).
+    pub ipod_photos_folders: Option<Vec<String>>,
+    /// Sustain300e: activar VoiceOver al escribir `iTunesSD` en el iPod shuffle.
+    pub ipod_voiceover_enabled: bool,
+    /// Sustain300e: autorización explícita del usuario; nunca se infiere de la conexión.
+    pub ipod_write_authorized: bool,
+    /// Sustain300e: idioma de VoiceOver para el iPod shuffle (p. ej. `"es_MX"`, `"en_US"`).
+    pub ipod_voiceover_language: Option<String>,
+}
+
+/// Sustain300e: lo que una sincronización de iPod publica para Genius
+/// (docs/GENIUS.md): el id Genius de cada pista, los tamaños de lista y el
+/// `genius_cuid` de la iTunesDB, y el `Extras.itdb` que va junto con ella.
+#[derive(Clone, Debug)]
+pub struct IpodGenius {
+    pub header: sustain_ipod::GeniusHeader,
+    pub track_genius_ids: std::collections::HashMap<TrackId, u64>,
+    /// El archivo `iPod_Control/iTunes/Extras.itdb` completo (SQLite).
+    pub extras_itdb: Vec<u8>,
+    /// Sustain300e: Mezclas Genius elegidas (vacío = no se publican). docs/GENIUS-MIXES.md.
+    pub mixes: Vec<GeniusMixInput>,
+}
+
+/// Una Mezcla Genius tal como la eligió Sustain: miembros en orden (semillas primero).
+#[derive(Clone, Debug)]
+pub struct GeniusMixInput {
+    pub id: u64,
+    pub name: String,
+    pub description: String,
+    pub track_ids: Vec<TrackId>,
 }
 
 /// What Sustain measured about one track, for its Pioneer analysis files.
@@ -239,6 +310,43 @@ impl PreparedIpodCovers {
         self.tracks.push(cover);
     }
 
+    /// Sustain300e: registra una pista con su carátula ya preparada desde la caché incremental.
+    pub fn push_prepared_track(&mut self, cover: Option<([u8; 32], u32, Vec<u8>)>) {
+        let cover_id = cover.and_then(|(hash, source_bytes, prepared)| {
+            self.covers.add_prepared(hash, source_bytes, prepared)
+        });
+        self.tracks.push(cover_id);
+    }
+
+    /// Sustain300e: devuelve `(source_bytes, prepared_jpeg)` de la última pista registrada,
+    /// si tuvo carátula válida, para guardarla en la caché incremental.
+    pub fn last_prepared_cover(&self) -> Option<(u32, &[u8])> {
+        let id = self.tracks.last().copied().flatten()?;
+        self.covers.prepared_entry(id)
+    }
+
+    /// Sustain300e: lado en píxeles de las carátulas preparadas.
+    pub fn cover_edge(&self) -> u32 {
+        self.covers.edge()
+    }
+
+    /// Sustain300e: compara dos conjuntos de carátulas preparadas (misma secuencia de pistas y JPEGs).
+    pub fn same_contents(&self, other: &Self) -> bool {
+        if self.tracks.len() != other.tracks.len() {
+            return false;
+        }
+        self.tracks
+            .iter()
+            .zip(&other.tracks)
+            .all(|(a, b)| match (a, b) {
+                (None, None) => true,
+                (Some(id_a), Some(id_b)) => {
+                    self.covers.prepared_entry(*id_a) == other.covers.prepared_entry(*id_b)
+                }
+                _ => false,
+            })
+    }
+
     pub fn track_count(&self) -> usize {
         self.tracks.len()
     }
@@ -286,6 +394,19 @@ pub struct PreparedSyncRequest {
 }
 
 impl PreparedSyncRequest {
+    /// Sustain300e: sustituye una fuente recuperada conservando la huella resuelta.
+    pub fn replace_recovered_track(&mut self, index: usize, track: SyncInputTrack) {
+        assert!(
+            track.source.content_hash.is_some(),
+            "fuente recuperada sin huella"
+        );
+        self.request.tracks[index] = track;
+    }
+
+    /// Sustain300e: acceso de solo lectura a los recursos preparados (para pruebas comparativas).
+    pub fn assets(&self) -> &PreparedAssets {
+        &self.assets
+    }
     pub fn new(request: SyncRequest, assets: PreparedAssets) -> Result<Self, SyncError> {
         if !request
             .tracks
@@ -377,6 +498,9 @@ pub struct SyncPlan {
     /// an estimate of the space its covers need beyond what its current
     /// cover files hold.
     pub bytes_to_copy: u64,
+    /// Sustain300e: espacio libre necesario; con sustituciones atómicas de
+    /// iPod puede ser menor que los bytes transferidos (incluye el temporal).
+    pub space_required: u64,
     /// Total bytes the selection occupies on the device once synced — the
     /// sum over every placement, whether already present or not (so it
     /// reflects the layout's deduplication). Drives the occupation bar.
@@ -447,6 +571,10 @@ impl std::fmt::Display for SyncBlocker {
 /// Stage the engine is in, for progress reporting.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SyncStage {
+    /// Sustain300e: respaldo/lectura inicial del iPod antes de sincronizar.
+    BackingUp,
+    /// Sustain300e: revisión rápida de cambios contra la caché de preparación.
+    CheckingChanges,
     Preparing,
     Copying,
     WritingPlaylists,

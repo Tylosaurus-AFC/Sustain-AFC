@@ -1,9 +1,27 @@
 # Provenance — `sustain-ipod`
 
-This crate is original Sustain code, licensed GPL-3.0-or-later like the rest
-of the workspace. No third-party source file was copied or translated into
-it. It does, however, reproduce facts about a file format that other people
-reverse-engineered, and this file records where each of them comes from.
+El código original de este crate usa GPL-3.0-or-later, como el workspace.
+La implementación original de Sustain reproduce información de formatos de
+archivo, con las referencias descritas abajo. Las incorporaciones posteriores
+para nano también incluyen código traducido de iOpenPod: `src/nano.rs` y
+`src/nano_schema_library.sql`, identificados en sus encabezados. Esa traducción
+conserva la procedencia y GPL-3.0-or-later de iOpenPod; no es código independiente.
+
+## Sustain300e: traducción del escritor SQLite del nano
+
+- Autor de iOpenPod: John Gibbons y colaboradores.
+- Proyecto: <https://github.com/TheRealSavi/iOpenPod>.
+- Componentes de referencia: `src/iPodDB/SQLiteDB`, incluido `schema.py`.
+- Licencia: GPL-3.0-or-later, declarada por el proyecto en `pyproject.toml`;
+  texto en <https://github.com/TheRealSavi/iOpenPod/blob/main/LICENSE> y en
+  el `LICENSE` GPLv3 de la raíz de este repositorio.
+- Adaptaciones: traducción a Rust, modelo `IpodLibrary`, generación temporal con
+  rusqlite y HashAB; el esquema SQL se conserva como recurso de texto.
+- El registro de incorporación no fijó el commit exacto para esta traducción.
+  La revisión `a03fa8d…` citada más abajo corresponde a la consulta de carátulas,
+  no se atribuye automáticamente a todo el escritor SQLite.
+
+Este aviso debe acompañar al código fuente y al binario que incorpora el esquema.
 
 ## Format reference: libgpod
 
@@ -81,6 +99,26 @@ iPod with video, where each track has its own image, the two images of
 the shared cover pointed at one copy of the pixels.
 
 ## Other references
+
+### Sustain300e: carátulas del nano 6G/7G
+
+Se consultó la copia de iOpenPod (GPL-3.0), revisión
+`a03fa8d44f1d90c7281723aa54321c08608937fe`, sin modificarla:
+
+- `src/device_registry/data/catalog.py`: formatos RGB565 LE del nano 6G
+  (1073: 240×240, 1085: 88×88, 1089: 58×58, 1074: 50×50) y 7G
+  (1010: 240×240, 1013: 50×50, 1015: 58×58, 1016: 57×57 con filas de 116 bytes).
+- `src/iPodDB/library/_artwork_writing.py` y
+  `src/iPodDB/ArtworkDB/builder/build_ArtworkDB.py`: ids compartidos, siguiente id
+  libre, valor raíz 2 en 6G y 6 en 7G; registro auxiliar `mhod` 6 con cuerpo
+  MHAF de 96 bytes en 7G, ausente en 6G.
+- `src/iPodDB/SQLiteDB/database.py`: `item.artwork_cache_id` usa el mismo id
+  de imagen que la pista de iTunesCDB; `album.artwork_item_pid` referencia el
+  identificador persistente de una pista con portada.
+
+La copia consultada de libgpod no incluye tablas de carátulas para estos dos
+modelos; se mantiene su escritor como base estructural para los modelos previos.
+La aceptación visual en el firmware real queda pendiente de prueba por Claude.
 
 - iOpenPod's firmware research, revision `5e48bd7`
   (https://github.com/TheRealSavi/iOpenPod, `docs/research/`):

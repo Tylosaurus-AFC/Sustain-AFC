@@ -111,6 +111,11 @@ impl FirewireGuid {
         Some(Self(bytes))
     }
 
+    /// Sustain300e: los ocho bytes, en el orden impreso (para HashAB).
+    pub const fn bytes(self) -> [u8; 8] {
+        self.0
+    }
+
     /// The HMAC key this GUID derives.
     fn key(self) -> [u8; 20] {
         let mut mixed = [0u8; 16];

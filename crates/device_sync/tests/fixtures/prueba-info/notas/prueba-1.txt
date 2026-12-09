@@ -1,0 +1,5 @@
+PRUEBA CL-29: lista imaginaria
+Comprar café para un dragón.
+Llevar brújula a la Luna.
+Comprobar: á é í ó ú ü ñ ¿ ¡
+FIN DE NOTA 1

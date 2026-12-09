@@ -1,0 +1,8 @@
+BEGIN:VCARD
+VERSION:3.0
+N:Ficción;Ángela;;;
+FN:PRUEBA Ángela Ficción
+ORG:Laboratorio ficticio CL-29
+EMAIL;TYPE=INTERNET:prueba1@example.invalid
+NOTE:Contacto ficticio para probar acentos. No es una persona real.
+END:VCARD

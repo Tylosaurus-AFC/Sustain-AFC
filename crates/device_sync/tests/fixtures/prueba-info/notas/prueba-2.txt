@@ -1,0 +1,4 @@
+PRUEBA CL-29: instrucciones ficticias
+Esta nota no contiene datos personales.
+Segunda línea: pingüino, canción y corazón.
+FIN DE NOTA 2

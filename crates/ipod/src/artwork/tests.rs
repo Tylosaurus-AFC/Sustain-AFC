@@ -29,6 +29,9 @@ fn covers() -> CoverSet {
 
 fn track(dbid: u64, cover: Option<super::CoverId>) -> IpodTrack {
     IpodTrack {
+        lyrics: None,
+        options: Default::default(),
+        podcast: None,
         dbid,
         location: format!("iPod_Control/Music/F00/S{dbid}.mp3"),
         file_type: FileType::Mp3,
@@ -46,6 +49,7 @@ fn track(dbid: u64, cover: Option<super::CoverId>) -> IpodTrack {
         sort_composer: None,
         compilation: false,
         rating_stars: 0,
+        album_rating: 0,
         track_number: None,
         track_total: None,
         disc_number: None,
@@ -56,7 +60,13 @@ fn track(dbid: u64, cover: Option<super::CoverId>) -> IpodTrack {
         bitrate_kbps: None,
         sample_rate_hz: 44_100,
         date_added: None,
+        play_count: 0,
+        skip_count: 0,
+        last_played: None,
+        last_skipped: None,
+        sound_check: 0,
         cover,
+        genius_id: 0,
     }
 }
 
@@ -158,6 +168,21 @@ fn walk_image(bytes: &[u8], start: usize) -> (WalkedImage, usize) {
     let mut thumbnails = Vec::new();
     for _ in 0..count {
         let (container_header, container) = record(bytes, offset, b"mhod");
+        if u16_at(bytes, offset + 0x0c) == 6 {
+            // Sustain300e: cuerpo opaco MHAF del nano 7G, igual a iOpenPod.
+            assert_eq!(container, container_header + 96);
+            assert_eq!(
+                &bytes[offset + container_header..offset + container_header + 12],
+                b"mhaf\x60\0\0\0\x3c\0\0\0"
+            );
+            assert!(
+                bytes[offset + container_header + 12..offset + container]
+                    .iter()
+                    .all(|&b| b == 0)
+            );
+            offset += container;
+            continue;
+        }
         assert_eq!(u16_at(bytes, offset + 0x0c), 2);
         let mhni = offset + container_header;
         let (header, length) = record(bytes, mhni, b"mhni");
@@ -455,14 +480,192 @@ fn a_cover_outside_the_set_is_refused() {
 }
 
 #[test]
+fn nano_enlaza_cdb_sqlite_y_artwork_con_portadas_compartidas() {
+    use std::io::Read as _;
+    for family in [Family::Nano6, Family::Nano7] {
+        let profile = family.profile();
+        let expected = if family == Family::Nano6 {
+            vec![
+                (1073, 240, 480),
+                (1085, 88, 176),
+                (1089, 58, 116),
+                (1074, 50, 100),
+            ]
+        } else {
+            vec![
+                (1010, 240, 480),
+                (1013, 50, 100),
+                (1015, 58, 116),
+                (1016, 57, 116),
+            ]
+        };
+        assert!(profile.sparse_artwork);
+        assert_eq!(
+            profile
+                .cover_formats
+                .iter()
+                .map(|f| (f.id, f.width, f.row_bytes))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        let mut covers = CoverSet::new(profile.cover_edge().expect("portadas"));
+        let a = covers.add(&jpeg(32, 32, [255, 0, 0]));
+        let b = covers.add(&jpeg(32, 32, [0, 255, 0]));
+        let mut tracks = vec![
+            track(7, None),
+            track(8, a),
+            track(9, a),
+            track(10, b),
+            track(11, None),
+        ];
+        for t in &mut tracks {
+            t.artist = Some("Artista de prueba".into());
+            t.album = Some(
+                if t.dbid == 11 {
+                    "Sin portada"
+                } else {
+                    "Compartido"
+                }
+                .into(),
+            );
+        }
+        let library = IpodLibrary {
+            genius_mixes: Vec::new(),
+            name: "Prueba".into(),
+            library_id: 1,
+            master_playlist_id: 2,
+            genius: None,
+            tracks,
+            playlists: vec![],
+        };
+        let artwork_bytes = database(&library.tracks, &covers, profile).expect("ArtworkDB");
+        assert_eq!(
+            u32_at(&artwork_bytes, 0x10),
+            if family == Family::Nano7 { 6 } else { 2 }
+        );
+        let artwork = walk(&artwork_bytes);
+        assert_eq!(artwork.images.len(), 2);
+        assert_eq!(artwork.next_id, 102);
+        for shard in shards(&covers, profile) {
+            let pixels = shard.render(&covers).expect("RGB565");
+            assert_eq!(pixels.len(), shard.format.image_bytes() as usize * 2);
+            for (index, thumb) in artwork
+                .images
+                .iter()
+                .map(|i| {
+                    i.thumbnails
+                        .iter()
+                        .find(|t| t.format == shard.format.id)
+                        .expect("formato")
+                })
+                .enumerate()
+            {
+                assert_eq!(thumb.file, format!(":{}", shard.file_name()));
+                assert_eq!(thumb.offset, index as u32 * shard.format.image_bytes());
+                assert_eq!(thumb.size, shard.format.image_bytes());
+                assert_eq!(
+                    (thumb.width, thumb.height),
+                    (shard.format.width, shard.format.height)
+                );
+            }
+            if shard.format.id == 1016 {
+                for row in pixels.chunks_exact(116) {
+                    assert_eq!(&row[114..], &[0, 0]);
+                }
+            }
+        }
+        let cdb = crate::write(&library, profile, Some(guid())).expect("CDB");
+        let mut body = Vec::new();
+        flate2::read::ZlibDecoder::new(&cdb[u32_at(&cdb, 4) as usize..])
+            .read_to_end(&mut body)
+            .expect("zlib");
+        let mhits: Vec<usize> = body
+            .windows(4)
+            .enumerate()
+            .filter(|(_, w)| *w == b"mhit")
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(mhits.len(), 5);
+        let dbs = crate::nano::databases(&library, profile, guid(), None).expect("SQLite");
+        let path = std::env::temp_dir().join(format!(
+            "sustain-nano-artwork-{}-{family:?}.itdb",
+            std::process::id()
+        ));
+        std::fs::write(
+            &path,
+            &dbs.files
+                .iter()
+                .find(|(n, _)| *n == "Library.itdb")
+                .expect("Library")
+                .1,
+        )
+        .expect("temporal");
+        let conn = rusqlite::Connection::open(&path).expect("SQLite");
+        for ((t, offset), link) in library
+            .tracks
+            .iter()
+            .zip(mhits)
+            .zip([0u32, 100, 100, 101, 0])
+        {
+            assert_eq!(u32_at(&body, offset + 0x160), link);
+            assert_eq!(body[offset + 0xa4], u8::from(link != 0));
+            let row: (u32, u32) = conn
+                .query_row(
+                    "SELECT artwork_status,artwork_cache_id FROM item WHERE pid=?",
+                    [t.dbid as i64],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .expect("pista");
+            assert_eq!(row, (u32::from(link != 0), link));
+            if link != 0 {
+                assert!(artwork.images.iter().any(|image| image.id == link));
+            }
+        }
+        let album: (u32, i64) = conn
+            .query_row(
+                "SELECT artwork_status,artwork_item_pid FROM album WHERE name='Compartido'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("álbum");
+        assert_eq!(album, (1, 8));
+        let empty: (u32, i64) = conn
+            .query_row(
+                "SELECT artwork_status,artwork_item_pid FROM album WHERE name='Sin portada'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("sin portada");
+        assert_eq!(empty, (0, 0));
+        let artist: (u32, i64) = conn
+            .query_row(
+                "SELECT artwork_status,artwork_album_pid FROM artist",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("artista");
+        let album_pid: i64 = conn
+            .query_row("SELECT pid FROM album WHERE name='Compartido'", [], |r| {
+                r.get(0)
+            })
+            .expect("pid");
+        assert_eq!(artist, (1, album_pid));
+        drop(conn);
+        std::fs::remove_file(path).expect("limpiar temporal");
+    }
+}
+
+#[test]
 fn the_track_record_links_the_image_the_artwork_lists() {
     let mut covers = covers();
     let cover = covers.add(&jpeg(32, 32, [9, 9, 9]));
     let tracks = vec![track(7, None), track(8, cover)];
     let library = IpodLibrary {
+        genius_mixes: Vec::new(),
         name: "iPod".to_owned(),
         library_id: 1,
         master_playlist_id: 1,
+        genius: None,
         tracks: tracks.clone(),
         playlists: Vec::new(),
     };
@@ -492,4 +695,98 @@ fn the_track_record_links_the_image_the_artwork_lists() {
 
 fn guid() -> crate::FirewireGuid {
     crate::FirewireGuid::parse("000A27001C0FFEE5").expect("a GUID")
+}
+
+/// Sustain300e: las Mezclas Genius del Classic generan mosaicos 2×2 en `F1069_1.ithmb` (142×142)
+/// enlazados por `mix.id` en `ArtworkDB`; en Nano 6G/7G no se emite `F1069`.
+#[test]
+fn classic_genius_mixes_generan_mosaicos_f1069_y_enlaces_artworkdb() {
+    let mut covers = covers();
+    let red = covers.add(&jpeg(64, 64, [240, 10, 10]));
+    let green = covers.add(&jpeg(64, 64, [10, 240, 10]));
+    let blue = covers.add(&jpeg(64, 64, [10, 10, 240]));
+    let yellow = covers.add(&jpeg(64, 64, [240, 240, 10]));
+    let tracks = vec![
+        track(10, red),
+        track(11, green),
+        track(12, blue),
+        track(13, yellow),
+        track(14, None),
+    ];
+    let mixes = vec![
+        crate::IpodGeniusMix {
+            id: 0x1122_3344_5566_0001,
+            name: "Cuatro colores".into(),
+            description: "A,,,B,,,C".into(),
+            track_indices: vec![0, 1, 2, 3],
+        },
+        crate::IpodGeniusMix {
+            id: 0x2233_4455_5566_0002,
+            name: "Dos colores".into(),
+            description: "A,,,B".into(),
+            track_indices: vec![0, 2],
+        },
+        crate::IpodGeniusMix {
+            id: 0x3344_5566_5566_0001,
+            name: "Colisión low32".into(),
+            description: "X".into(),
+            track_indices: vec![0, 1],
+        },
+        crate::IpodGeniusMix {
+            id: 0x4455_6677_8899_0003,
+            name: "Sin portada".into(),
+            description: "Y".into(),
+            track_indices: vec![4],
+        },
+    ];
+
+    let profile = classic();
+    let mshards = super::mix_shards(&tracks, &mixes, &covers, profile);
+    assert_eq!(mshards.len(), 1);
+    assert_eq!(mshards[0].file_name(), "F1069_1.ithmb");
+    let rendered = mshards[0].render(&covers).expect("render");
+    assert_eq!(rendered.len(), 2 * 40_328);
+
+    // Comprobar los 4 cuadrantes del primer mosaico (142×142, 284 bytes/fila).
+    let pixel = |x: usize, y: usize| -> (u16, u16, u16) {
+        let at = y * 284 + x * 2;
+        let v = u16::from_le_bytes([rendered[at], rendered[at + 1]]);
+        (v >> 11, (v >> 5) & 0x3f, v & 0x1f)
+    };
+    let (r, g, b) = pixel(20, 20); // arriba-izq: rojo
+    assert!(r >= 25 && g < 10 && b < 10, "{r},{g},{b}");
+    let (r, g, b) = pixel(120, 20); // arriba-der: verde
+    assert!(r < 10 && g >= 50 && b < 10, "{r},{g},{b}");
+    let (r, g, b) = pixel(20, 120); // abajo-izq: azul
+    assert!(r < 10 && g < 10 && b >= 25, "{r},{g},{b}");
+    let (r, g, b) = pixel(120, 120); // abajo-der: amarillo
+    assert!(r >= 25 && g >= 50 && b < 10, "{r},{g},{b}");
+
+    let db = super::database_with_mixes(&tracks, &mixes, &covers, profile).expect("ArtworkDB");
+    let walked = walk(&db);
+    assert_eq!(walked.images.len(), 6);
+    assert_eq!(walked.next_id, 105);
+    assert_eq!(walked.images[4].song, 0x1122_3344_5566_0001);
+    assert_eq!(
+        walked.images[4].thumbnails,
+        vec![Thumbnail {
+            format: 1069,
+            file: ":F1069_1.ithmb".into(),
+            offset: 0,
+            size: 40_328,
+            width: 142,
+            height: 142,
+        }]
+    );
+    assert_eq!(walked.images[5].song, 0x2233_4455_5566_0002);
+    assert_eq!(walked.images[5].thumbnails[0].offset, 40_328);
+    assert!(walked.files.contains(&(1069, 40_328)));
+
+    // En Nano 6G/7G no se emiten shards F1069 ni cambia el ArtworkDB.
+    let nano6 = Family::Nano6.profile();
+    assert!(super::mix_shards(&tracks, &mixes, &covers, nano6).is_empty());
+    assert_eq!(
+        super::database_with_mixes(&tracks, &mixes, &covers, nano6).expect("nano6"),
+        database(&tracks, &covers, nano6).expect("nano6 plain")
+    );
 }

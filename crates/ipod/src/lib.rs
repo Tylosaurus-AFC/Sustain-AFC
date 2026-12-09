@@ -20,19 +20,29 @@
 //! for how the sync engine drives this crate.
 
 pub mod artwork;
+pub mod genius_poda;
 pub mod hash58;
 pub mod itunesdb;
 pub mod model;
+pub mod nano;
+pub mod photos;
 pub mod profile;
 mod record;
+pub mod shuffle;
 mod sort;
 
 pub use artwork::{
-    ARTWORK_DB_RELATIVE_PATH, ARTWORK_DIRECTORY, CoverId, CoverSet, RenderError, Shard,
+    ARTWORK_DB_RELATIVE_PATH, ARTWORK_DIRECTORY, CoverId, CoverSet, MixShard, RenderError, Shard,
 };
 pub use hash58::FirewireGuid;
-pub use itunesdb::{track_count, write};
-pub use model::{FileType, IpodLibrary, IpodPlaylist, IpodTrack};
+pub use itunesdb::{
+    DeviceContents, DeviceMediaKind, DevicePlaylist, DevicePlays, DeviceTrack, read_contents,
+    read_play_counts, track_count, write,
+};
+pub use model::{
+    FileType, GeniusHeader, IpodGeniusMix, IpodLibrary, IpodPlaylist, IpodTrack, PodcastInfo,
+    SPL_DATE_IDENTIFIER, SmartLimit, SmartRule, SmartRules, SmartValue,
+};
 pub use profile::{Checksum, CoverFormat, Family, LARGEST_COVER_EDGE, Profile, SysInfo};
 pub use record::WriteError;
 

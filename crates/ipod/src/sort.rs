@@ -193,6 +193,9 @@ mod tests {
 
     fn track(title: &str, artist: &str, album: &str, number: u32) -> IpodTrack {
         IpodTrack {
+            lyrics: None,
+            options: Default::default(),
+            podcast: None,
             dbid: 1,
             location: String::new(),
             file_type: FileType::Mp3,
@@ -210,6 +213,7 @@ mod tests {
             sort_composer: None,
             compilation: false,
             rating_stars: 0,
+            album_rating: 0,
             track_number: Some(number),
             track_total: None,
             disc_number: None,
@@ -220,7 +224,13 @@ mod tests {
             bitrate_kbps: None,
             sample_rate_hz: 44_100,
             date_added: None,
+            play_count: 0,
+            skip_count: 0,
+            last_played: None,
+            last_skipped: None,
+            sound_check: 0,
             cover: None,
+            genius_id: 0,
         }
     }
 

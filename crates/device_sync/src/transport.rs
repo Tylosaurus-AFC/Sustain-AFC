@@ -66,6 +66,8 @@ pub struct VolumeFacts {
     pub read_only: bool,
     /// The serial number of the USB device that holds the filesystem.
     pub usb_serial: Option<String>,
+    /// Sustain300e: el id de producto USB (el iPod shuffle no tiene `SysInfo`: se reconoce por este).
+    pub usb_product_id: Option<u16>,
 }
 
 /// Root-relative storage operations the sync engine needs from a device.

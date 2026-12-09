@@ -26,6 +26,11 @@ sustain-artwork = { path = "../artwork" }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # De-duplicates identical covers, as for Pioneer.
 sha2 = "0.11.0"
+# Sustain300e: firma HashAB del nano 6G/7G (C en dominio público, envuelto aparte).
+sustain-hashab = { path = "../hashab" }
+# Sustain300e: iTunesCDB comprimida y bases SQLite del nano 6G/7G.
+flate2 = "1.1"
+rusqlite = { version = "0.42.0", features = ["bundled"] }
 
 [lints]
 workspace = true
