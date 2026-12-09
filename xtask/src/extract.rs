@@ -19,7 +19,7 @@ fn header_args() -> [&'static str; 3] {
     [
         "--package-name=Sustain",
         "--copyright-holder=AnnoyingTechnology",
-        "--msgid-bugs-address=https://github.com/open-sustain/sustain/issues",
+        "--msgid-bugs-address=https://github.com/Tylosaurus-AFC/Sustain-AFC/issues",
     ]
 }
 

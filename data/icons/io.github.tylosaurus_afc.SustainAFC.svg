@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 48 48">
+  <title>Sustain300e</title>
+  <!-- A · Refinado: el vinilo de siempre con reflejos reales, más surcos y la etiqueta clásica con brillo. -->
+  <defs>
+    <linearGradient id="disco" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2d33"/><stop offset="1" stop-color="#0d0e11"/></linearGradient>
+    <linearGradient id="etiqueta" x1="0.15" y1="0.1" x2="0.85" y2="0.95"><stop offset="0" stop-color="#ef5fb0"/><stop offset="0.5" stop-color="#8054e9"/><stop offset="1" stop-color="#3478f6"/></linearGradient>
+    <linearGradient id="brillo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8054e9" stop-opacity="0.85"/><stop offset="1" stop-color="#3478f6" stop-opacity="0.85"/></linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.38"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  </defs>
+  <path d="M41.28 8.781c3.712 4.085 5.969 9.514 5.969 15.469 0 12.703-10.297 23-23 23-5.954 0-11.384-2.256-15.469-5.969 4.113 3.854 9.637 6.219 15.719 6.219 12.703 0 23-10.298 23-23 0-6.081-2.364-11.606-6.219-15.719z" opacity="0.1"/>
+  <path d="M31.25 2.375c8.615 3.154 14.75 11.417 14.75 21.13 0 12.426-10.07 22.5-22.5 22.5-9.708 0-17.971-6.135-21.12-14.75a23 23 0 0 0 44.875-7 23 23 0 0 0-16-21.875z" opacity="0.2"/>
+  <circle cx="24" cy="24" r="23" fill="url(#disco)"/>
+  <path d="M24 1 A23 23 0 0 1 47 24 L24 24 Z" fill="url(#brillo)" opacity="0.9"/>
+  <path d="M24 24 L35.25 4.51 A22.5 22.5 0 0 1 43.49 12.75 Z" fill="#fff" opacity="0.1"/>
+  <path d="M24 24 L12.75 43.49 A22.5 22.5 0 0 1 4.51 35.25 Z" fill="#fff" opacity="0.1"/>
+  <g fill="none" stroke="#fff" stroke-opacity="0.08" stroke-width="0.4">
+    <circle cx="24" cy="24" r="21.5"/><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="18.5"/><circle cx="24" cy="24" r="17"/>
+  </g>
+  <circle cx="24" cy="24" r="22.6" fill="none" stroke="#fff" stroke-opacity="0.18" stroke-width="0.5"/>
+  <circle cx="24" cy="24" r="14.2" fill="url(#etiqueta)"/>
+  <circle cx="24" cy="24" r="14.2" fill="none" stroke="#fff" stroke-opacity="0.28" stroke-width="0.6"/>
+  <path d="M24 9.8 a14.2 14.2 0 0 1 14.2 14.2 a30 14 0 0 0 -28.4 0 A14.2 14.2 0 0 1 24 9.8z" fill="url(#gloss)" opacity="0.55"/>
+  <path d="M28.6 15.4 v10.3 a3.1 3.1 0 1 1 -1.9 -2.86 V18.6 l-5.2 1.4 v8.1 a3.1 3.1 0 1 1 -1.9 -2.86 V17.9 z" fill="#fff"/>
+</svg>

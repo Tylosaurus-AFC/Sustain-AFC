@@ -1,0 +1,11 @@
+[Unit]
+Description=Sustain300e: "sonando ahora" en Last.fm
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/lib/sustain300e/sonando-ahora
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

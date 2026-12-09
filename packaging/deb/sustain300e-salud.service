@@ -1,0 +1,8 @@
+[Unit]
+Description=Sustain300e: revisión de canciones dañadas
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sustain300e/salud
+Nice=15
+IOSchedulingClass=idle

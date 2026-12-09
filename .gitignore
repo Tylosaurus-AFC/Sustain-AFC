@@ -49,3 +49,17 @@
 /packaging/flatpak/build-dir/
 /packaging/flatpak/repo/
 /packaging/flatpak/*.flatpak
+
+# datos y secretos propios
+credenciales.json
+*.db
+*.sqlite*
+
+# Python
+__pycache__/
+*.pyc
+datos-locales/
+
+# Sustain300e: configuración privada del lanzador; nunca se empaqueta.
+/packaging/deb/privado.env
+afc/logs/

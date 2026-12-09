@@ -1,0 +1,46 @@
+#!/bin/bash
+# Sustain300e: respaldo diario a un destino elegido en privado.env.
+# - La base de Sustain (reproducciones, estrellas, listas): copia consistente con sqlite3 .backup;
+#   se guardan las 30 más recientes.
+# - La biblioteca elegida: rsync que solo agrega; nunca borra en el respaldo.
+#   --inplace: el disco de red rechaza los nombres temporales de rsync que empiezan con "._".
+# Si el disco de red no está montado (fuera de casa), no hace nada.
+set -u
+privado="${SUSTAIN300E_PRIVATE_ENV:-${XDG_CONFIG_HOME:-$HOME/.config}/sustain300e/privado.env}"
+if [ -r "$privado" ]; then . "$privado"; fi
+DIR="${SUSTAIN300E_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/sustain300e}"
+MUSICA="${SUSTAIN300E_MUSICA:-}"
+DESTINO="${SUSTAIN300E_RESPALDO:-}"
+[ -n "$DESTINO" ] || { echo 'Configura SUSTAIN300E_RESPALDO para habilitar respaldos'; exit 0; }
+LOG="$DIR/respaldo.log"
+mkdir -p "$DIR"
+exec >>"$LOG" 2>&1
+echo "== $(date '+%F %T') respaldo"
+if ! mountpoint -q "$(dirname "$DESTINO")"; then
+  echo "disco de red no montado: se omite"
+  exit 0
+fi
+mkdir -p "$DESTINO/base" "$DESTINO/biblioteca" || exit 1
+fallo=0
+if [ -f "$DIR/sustain.sqlite" ]; then
+  tmp=$(mktemp "$DIR/.respaldo-XXXXXX.sqlite")
+  if sqlite3 "$DIR/sustain.sqlite" ".backup '$tmp'" && cp "$tmp" "$DESTINO/base/sustain-$(date +%F).sqlite"; then
+    echo "base: ok"
+    ls -1t "$DESTINO"/base/sustain-*.sqlite | tail -n +31 | while read -r viejo; do rm -f -- "$viejo"; done
+  else
+    echo "base: FALLÓ"; fallo=1
+  fi
+  rm -f "$tmp"
+fi
+if [ -d "$MUSICA" ]; then
+  if rsync -a --inplace "$MUSICA/" "$DESTINO/biblioteca/"; then
+    echo "biblioteca: ok ($(du -sh "$DESTINO/biblioteca" | cut -f1))"
+  else
+    echo "biblioteca: FALLÓ"; fallo=1
+  fi
+fi
+date +%s > "$DIR/ultimo-respaldo"
+if [ $fallo = 1 ] && command -v notify-send >/dev/null; then
+  notify-send -i dialog-warning "Sustain300e" "El respaldo al disco de red falló; revisa $LOG"
+fi
+exit $fallo

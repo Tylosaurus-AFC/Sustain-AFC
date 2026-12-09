@@ -1,15 +1,13 @@
-name: Deploy website
+name: Deploy bilingual documentation
 
-# Publishes the static site in website/ to GitHub Pages, with the user
-# documentation built from docs/ by mdBook under /docs/. Only runs when the
-# site, the documentation (or this workflow) changes.
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     paths:
-      - 'website/**'
-      - 'docs/**'
-      - '.github/workflows/pages.yml'
+      - website/**
+      - docs/es/**
+      - docs/en/**
+      - .github/workflows/pages.yml
   workflow_dispatch:
 
 permissions:
@@ -17,35 +15,42 @@ permissions:
   pages: write
   id-token: write
 
-# One deployment at a time; let a newer push supersede an in-flight run.
 concurrency:
   group: pages
   cancel-in-progress: true
 
-# Upload and deploy are separate jobs, as in GitHub's Pages starter
-# workflows: deploy-pages looks the artifact up by listing the run's
-# artifacts, and a listing made right after the upload, in the same job,
-# can miss it (actions/deploy-pages#451).
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
         with:
-          tool: mdbook@0.5.4
-      - run: mdbook build docs --dest-dir "$GITHUB_WORKSPACE/website/docs"
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+          tool: mdbook@0.5.4,mdbook-mermaid
+      - name: Build Spanish and English books
+        run: |
+          mkdir -p _site
+          if [ -d website ]; then cp -a website/. _site/; fi
+          cp data/icons/io.github.tylosaurus_afc.SustainAFC.svg _site/icon.svg
+          # Diagramas Mermaid: el JavaScript queda alojado en el propio sitio (sin CDN ni rastreadores).
+          mdbook-mermaid install docs/es && mdbook-mermaid install docs/en || echo 'mdbook-mermaid no disponible: los diagramas quedan como código'
+          mdbook build docs/es --dest-dir "$PWD/_site/libro/es"
+          mdbook build docs/en --dest-dir "$PWD/_site/libro/en"
+          if [ ! -f _site/index.html ]; then
+            printf '%s\n' '<!doctype html><html lang="en"><meta charset="utf-8"><title>Sustain-AFC</title><a href="libro/es/">Español</a> · <a href="libro/en/">English</a></html>' > _site/index.html
+          fi
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
-          path: website
-
+          path: _site
   deploy:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

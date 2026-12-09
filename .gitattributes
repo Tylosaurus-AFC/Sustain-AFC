@@ -1,0 +1,8 @@
+*.sh text eol=lf
+*.py text eol=lf
+packaging/deb/sustain300e-lanzar text eol=lf
+packaging/deb/sustain-afc-lanzar text eol=lf
+packaging/deb/sustain300e-respaldo text eol=lf
+packaging/deb/sustain300e-salud text eol=lf
+packaging/deb/*.env.example text eol=lf
+packaging/deb/*.desktop text eol=lf

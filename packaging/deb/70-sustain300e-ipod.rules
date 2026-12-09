@@ -1,0 +1,8 @@
+# Sustain300e: el usuario de la sesión puede leer la información extendida de los iPod de Apple
+# (consulta SCSI de solo lectura, como libgpod) para reconocer modelo y color. uaccess = ACL de la sesión activa.
+SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="12[0-9a-f][0-9a-f]", TAG+="uaccess"
+SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="13[0-9a-f][0-9a-f]", TAG+="uaccess"
+# Sustain300e: el dispositivo SCSI genérico del iPod, para ponerle la hora al sincronizar (WRITE BUFFER, como
+# ipod-time-sync de libgpod e iTunes); en /dev/sdX el kernel solo lo permite a root.
+SUBSYSTEM=="scsi_generic", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="12[0-9a-f][0-9a-f]", TAG+="uaccess"
+SUBSYSTEM=="scsi_generic", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="13[0-9a-f][0-9a-f]", TAG+="uaccess"

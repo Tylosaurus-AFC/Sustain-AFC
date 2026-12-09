@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Sustain300e
+Comment=Biblioteca de música, listas inteligentes e iPod
+Exec=sustain300e
+Icon=io.github.tylosaurus_afc.Sustain300e
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+StartupWMClass=io.github.tylosaurus_afc.Sustain300e
+StartupNotify=true

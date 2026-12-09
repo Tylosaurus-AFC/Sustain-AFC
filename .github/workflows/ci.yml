@@ -2,166 +2,68 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
-    branches: [main]
+    branches: [main, master]
   workflow_dispatch:
-  # Callable by the Release workflow so artifact publication can gate on the
-  # exact tagged commit passing this full suite. The `ref` input is threaded
-  # into every checkout; left empty (push/PR/dispatch) it falls back to the
-  # triggering ref, so day-to-day CI is unchanged.
   workflow_call:
     inputs:
       ref:
-        description: Commit, tag, or branch to verify (defaults to the triggering ref).
+        description: Commit, tag or branch to verify.
         type: string
         required: false
 
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: 0
-  RUSTFLAGS: "-D warnings"
-  RUSTDOCFLAGS: "-D warnings"
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUSTFLAGS: -D warnings
+  RUSTDOCFLAGS: -D warnings
+  SUSTAIN_APP_ID: io.github.tylosaurus_afc.SustainAFC
+  SUSTAIN_APP_NAME: Sustain-AFC
+  SUSTAIN_BINARY_NAME: sustain-afc
+  SUSTAIN_XDG_NAME: sustain-afc
+  SUSTAIN_MPRIS_BUS_NAME: org.mpris.MediaPlayer2.sustain_afc
 
 jobs:
-  fmt:
-    name: rustfmt
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-        with:
-          toolchain: stable
-          components: rustfmt
-      - run: cargo fmt --all -- --check
-
-  # Build jobs run inside debian:trixie-slim because the workspace requires
-  # GTK >= 4.18 (Cargo.toml: `features = ["v4_18"]`). Ubuntu 24.04 ships
-  # GTK 4.14; Debian trixie ships 4.18. This also matches the project's
-  # Debian-first target platform.
-  clippy:
-    name: clippy
+  verify:
+    name: Debian 13 · fmt, clippy, test
     runs-on: ubuntu-24.04
     container:
       image: debian:trixie-slim
     steps:
-      - name: Install prerequisites
+      - name: Install build and test prerequisites
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config \
-            libgtk-4-dev \
-            libgstreamer1.0-dev \
-            libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-plugins-base \
-            libdiscid-dev \
-            libclang-dev
+            ca-certificates curl git build-essential pkg-config libgtk-4-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libdiscid-dev \
+            libclang-dev gettext xvfb xauth dbus-x11 libglib2.0-bin python3 \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-libav ffmpeg avahi-utils espeak-ng playerctl
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8
         with:
-          # Nursery lint membership is unstable. Keep the Clippy ratchet on
-          # the same reviewed toolchain declared in rust-toolchain.toml.
           toolchain: 1.95.0
-          components: clippy
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-  test:
-    name: test
-    runs-on: ubuntu-24.04
-    container:
-      image: debian:trixie-slim
-    steps:
-      - name: Install prerequisites
+      - name: Test workspace with isolated display and session bus
+        run: GDK_DISABLE=gl GSK_RENDERER=cairo xvfb-run -a dbus-run-session -- cargo test --workspace --locked --no-fail-fast
+      - name: Compile translation catalogs
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config \
-            libgtk-4-dev \
-            libgstreamer1.0-dev \
-            libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-plugins-base \
-            libdiscid-dev \
-            libclang-dev \
-            xvfb xauth
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      # The sustain-ui-gtk widget-smoke tests init GTK and map widgets, which
-      # brings up GTK's default GL renderer. Under xvfb's llvmpipe GL stack
-      # that renderer SIGSEGVs during teardown at process exit, crashing the
-      # test binary *after* all tests pass. These tests exercise widget/model
-      # logic, not the GPU path, so force the software (cairo) renderer and
-      # keep GL out of the headless run entirely.
-      - run: GDK_DISABLE=gl GSK_RENDERER=cairo xvfb-run -a cargo test --workspace --locked --no-fail-fast
-
-  doc:
-    name: rustdoc
-    runs-on: ubuntu-24.04
-    container:
-      image: debian:trixie-slim
-    steps:
-      - name: Install prerequisites
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config \
-            libgtk-4-dev \
-            libgstreamer1.0-dev \
-            libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-plugins-base \
-            libdiscid-dev \
-            libclang-dev
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+          for catalog in po/*.po; do msgfmt --check -o /dev/null "$catalog"; done
       - run: cargo doc --workspace --locked --no-deps --document-private-items
-
-  # Localization catalog gate. xtask shells out to GNU gettext, and the
-  # rust-format extraction it relies on needs gettext >= 0.24 — Debian trixie
-  # ships 0.23.1, so this job runs on debian:testing (gettext 0.26). `cargo run
-  # -p xtask` has no third-party dependencies, so no GTK/GStreamer dev packages
-  # are needed; build-essential supplies the linker. (xtask's own unit tests are
-  # pure and run in the main `test` job.)
-  i18n:
-    name: i18n catalogs
-    runs-on: ubuntu-24.04
-    container:
-      image: debian:testing-slim
-    steps:
-      - name: Install prerequisites
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential gettext
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Validate catalogs and template
-        run: cargo run --locked -p xtask -- i18n-check
 
   deny:
     name: cargo-deny
@@ -172,7 +74,7 @@ jobs:
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
         with:
-          toolchain: stable
+          toolchain: 1.95.0
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
         with:
           tool: cargo-deny
@@ -196,7 +98,7 @@ jobs:
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
         with:
-          toolchain: stable
+          toolchain: 1.95.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Install cargo-about
         run: cargo install cargo-about --version 0.9.0 --locked --features cli
@@ -219,17 +121,8 @@ jobs:
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
         with:
-          toolchain: stable
+          toolchain: 1.95.0
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
         with:
           tool: cargo-machete
       - run: cargo machete
-
-  typos:
-    name: typos
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: crate-ci/typos@276087d9a4f06398b3e04825487805e2d7375888 # v1

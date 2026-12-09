@@ -1,0 +1,13 @@
+#!/bin/sh
+# Sustain300e: valores locales separados del producto y del paquete.
+set -eu
+privado="${SUSTAIN300E_PRIVATE_ENV:-${XDG_CONFIG_HOME:-$HOME/.config}/sustain300e/privado.env}"
+if [ -r "$privado" ]; then
+  set -a
+  . "$privado"
+  set +a
+fi
+DIR="${SUSTAIN300E_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/sustain300e}"
+mkdir -p "$DIR"
+exec /usr/lib/sustain300e/sustain --no-tocar-archivos \
+  --database "$DIR/sustain.sqlite" --config "$DIR/sustain.toml" "$@"

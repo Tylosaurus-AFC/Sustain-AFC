@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.tylosaurus_afc.SustainAFC</id>
+  <name>Sustain-AFC</name>
+  <summary>Your music. Your library. Your iPod.</summary>
+  <summary xml:lang="es">Tu música. Tu biblioteca. Tu iPod.</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.tylosaurus_afc"><name>Tylosaurus-AFC</name></developer>
+  <description>
+    <p>A native Linux music library and player with smart playlists, ratings, listening statistics, and optional iPod synchronization.</p>
+    <p xml:lang="es">Biblioteca y reproductor de música nativo para Linux con listas inteligentes, valoraciones, estadísticas de escucha y sincronización opcional con iPod.</p>
+    <p>Media files remain read-only by default. Device writes require explicit authorization, a backup and a preview.</p>
+    <p xml:lang="es">Los archivos multimedia son de solo lectura por omisión. La escritura en dispositivos requiere autorización explícita, respaldo y vista previa.</p>
+  </description>
+  <launchable type="desktop-id">io.github.tylosaurus_afc.SustainAFC.desktop</launchable>
+  <url type="homepage">https://github.com/Tylosaurus-AFC/Sustain-AFC</url>
+  <url type="bugtracker">https://github.com/Tylosaurus-AFC/Sustain-AFC/issues</url>
+  <url type="vcs-browser">https://github.com/Tylosaurus-AFC/Sustain-AFC</url>
+  <content_rating type="oars-1.1"/>
+  <supports><control>pointing</control><control>keyboard</control><control>touch</control></supports>
+</component>

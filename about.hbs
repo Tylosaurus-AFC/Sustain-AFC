@@ -1,38 +1,35 @@
-# Third-party licenses
+# Licencias de terceros
 
-Sustain (`sustain`) is licensed GPL-3.0-or-later. Its release binaries
-statically link the Rust crates listed below, so each crate's license and
-required copyright notices are reproduced here in full, as their terms
-oblige.
+Sustain-AFC y su variante privada usan GPL-3.0-or-later. Sus ejecutables
+enlazan estáticamente los crates Rust enumerados abajo; aquí se reproducen
+sus licencias y avisos de copyright.
 
-**This file is generated — do not edit it by hand.** It is produced from the
-locked dependency graph (`Cargo.lock`) by [`cargo about`], which reads each
-crate's actual `LICENSE`/`NOTICE` files rather than trusting its SPDX
-metadata string. CI regenerates it and fails on any drift, so a dependency
-change that alters the attribution set surfaces as a diff in the same change.
-Regenerate with:
+**Archivo generado: no editar a mano.** [`cargo about`] lee las licencias y
+avisos de las fuentes de los crates del grafo fijado en `Cargo.lock`.
+Para regenerarlo:
 
 ```sh
 cargo about generate --frozen --fail about.hbs -o THIRD-PARTY-LICENSES.md
 ```
 
-The dynamically linked platform stack — GTK 4, GStreamer, GLib, Cairo, Pango,
-and the rest of GNOME — is **not** redistributed by Sustain: the Debian
-package depends on the distribution's own packages for it, and the Flatpak
-draws it from the `org.gnome.Platform` runtime. Those components ship their
-own notices, so they are intentionally absent here.
+GTK 4, GStreamer, GLib, Cairo, Pango y las demás bibliotecas dinámicas se
+obtienen de los paquetes del sistema, que incluyen sus propios avisos.
 
-This file is installed at `/usr/share/doc/sustain/THIRD-PARTY-LICENSES.md` in
-the Debian package and at
-`/app/share/licenses/io.github.open_sustain.sustain/THIRD-PARTY-LICENSES.md`
-in the Flatpak.
+El paquete Debian instala este archivo en
+`/usr/share/doc/sustain-afc/THIRD-PARTY-LICENSES.md` (variante pública) o
+`/usr/share/doc/sustain300e/THIRD-PARTY-LICENSES.md` (variante privada).
+Los componentes incorporados en crates privados del workspace quedan fuera
+de este inventario: los avisos adicionales de DSP, HashAB e iOpenPod se
+distribuyen por separado junto a este archivo. Sus fuentes y licencias se
+documentan en `crates/dsp/PROVENANCE.md`, `crates/hashab/PROVENANCE.md` y
+`crates/ipod/PROVENANCE.md`.
 
 [`cargo about`]: https://github.com/EmbarkStudios/cargo-about
 
-## Summary
+## Resumen
 
 {{#each overview}}
-- **{{{name}}}** (`{{{id}}}`) — {{count}} crate(s)
+- **{{{name}}}** (`{{{id}}}`) — {{count}} crates
 {{/each}}
 {{#each licenses}}
 
@@ -40,7 +37,7 @@ in the Flatpak.
 
 ## {{{name}}} (`{{{id}}}`)
 
-Applies to:
+Se aplica a:
 
 {{#each used_by}}
 - [{{{crate.name}}} {{{crate.version}}}]({{{crate.repository}}})

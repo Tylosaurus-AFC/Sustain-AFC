@@ -1,52 +1,33 @@
-name: Release
+name: Release Debian
 
 on:
   push:
     tags: ['v*']
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       ref:
-        description: Tag or ref to build (e.g. v0.1.0)
+        description: Tag or commit to build.
         required: true
-
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: 0
+      version:
+        description: Public version (for example 0.11.0-alpha.1).
+        required: true
+        default: 0.11.0-alpha.1
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  # Full CI-equivalent verification of the exact ref being released
-  # (fmt, clippy, tests, rustdoc, cargo-deny, cargo-machete, typos).
-  # `publish-release` depends on this, so artifacts can never be attached
-  # for a ref whose CI is red — the gap that let v0.6.0-alpha.3 publish
-  # while CI on the same commit failed. The recovery/manual-dispatch path
-  # is covered too: the `ref` input is threaded into the called workflow.
   verify:
-    name: Verify (CI-equivalent)
-    permissions:
-      contents: read
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ inputs.ref || github.ref }}
-
-  # Build inside debian:trixie-slim so the .deb links against Debian's
-  # GTK 4.18 / glibc, matching the target platform. Ubuntu 24.04 ships
-  # GTK 4.14 which is too old for the workspace's `v4_18` feature.
-  #
-  # The amd64 and arm64 jobs differ only in the GitHub-hosted runner
-  # they sit on (`ubuntu-24.04` vs `ubuntu-24.04-arm`); both pull the
-  # multi-arch `debian:trixie-slim` image so Debian's packaging policy
-  # is identical across architectures.
-  deb-amd64:
-    name: Build .deb (debian-trixie / amd64)
+  deb:
+    name: Debian 13 amd64 package
+    needs: verify
     runs-on: ubuntu-24.04
     container:
       image: debian:trixie-slim
@@ -55,317 +36,66 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config \
-            libgtk-4-dev \
-            libgstreamer1.0-dev \
-            libgstreamer-plugins-base1.0-dev \
-            libdiscid-dev \
-            libclang-dev \
-            gettext
-
+            ca-certificates curl git build-essential pkg-config libgtk-4-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libdiscid-dev \
+            libclang-dev gettext dpkg-dev xvfb xauth dbus-x11
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
-        with:
-          tool: cargo-deb
-
-      # The .deb's assets include the compiled catalogs and the localized
-      # desktop/AppStream files from target/i18n/dist; cargo-deb fails on a
-      # missing asset, so a skipped compile cannot ship an English-only package.
-      # Compiling needs only msgfmt, which trixie's gettext provides.
-      - name: Compile translations
-        run: cargo run --locked -p xtask -- i18n-compile
-
-      - name: Build release .deb
-        run: cargo deb -p sustain-app --locked
-
-      - name: Locate artifact
-        id: artifact
-        run: |
-          DEB=$(ls target/debian/*.deb | head -n1)
-          echo "path=${DEB}" >> "$GITHUB_OUTPUT"
-          echo "name=$(basename "${DEB}")" >> "$GITHUB_OUTPUT"
-
-      - name: Upload artifact (workflow)
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: ${{ steps.artifact.outputs.path }}
-          if-no-files-found: error
-
-  deb-arm64:
-    name: Build .deb (debian-trixie / arm64)
-    runs-on: ubuntu-24.04-arm
-    container:
-      image: debian:trixie-slim
-    steps:
-      - name: Install prerequisites
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config \
-            libgtk-4-dev \
-            libgstreamer1.0-dev \
-            libgstreamer-plugins-base1.0-dev \
-            libdiscid-dev \
-            libclang-dev \
-            gettext
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
-        with:
-          tool: cargo-deb
-
-      # The .deb's assets include the compiled catalogs and the localized
-      # desktop/AppStream files from target/i18n/dist; cargo-deb fails on a
-      # missing asset, so a skipped compile cannot ship an English-only package.
-      # Compiling needs only msgfmt, which trixie's gettext provides.
-      - name: Compile translations
-        run: cargo run --locked -p xtask -- i18n-compile
-
-      - name: Build release .deb
-        run: cargo deb -p sustain-app --locked
-
-      - name: Locate artifact
-        id: artifact
-        run: |
-          DEB=$(ls target/debian/*.deb | head -n1)
-          echo "path=${DEB}" >> "$GITHUB_OUTPUT"
-          echo "name=$(basename "${DEB}")" >> "$GITHUB_OUTPUT"
-
-      - name: Upload artifact (workflow)
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: ${{ steps.artifact.outputs.path }}
-          if-no-files-found: error
-
-  # Verify the Debian-trixie .deb installs cleanly on Ubuntu's two
-  # supported targets: the current interim release (25.10) and the
-  # current LTS (26.04). `apt-get install ./pkg.deb` performs full
-  # dependency resolution against the target distro's archives, so a
-  # successful run here proves the Trixie-built package is consumable
-  # by Ubuntu without a per-release rebuild. If a future Ubuntu
-  # release ships an incompatible GTK 4 ABI, this job fails and we
-  # then know to add a per-Ubuntu builder.
-  verify-ubuntu:
-    name: Verify install (${{ matrix.distro }} / ${{ matrix.arch }})
-    needs: [deb-amd64, deb-arm64]
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64]
-        distro: ['ubuntu:25.10', 'ubuntu:26.04']
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    container:
-      image: ${{ matrix.distro }}
-    steps:
-      - name: Install verification tools
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates
-
-      # The checkout provides po/LINGUAS, the list of locales the package must
-      # carry a catalog for.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-          path: source
-
-      - name: Download .deb artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: artifacts
-
-      - name: Install the matching .deb
-        run: |
-          set -euo pipefail
-          # `actions/download-artifact` lays each artifact out as
-          # `artifacts/<artifact-name>/<file>`, where the artifact name
-          # is the .deb's basename — so a `find` without `-type f` would
-          # match the directory instead of the file. Anchor on files
-          # only, and prefix the path with `./` so apt-get treats it as
-          # a local .deb rather than parsing it as a package spec.
-          DEB=$(find artifacts -type f -name "sustain_*_${{ matrix.arch }}.deb" -print -quit)
-          test -n "${DEB}" || { echo "No sustain_*_${{ matrix.arch }}.deb artifact found"; exit 1; }
-          echo "Installing ./${DEB}"
-          apt-get install -y --no-install-recommends "./${DEB}"
-
-      - name: Verify install layout
-        run: |
-          set -euo pipefail
-          # Runtime layout: the files the desktop environment consumes must
-          # land on the live filesystem after install.
-          test -x /usr/bin/sustain
-          test -f /usr/share/applications/io.github.open_sustain.sustain.desktop
-          test -f /usr/share/metainfo/io.github.open_sustain.sustain.metainfo.xml
-          test -f /usr/share/icons/hicolor/scalable/apps/io.github.open_sustain.sustain.svg
-          dpkg -s sustain | grep -E '^(Package|Version|Architecture|Status):'
-
-          # THIRD-PARTY-LICENSES.md installs under /usr/share/doc, which the
-          # minimal ubuntu:/debian: container images used here deliberately
-          # strip at unpack time via /etc/dpkg/dpkg.cfg.d/excludes
-          # (`path-exclude=/usr/share/doc/*`, keeping only copyright and
-          # changelogs). A real Debian/Ubuntu desktop carries no such
-          # exclusion and does receive the file, so testing the installed
-          # filesystem here would assert the container's doc policy, not the
-          # package. The property we actually ship is that the .deb *contains*
-          # the third-party license inventory — verify that against the
-          # package contents, immune to the host's doc-stripping policy.
-          # `grep -q` on a file (not a pipe from dpkg-deb) avoids the
-          # SIGPIPE-kills-dpkg-deb / `set -o pipefail` failure mode.
-          DEB=$(find artifacts -type f -name "sustain_*_${{ matrix.arch }}.deb" -print -quit)
-          dpkg-deb --contents "${DEB}" > /tmp/deb-contents.txt
-          grep -qE '/usr/share/doc/sustain/THIRD-PARTY-LICENSES\.md$' /tmp/deb-contents.txt
-          # The vendored sustain-dsp crate's MIT/Apache notices ship directly
-          # (cargo-about excludes private workspace crates from the inventory).
-          grep -qE '/usr/share/doc/sustain/sustain-dsp/LICENSE-MIT$' /tmp/deb-contents.txt
-          grep -qE '/usr/share/doc/sustain/sustain-dsp/LICENSE-APACHE$' /tmp/deb-contents.txt
-          # One compiled catalog per locale in po/LINGUAS. Checked against the
-          # package contents for the same reason as the notices above: minimal
-          # Ubuntu images also strip /usr/share/locale at unpack time.
-          for lang in $(grep -v '^#' source/po/LINGUAS); do
-            grep -qE "/usr/share/locale/${lang}/LC_MESSAGES/sustain\.mo$" /tmp/deb-contents.txt \
-              || { echo "The .deb carries no catalog for ${lang}"; exit 1; }
-          done
-
-  # Distro-agnostic build for users on Elementary / Zorin / Mint /
-  # Fedora / openSUSE / etc. Targets the org.gnome.Platform//48
-  # runtime (GTK 4.18+). Cargo source pinning is regenerated from
-  # Cargo.lock at build time via flatpak-cargo-generator.py so the
-  # offline cargo build inside flatpak-builder is reproducible and
-  # locked to the same revisions cargo would pick on a developer
-  # machine.
-  flatpak:
-    name: Build Flatpak bundle (amd64)
-    runs-on: ubuntu-24.04
-    container:
-      # The flatpak-builder container moved from Docker Hub
-      # (bilelmoussaoui/flatpak-github-actions) to the flathub-infra
-      # org on ghcr.io. Pinned by immutable digest (tag: gnome-48) so a
-      # mutated upstream tag cannot alter release artifacts; bump the
-      # digest deliberately when adopting a newer runtime. The image
-      # already bundles the generator's Python deps (aiohttp, tomlkit,
-      # PyYAML), so no mutable `pip install` runs at release time.
-      image: ghcr.io/flathub-infra/flatpak-github-actions@sha256:50fea670968fd3ec4aeeb3a91d9d807d0af6eab3c3b44c33d4c40c311832c8fa # gnome-48
-      options: --privileged
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-
-      - name: Fetch and verify flatpak-cargo-generator
-        run: |
-          set -euo pipefail
-          # Pin the generator to a reviewed commit of flatpak-builder-tools
-          # and verify its SHA-256 before it is ever executed: a moved
-          # branch or tampered upstream file fails the release here instead
-          # of running with publish credentials in scope.
-          GEN_COMMIT=96e2fe8bf7d2e5791ca1bdce2dba373f1e27c425
-          GEN_SHA256=b373c8ab1a05378ec5d8ed0645c7b127bcec7d2f7a1798694fbc627d570d856c
-          curl --proto '=https' --tlsv1.2 -fsSL \
-            "https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/${GEN_COMMIT}/cargo/flatpak-cargo-generator.py" \
-            -o /tmp/flatpak-cargo-generator.py
-          echo "${GEN_SHA256}  /tmp/flatpak-cargo-generator.py" | sha256sum -c -
-
-      - name: Generate cargo-sources.json
-        run: |
-          python3 /tmp/flatpak-cargo-generator.py \
-            Cargo.lock \
-            -o packaging/flatpak/cargo-sources.json
-
-      - uses: flathub-infra/flatpak-github-actions/flatpak-builder@933e9e8ca36e85046ebca8e211f0785c6becac40 # master
-        with:
-          bundle: sustain.flatpak
-          manifest-path: packaging/flatpak/io.github.open_sustain.sustain.yml
-          cache-key: flatpak-builder-${{ github.sha }}
-          upload-artifact: true
-
-  # Single point of release attachment. Builders publish workflow
-  # artifacts only; this job downloads them and attaches the lot once
-  # CI-equivalent verification, install verification, and the Flatpak
-  # build have all passed. A broken .deb, a failed install check, or a
-  # red CI on the released commit therefore cannot land an artifact on a
-  # published release.
-  #
-  # Fires on either a tag push (normal path) or a workflow_dispatch
-  # whose `inputs.ref` is a tag name (recovery path — when a prior
-  # run died on a transient failure, the same release can be retried
-  # without recutting the tag). When dispatched against a non-tag
-  # ref (e.g. testing the build from a branch), publish-release is
-  # skipped so the workflow can't accidentally create a release.
-  publish-release:
-    name: Attach artifacts to GitHub Release
-    needs: [verify, verify-ubuntu, flatpak]
-    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.ref, 'v')
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out the verified ref
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
-
-      - name: Record verified commit
-        run: |
-          set -euo pipefail
-          VERIFIED_SHA=$(git rev-parse HEAD)
-          {
-            echo "## Release verification"
-            echo
-            echo "Attaching artifacts for ref \`${{ inputs.ref || github.ref_name }}\` at commit \`${VERIFIED_SHA}\`."
-            echo
-            echo "This commit passed the full CI-equivalent suite (fmt, clippy, tests, rustdoc, cargo-deny, cargo-machete, typos) plus per-package install verification before any artifact was attached."
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8
         with:
-          path: artifacts
-
-      - name: Collect release files
-        id: collect
+          toolchain: 1.95.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Build public package and SHA-256
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          SUSTAIN_DEB_OUTPUT: ${{ github.workspace }}/dist
         run: |
-          set -euo pipefail
-          # Stage into a name that can't collide with a repo path: the
-          # repo root tracks a `release` helper script, so `mkdir -p
-          # release` here fails with "File exists" on the checked-out file.
-          mkdir -p release-artifacts
-          find artifacts -type f \( -name '*.deb' -o -name '*.flatpak' \) \
-            -exec cp -v {} release-artifacts/ \;
-          ls -la release-artifacts/
-
-      - name: Attach to GitHub Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+          if [ -n "$REQUESTED_VERSION" ]; then
+            export SUSTAIN_PUBLIC_VERSION="$REQUESTED_VERSION"
+          else
+            export SUSTAIN_PUBLIC_VERSION="${RELEASE_TAG#v}"
+          fi
+          bash packaging/deb/hacer-deb-publico.sh "$PWD"
+      - name: Install and launch public package in an isolated home
+        run: |
+          apt-get install -y --no-install-recommends ./dist/sustain-afc/*.deb
+          sustain-afc --help
+          home_test=$(mktemp -d)
+          cd "$home_test"
+          set +e
+          HOME="$home_test" GDK_DISABLE=gl GSK_RENDERER=cairo \
+            timeout 15s xvfb-run -a dbus-run-session -- sustain-afc --local-scope
+          result=$?
+          set -e
+          test "$result" -eq 124 -o "$result" -eq 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          files: release-artifacts/*
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          # On tag push, `github.ref_name` is the tag (e.g. v0.1.0). On
-          # workflow_dispatch, `github.ref_name` is the branch we
-          # dispatched from, so we must pull the tag from inputs.ref.
-          tag_name: ${{ inputs.ref || github.ref_name }}
-          # An alpha or beta tag (vX.Y.Z-track.N) is published as a
-          # pre-release, so GitHub's "Latest" stays on the newest stable
-          # release and only testers who seek a pre-release get one.
-          prerelease: ${{ contains(inputs.ref || github.ref_name, '-') }}
+          name: sustain-afc-debian13-amd64
+          path: |
+            dist/sustain-afc/*.deb
+            dist/sustain-afc/*.sha256
+          if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: deb
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sustain-afc-debian13-amd64
+          path: dist
+      - name: Attach package and checksum to a draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" --draft --prerelease --title "Sustain-AFC $RELEASE_TAG" \
+              --notes 'Debian 13 amd64. Prerelease; consult the documented validation status.'
+          gh release upload "$RELEASE_TAG" dist/*.deb dist/*.sha256 --clobber

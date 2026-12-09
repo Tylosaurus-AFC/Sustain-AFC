@@ -1,0 +1,4 @@
+#!/bin/sh
+# Sustain300e: la identidad pública usa XDG y nunca habilita escritura de iPod.
+set -eu
+exec /usr/lib/sustain-afc/sustain-afc "$@"

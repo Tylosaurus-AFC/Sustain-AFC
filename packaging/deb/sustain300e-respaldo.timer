@@ -1,0 +1,11 @@
+[Unit]
+Description=Sustain300e: respaldo diario al disco de red
+
+[Timer]
+OnCalendar=daily
+OnStartupSec=15min
+Persistent=true
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

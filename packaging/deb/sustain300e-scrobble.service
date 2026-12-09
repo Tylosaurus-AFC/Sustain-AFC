@@ -1,0 +1,7 @@
+[Unit]
+Description=Sustain300e: scrobble a Last.fm de lo nuevo en la base (laptop e iPod)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'if [ -x "%h/.local/bin/ipod300e" ]; then exec "%h/.local/bin/ipod300e" sincronizar; fi'
+Nice=10

@@ -1,0 +1,29 @@
+#!/bin/bash
+# Sustain300e: revisión semanal de salud de la biblioteca.
+# Abre cada canción con ffprobe (solo lectura) y anota las que no se pueden leer (p. ej. archivos que empiezan
+# con ceros). Si hay dañadas, avisa con una notificación.
+# Informe: salud.txt en el directorio configurado (una ruta relativa a la biblioteca por línea).
+set -u
+privado="${SUSTAIN300E_PRIVATE_ENV:-${XDG_CONFIG_HOME:-$HOME/.config}/sustain300e/privado.env}"
+if [ -r "$privado" ]; then . "$privado"; fi
+DIR="${SUSTAIN300E_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/sustain300e}"
+BASE="$DIR/sustain.sqlite"
+RAIZ=$(sed -n 's/^path = "\(.*\)"$/\1/p' "$DIR/sustain.toml" | head -1)
+INFORME="$DIR/salud.txt"
+[ -f "$BASE" ] && [ -d "$RAIZ" ] || { echo "sin base o biblioteca"; exit 0; }
+tmp=$(mktemp)
+total=0; malas=0
+while IFS= read -r rel; do
+  total=$((total+1))
+  f="$RAIZ/$rel"
+  [ -e "$f" ] || continue   # las que faltan ya las marca Sustain como "Missing Files"
+  if ! ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" >/dev/null 2>&1; then
+    echo "$rel" >> "$tmp"; malas=$((malas+1))
+  fi
+done < <(sqlite3 "file:$BASE?mode=ro" "select cast(relative_path as text) from tracks where is_missing=0")
+{ echo "# Revisión $(date '+%F %T'): $total canciones, $malas dañadas"; cat "$tmp"; } > "$INFORME"
+rm -f "$tmp"
+echo "revisadas $total, dañadas $malas"
+if [ "$malas" -gt 0 ] && command -v notify-send >/dev/null; then
+  notify-send -i dialog-warning "Sustain300e" "$malas canciones no se pueden leer. Lista en $INFORME"
+fi

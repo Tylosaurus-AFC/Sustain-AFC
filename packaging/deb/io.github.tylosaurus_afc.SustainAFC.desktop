@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Sustain-AFC
+Comment=Music library, smart playlists and iPod manager
+Comment[es]=Biblioteca de música, listas inteligentes y sincronización con iPod
+Exec=sustain-afc
+Icon=io.github.tylosaurus_afc.SustainAFC
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+StartupWMClass=io.github.tylosaurus_afc.SustainAFC
+StartupNotify=true

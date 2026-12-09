@@ -1,0 +1,8 @@
+[Unit]
+Description=Sustain300e: respaldo de la base y la biblioteca al disco de red
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sustain300e/respaldo
+Nice=10
+IOSchedulingClass=idle
