@@ -261,6 +261,7 @@ impl Drop for OnlineScheduler {
 }
 
 fn worker_loop(receiver: mpsc::Receiver<SchedulerCommand>, config: OnlineSchedulerConfig) {
+    let _trace = crate::startup_trace::task("hilo de metadatos en linea");
     let OnlineSchedulerConfig {
         remote_service,
         tag_writer,

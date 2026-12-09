@@ -73,10 +73,10 @@ use crate::{DesktopError, DesktopResult, NowPlayingMetadata};
 /// `playerctl`/`gnome-shell` autocomplete against. Multi-instance
 /// disambiguation per the spec (`.instance<pid>` suffix) is deferred
 /// until the single-instance enforcement work lands.
-const BUS_NAME: &str = "org.mpris.MediaPlayer2.sustain";
+const BUS_NAME: &str = sustain_domain::identity::MPRIS_BUS_NAME;
 const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
-const DESKTOP_ENTRY: &str = "io.github.open_sustain.sustain";
-const IDENTITY: &str = "Sustain";
+const DESKTOP_ENTRY: &str = sustain_domain::identity::APP_ID;
+const IDENTITY: &str = sustain_domain::identity::APP_NAME;
 
 /// The path used for `mpris:trackid` when no track is currently active.
 /// MPRIS 2.2 reserves `/org/mpris/MediaPlayer2/TrackList/NoTrack` for
@@ -87,7 +87,7 @@ const TRACK_ID_NONE: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
 /// Inbound command from the bus. Translated by the UI side into the
 /// appropriate `PlaybackCommand` / GTK action; the desktop crate stays
 /// agnostic of what `Play` vs `Resume` means in the domain model.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum MprisCommand {
     Raise,
     Quit,
@@ -97,6 +97,36 @@ pub enum MprisCommand {
     Stop,
     Next,
     Previous,
+    GoTo(OwnedObjectPath),
+    ActivatePlaylist(OwnedObjectPath),
+    Seek(i64),
+    SetPosition(OwnedObjectPath, i64),
+    Shuffle(bool),
+    Loop(String),
+    Volume(f64),
+    RateTrack(OwnedObjectPath, f64),
+    // Sustain300e: operación resuelta en el hilo del runtime.
+    Genius(OwnedObjectPath, bool, GeniusReply),
+}
+
+/// Sustain300e: respuesta al trabajador D-Bus sin bloquear GTK.
+#[derive(Clone, Debug)]
+pub struct GeniusReply(Sender<bool>);
+
+impl GeniusReply {
+    pub fn is_closed(&self) -> bool {
+        self.0.is_closed()
+    }
+
+    pub fn send(&self, available: bool) {
+        let _ = self.0.try_send(available);
+    }
+}
+
+impl PartialEq for GeniusReply {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.same_channel(&other.0)
+    }
 }
 
 /// Callback invoked on the MPRIS worker thread whenever the bus delivers
@@ -217,6 +247,64 @@ impl MprisService {
                         };
 
                     while let Ok(update) = update_rx.recv().await {
+                        if let MprisUpdate::Catalog(tracks, playlists, active) = update {
+                            if let Ok(reference) = connection
+                                .object_server()
+                                .interface::<_, TrackListInterface>(OBJECT_PATH)
+                                .await
+                            {
+                                let mut iface = reference.get_mut().await;
+                                if iface.tracks != tracks {
+                                    iface.tracks = tracks;
+                                    let current = iface
+                                        .tracks
+                                        .first()
+                                        .and_then(|track| track.track_id)
+                                        .map(track_object_path)
+                                        .unwrap_or_else(|| {
+                                            OwnedObjectPath::try_from(TRACK_ID_NONE)
+                                                .unwrap_or_default()
+                                        });
+                                    let _ = TrackListInterface::track_list_replaced(
+                                        reference.signal_emitter(),
+                                        iface.tracks(),
+                                        current,
+                                    )
+                                    .await;
+                                }
+                            }
+                            if let Ok(reference) = connection
+                                .object_server()
+                                .interface::<_, PlaylistsInterface>(OBJECT_PATH)
+                                .await
+                            {
+                                let mut iface = reference.get_mut().await;
+                                let active_changed =
+                                    iface.active != active || iface.playlists != playlists;
+                                iface.active = active;
+                                if iface.playlists != playlists {
+                                    for playlist in &playlists {
+                                        if !iface.playlists.contains(playlist) {
+                                            let _ = PlaylistsInterface::playlist_changed(
+                                                reference.signal_emitter(),
+                                                playlist.clone(),
+                                            )
+                                            .await;
+                                        }
+                                    }
+                                    iface.playlists = playlists;
+                                    let _ = iface
+                                        .playlist_count_changed(reference.signal_emitter())
+                                        .await;
+                                }
+                                if active_changed {
+                                    let _ = iface
+                                        .active_playlist_changed(reference.signal_emitter())
+                                        .await;
+                                }
+                            }
+                            continue;
+                        }
                         if let Err(error) = apply_update(&player_ref, update).await {
                             eprintln!("sustain MPRIS: property push failed: {error:?}");
                         }
@@ -236,6 +324,10 @@ impl MprisService {
         })
     }
 
+    pub fn publish_seeked(&self, state: PlaybackState) {
+        let _ = self.update_tx.try_send(MprisUpdate::Seeked(state));
+    }
+
     pub fn publish_playback_state(&self, state: PlaybackState) {
         // Unbounded channel: send only fails when the channel is closed,
         // i.e. the worker thread has exited. In that case the silent drop
@@ -243,6 +335,24 @@ impl MprisService {
         // and a panic here would crash the app over a missing media-key
         // bridge.
         let _ = self.update_tx.try_send(MprisUpdate::PlaybackState(state));
+    }
+
+    // Sustain300e: publicar opciones solo al cambiar, sin temporizadores.
+    pub fn publish_catalog(
+        &self,
+        tracks: Vec<NowPlayingMetadata>,
+        playlists: Vec<(OwnedObjectPath, String, String)>,
+        active: Option<OwnedObjectPath>,
+    ) {
+        let _ = self
+            .update_tx
+            .try_send(MprisUpdate::Catalog(tracks, playlists, active));
+    }
+
+    pub fn publish_options(&self, shuffle: bool, repeat: &str, volume: f64) {
+        let _ = self
+            .update_tx
+            .try_send(MprisUpdate::Options(shuffle, repeat.to_owned(), volume));
     }
 
     pub fn publish_now_playing(&self, metadata: NowPlayingMetadata) {
@@ -268,11 +378,33 @@ impl Drop for MprisService {
 #[derive(Debug)]
 enum MprisUpdate {
     PlaybackState(PlaybackState),
+    Seeked(PlaybackState),
     NowPlaying(NowPlayingMetadata),
+    Options(bool, String, f64),
+    Catalog(
+        Vec<NowPlayingMetadata>,
+        Vec<(OwnedObjectPath, String, String)>,
+        Option<OwnedObjectPath>,
+    ),
 }
 
 async fn build_connection(command_sink: Arc<MprisPlaybackSink>) -> zbus::Result<zbus::Connection> {
     let root = RootInterface {
+        command_sink: Arc::clone(&command_sink),
+    };
+    let tracks = TrackListInterface {
+        command_sink: Arc::clone(&command_sink),
+        tracks: Vec::new(),
+    };
+    let playlists = PlaylistsInterface {
+        command_sink: Arc::clone(&command_sink),
+        playlists: Vec::new(),
+        active: None,
+    };
+    let rating = RatingInterface {
+        command_sink: Arc::clone(&command_sink),
+    };
+    let genius = GeniusInterface {
         command_sink: Arc::clone(&command_sink),
     };
     let player = PlayerInterface::new(command_sink);
@@ -280,6 +412,10 @@ async fn build_connection(command_sink: Arc<MprisPlaybackSink>) -> zbus::Result<
         .name(BUS_NAME)
         .serve_at(OBJECT_PATH, root)
         .serve_at(OBJECT_PATH, player)
+        .serve_at(OBJECT_PATH, tracks)
+        .serve_at(OBJECT_PATH, playlists)
+        .serve_at(OBJECT_PATH, rating)
+        .serve_at(OBJECT_PATH, genius)
         .build()
         .await
 }
@@ -289,6 +425,38 @@ async fn apply_update(
     update: MprisUpdate,
 ) -> zbus::Result<()> {
     match update {
+        MprisUpdate::Seeked(state) => {
+            let mut iface = player_ref.get_mut().await;
+            let now = iface.origin.elapsed();
+            iface.position.apply_state(&state, now);
+            PlayerInterface::seeked(
+                player_ref.signal_emitter(),
+                playback_position_micros(&state),
+            )
+            .await?;
+        }
+        MprisUpdate::Catalog(_, _, _) => {}
+        MprisUpdate::Options(shuffle, repeat, volume) => {
+            let mut iface = player_ref.get_mut().await;
+            let changes = (
+                iface.shuffle != shuffle,
+                iface.loop_status != repeat,
+                iface.volume != volume,
+            );
+            iface.shuffle = shuffle;
+            iface.loop_status = repeat;
+            iface.volume = volume;
+            let emitter = player_ref.signal_emitter();
+            if changes.0 {
+                iface.shuffle_changed(emitter).await?;
+            }
+            if changes.1 {
+                iface.loop_status_changed(emitter).await?;
+            }
+            if changes.2 {
+                iface.volume_changed(emitter).await?;
+            }
+        }
         MprisUpdate::PlaybackState(state) => {
             let new_status = playback_status_text(&state).to_owned();
             let new_has_track = state.playable().is_some();
@@ -313,6 +481,7 @@ async fn apply_update(
             if capabilities_changed {
                 iface.can_play_changed(emitter).await?;
                 iface.can_pause_changed(emitter).await?;
+                iface.can_seek_changed(emitter).await?;
                 iface.can_go_next_changed(emitter).await?;
                 iface.can_go_previous_changed(emitter).await?;
             }
@@ -453,6 +622,16 @@ fn build_mpris_metadata(metadata: &NowPlayingMetadata) -> HashMap<String, OwnedV
         );
     }
 
+    if let Some(art_url) = metadata
+        .art_url
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    {
+        map.insert(
+            "mpris:artUrl".to_owned(),
+            owned_value(Variant::from(art_url.to_owned())),
+        );
+    }
     if let Some(title) = metadata.title.as_deref().filter(|value| !value.is_empty()) {
         map.insert(
             "xesam:title".to_owned(),
@@ -502,16 +681,38 @@ fn build_mpris_metadata(metadata: &NowPlayingMetadata) -> HashMap<String, OwnedV
         );
     }
 
+    if let Some(stars) = metadata.rating {
+        map.insert(
+            "xesam:userRating".into(),
+            owned_value(Variant::from(f64::from(stars) / 5.0)),
+        );
+    }
+    // Sustain300e: contrato de letras con el notch; valores D-Bus de tipo string.
+    for (key, value) in [
+        ("xesam:asText", &metadata.lyrics_plain),
+        ("sustain:lyricsLrc", &metadata.lyrics_lrc),
+        ("xesam:url", &metadata.url),
+    ] {
+        if let Some(text) = value.as_ref().filter(|text| !text.is_empty()) {
+            map.insert(key.into(), owned_value(Variant::from(text.clone())));
+        }
+    }
     map
 }
 
-fn track_object_path(playable: PlayableId) -> OwnedObjectPath {
+pub fn track_object_path(playable: PlayableId) -> OwnedObjectPath {
     // Wrap the integer track id in a path under our app's reverse-DNS
     // root so clients can disambiguate Sustain's track ids from other
     // players'. Underscores in path segments are valid per the D-Bus
     // spec, so the `open_sustain` segment is fine as-is. A disc track
     // has a path of its own, so it never aliases a library track.
     let path = match playable {
+        PlayableId::PodcastEpisode { id } => {
+            format!("/io/github/open_sustain/sustain/podcast/{id}")
+        }
+        PlayableId::YoutubeMusic { id } => {
+            format!("/io/github/open_sustain/sustain/youtube_music/{id}")
+        }
         PlayableId::Library(track_id) => {
             format!("/io/github/open_sustain/sustain/track/{}", track_id.get())
         }
@@ -574,7 +775,7 @@ impl RootInterface {
 
     #[zbus(property)]
     fn has_track_list(&self) -> bool {
-        false
+        true
     }
 
     #[zbus(property)]
@@ -613,6 +814,9 @@ struct PlayerInterface {
     /// fall through to a no-op so the buttons can stay always-enabled in
     /// the UI; we mirror that policy here.
     has_active_track: bool,
+    shuffle: bool,
+    loop_status: String,
+    volume: f64,
 }
 
 impl PlayerInterface {
@@ -624,6 +828,9 @@ impl PlayerInterface {
             origin: Instant::now(),
             position: PositionTracker::default(),
             has_active_track: false,
+            shuffle: false,
+            loop_status: "None".into(),
+            volume: 1.0,
         }
     }
 }
@@ -658,11 +865,58 @@ impl PlayerInterface {
         self.command_sink.invoke(MprisCommand::Play);
     }
 
-    /// `Seek` / `SetPosition` / `OpenUri` are deliberately not wired in
-    /// the first MPRIS pass. `CanSeek` is `false` so spec-compliant clients
-    /// will not call `Seek` or `SetPosition`. Implement them when the
-    /// playback layer exposes a position-seek surface that can be driven
-    /// from MPRIS' microsecond offsets without round-trip error.
+    // Sustain300e: las operaciones se validan de nuevo en el hilo GTK.
+    fn open_uri(&self, _uri: String) -> zbus::fdo::Result<()> {
+        Err(zbus::fdo::Error::NotSupported(
+            "OpenUri is not supported".into(),
+        ))
+    }
+
+    fn seek(&self, offset: i64) {
+        self.command_sink.invoke(MprisCommand::Seek(offset));
+    }
+
+    fn set_position(&self, track_id: OwnedObjectPath, position: i64) {
+        if position >= 0 {
+            self.command_sink
+                .invoke(MprisCommand::SetPosition(track_id, position));
+        }
+    }
+
+    #[zbus(property)]
+    fn shuffle(&self) -> bool {
+        self.shuffle
+    }
+    #[zbus(property)]
+    fn set_shuffle(&self, value: bool) {
+        self.command_sink.invoke(MprisCommand::Shuffle(value));
+    }
+    #[zbus(property)]
+    fn loop_status(&self) -> &str {
+        &self.loop_status
+    }
+    #[zbus(property)]
+    fn set_loop_status(&self, value: String) -> zbus::fdo::Result<()> {
+        if !matches!(value.as_str(), "None" | "Track" | "Playlist") {
+            return Err(zbus::fdo::Error::InvalidArgs("Invalid LoopStatus".into()));
+        }
+        self.command_sink.invoke(MprisCommand::Loop(value));
+        Ok(())
+    }
+    #[zbus(property)]
+    fn volume(&self) -> f64 {
+        self.volume
+    }
+    #[zbus(property)]
+    fn set_volume(&self, value: f64) -> zbus::fdo::Result<()> {
+        if !value.is_finite() {
+            return Err(zbus::fdo::Error::InvalidArgs("Invalid volume".into()));
+        }
+        self.command_sink
+            .invoke(MprisCommand::Volume(value.clamp(0.0, 1.0)));
+        Ok(())
+    }
+
     #[zbus(property)]
     fn playback_status(&self) -> &str {
         &self.playback_status
@@ -682,7 +936,7 @@ impl PlayerInterface {
         clone
     }
 
-    #[zbus(property)]
+    #[zbus(property(emits_changed_signal = "false"))]
     fn position(&self) -> i64 {
         // Computed at read time so the property advances during playback
         // without any periodic publication; frozen while paused/stopped.
@@ -726,7 +980,7 @@ impl PlayerInterface {
 
     #[zbus(property)]
     fn can_seek(&self) -> bool {
-        false
+        self.has_active_track
     }
 
     #[zbus(property)]
@@ -1066,12 +1320,16 @@ mod tests {
             genre: Some("Trip Hop".to_owned()),
             track_number: Some(1),
             disc_number: Some(1),
+            rating: Some(4),
             duration: Some(Duration::from_secs(383)),
+            art_url: Some("file:///tmp/sustain-mpris-test/7.img".to_owned()),
+            ..Default::default()
         };
 
         let map = build_mpris_metadata(&metadata);
 
         assert!(map.contains_key("mpris:trackid"));
+        assert!(map.contains_key("mpris:artUrl"));
         assert!(map.contains_key("mpris:length"));
         assert!(map.contains_key("xesam:title"));
         assert!(map.contains_key("xesam:artist"));
@@ -1094,5 +1352,216 @@ mod tests {
 
         assert!(!map.contains_key("xesam:title"));
         assert!(!map.contains_key("xesam:artist"));
+    }
+
+    // Sustain300e: ausencia, Unicode y tipos exactos del contrato del notch.
+    #[test]
+    fn letras_y_url_son_strings_opcionales() {
+        for value in [
+            None,
+            Some(String::new()),
+            Some("Canción 日本語 🎵\nOtra línea".into()),
+        ] {
+            let metadata = NowPlayingMetadata {
+                lyrics_plain: value.clone(),
+                lyrics_lrc: value.clone(),
+                url: value.clone(),
+                ..Default::default()
+            };
+            let map = build_mpris_metadata(&metadata);
+            for key in ["xesam:asText", "sustain:lyricsLrc", "xesam:url"] {
+                if let Some(expected) = value.as_deref().filter(|text| !text.is_empty()) {
+                    assert_eq!(
+                        <&str>::try_from(map.get(key).expect("dato de prueba válido"))
+                            .expect("dato de prueba válido"),
+                        expected
+                    );
+                } else {
+                    assert!(!map.contains_key(key));
+                }
+            }
+        }
+    }
+}
+
+// Sustain300e: cola de solo lectura; GoTo usa la cola existente.
+struct TrackListInterface {
+    command_sink: Arc<MprisPlaybackSink>,
+    tracks: Vec<NowPlayingMetadata>,
+}
+#[interface(name = "org.mpris.MediaPlayer2.TrackList")]
+impl TrackListInterface {
+    fn get_tracks_metadata(
+        &self,
+        track_ids: Vec<OwnedObjectPath>,
+    ) -> Vec<HashMap<String, OwnedVariant>> {
+        track_ids
+            .iter()
+            .map(|id| {
+                self.tracks
+                    .iter()
+                    .find(|track| {
+                        track
+                            .track_id
+                            .is_some_and(|value| track_object_path(value) == *id)
+                    })
+                    .map(build_mpris_metadata)
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+    fn go_to(&self, track_id: OwnedObjectPath) {
+        if self.tracks().contains(&track_id) {
+            self.command_sink.invoke(MprisCommand::GoTo(track_id));
+        }
+    }
+    fn add_track(
+        &self,
+        _uri: String,
+        _after_track: OwnedObjectPath,
+        _set_as_current: bool,
+    ) -> zbus::fdo::Result<()> {
+        Err(zbus::fdo::Error::NotSupported("Read-only queue".into()))
+    }
+    fn remove_track(&self, _track_id: OwnedObjectPath) -> zbus::fdo::Result<()> {
+        Err(zbus::fdo::Error::NotSupported("Read-only queue".into()))
+    }
+    #[zbus(property)]
+    fn tracks(&self) -> Vec<OwnedObjectPath> {
+        self.tracks
+            .iter()
+            .filter_map(|track| track.track_id.map(track_object_path))
+            .collect()
+    }
+    #[zbus(property)]
+    fn can_edit_tracks(&self) -> bool {
+        false
+    }
+    #[zbus(signal)]
+    async fn track_list_replaced(
+        emitter: &SignalEmitter<'_>,
+        tracks: Vec<OwnedObjectPath>,
+        current_track: OwnedObjectPath,
+    ) -> zbus::Result<()>;
+}
+
+struct PlaylistsInterface {
+    command_sink: Arc<MprisPlaybackSink>,
+    playlists: Vec<(OwnedObjectPath, String, String)>,
+    active: Option<OwnedObjectPath>,
+}
+#[interface(name = "org.mpris.MediaPlayer2.Playlists")]
+impl PlaylistsInterface {
+    fn activate_playlist(&self, playlist_id: OwnedObjectPath) {
+        if self.playlists.iter().any(|p| p.0 == playlist_id) {
+            self.command_sink
+                .invoke(MprisCommand::ActivatePlaylist(playlist_id));
+        }
+    }
+    fn get_playlists(
+        &self,
+        index: u32,
+        max_count: u32,
+        order: String,
+        reverse_order: bool,
+    ) -> zbus::fdo::Result<Vec<(OwnedObjectPath, String, String)>> {
+        if order != "Alphabetical" {
+            return Err(zbus::fdo::Error::InvalidArgs("Unsupported ordering".into()));
+        }
+        let mut lists = self.playlists.clone();
+        lists.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+        if reverse_order {
+            lists.reverse();
+        }
+        Ok(lists
+            .into_iter()
+            .skip(index as usize)
+            .take(max_count as usize)
+            .collect())
+    }
+    #[zbus(property)]
+    fn playlist_count(&self) -> u32 {
+        u32::try_from(self.playlists.len()).unwrap_or(u32::MAX)
+    }
+    #[zbus(property)]
+    fn orderings(&self) -> Vec<String> {
+        vec!["Alphabetical".into()]
+    }
+    #[zbus(property)]
+    fn active_playlist(&self) -> (bool, (OwnedObjectPath, String, String)) {
+        self.active
+            .as_ref()
+            .and_then(|id| self.playlists.iter().find(|p| p.0 == *id))
+            .map(|p| (true, p.clone()))
+            .unwrap_or_else(|| {
+                (
+                    false,
+                    (
+                        OwnedObjectPath::try_from("/").unwrap_or_default(),
+                        String::new(),
+                        String::new(),
+                    ),
+                )
+            })
+    }
+    #[zbus(signal)]
+    async fn playlist_changed(
+        emitter: &SignalEmitter<'_>,
+        playlist: (OwnedObjectPath, String, String),
+    ) -> zbus::Result<()>;
+}
+
+// Sustain300e: xesam:userRating es metadato de lectura. Extensión opcional
+// compatible con clientes que implementen la interfaz Ratings de Rhythmbox.
+struct RatingInterface {
+    command_sink: Arc<MprisPlaybackSink>,
+}
+#[interface(name = "org.mpris.MediaPlayer2.Ratings")]
+impl RatingInterface {
+    fn set_rating(&self, track_id: OwnedObjectPath, rating: f64) -> zbus::fdo::Result<()> {
+        if !rating.is_finite() || !(0.0..=1.0).contains(&rating) {
+            return Err(zbus::fdo::Error::InvalidArgs(
+                "Rating must be between 0 and 1".into(),
+            ));
+        }
+        self.command_sink
+            .invoke(MprisCommand::RateTrack(track_id, rating));
+        Ok(())
+    }
+}
+
+// Sustain300e: interfaz propia en el mismo objeto y conexión MPRIS.
+struct GeniusInterface {
+    command_sink: Arc<MprisPlaybackSink>,
+}
+
+impl GeniusInterface {
+    async fn request(&self, track_id: OwnedObjectPath, start: bool) -> zbus::fdo::Result<bool> {
+        let (tx, rx) = async_channel::bounded(1);
+        self.command_sink
+            .invoke(MprisCommand::Genius(track_id, start, GeniusReply(tx)));
+        let response = async {
+            rx.recv()
+                .await
+                .map_err(|_| zbus::fdo::Error::Failed("Genius consumer unavailable".into()))
+        };
+        let timeout = async {
+            Timer::after(Duration::from_secs(30)).await;
+            Err(zbus::fdo::Error::TimedOut(
+                "Genius request timed out".into(),
+            ))
+        };
+        response.or(timeout).await
+    }
+}
+
+#[interface(name = "io.github.tylosaurus_afc.Sustain300e.Genius")]
+impl GeniusInterface {
+    async fn can_start(&self, track_id: OwnedObjectPath) -> zbus::fdo::Result<bool> {
+        self.request(track_id, false).await
+    }
+
+    async fn start(&self, track_id: OwnedObjectPath) -> zbus::fdo::Result<bool> {
+        self.request(track_id, true).await
     }
 }

@@ -9,7 +9,9 @@ mod metadata;
 mod mpris;
 
 pub use metadata::NowPlayingMetadata;
-pub use mpris::{MprisCommand, MprisPlaybackSink, MprisService, MprisStartConfig};
+pub use mpris::{
+    GeniusReply, MprisCommand, MprisPlaybackSink, MprisService, MprisStartConfig, track_object_path,
+};
 
 pub type DesktopResult<T> = Result<T, DesktopError>;
 

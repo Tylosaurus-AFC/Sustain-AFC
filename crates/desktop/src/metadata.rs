@@ -22,4 +22,12 @@ pub struct NowPlayingMetadata {
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
     pub duration: Option<Duration>,
+    /// Sustain300e: estrellas de la biblioteca, de 0 a 5.
+    pub rating: Option<u8>,
+    /// Sustain300e: la carátula como `file://…` (el notch de 300Os la muestra).
+    pub art_url: Option<String>,
+    /// Sustain300e: letras propias y URI de origen para consumidores MPRIS.
+    pub lyrics_plain: Option<String>,
+    pub lyrics_lrc: Option<String>,
+    pub url: Option<String>,
 }
