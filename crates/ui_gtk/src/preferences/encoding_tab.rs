@@ -18,15 +18,18 @@ use super::super::{
     ApplicationCommand, CdEncodingProfile, CdReadMode, command_controller::SharedCommandController,
 };
 use super::setting_scale::connect_setting_scale;
-use super::{HELPER_MAX_WIDTH_CHARS, HELPER_MIN_WIDTH_CHARS};
+use super::{HELPER_MAX_WIDTH_CHARS, HELPER_MIN_WIDTH_CHARS, form_row, section_heading};
 
 pub(super) fn build(command_controller: SharedCommandController) -> gtk::Widget {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 16);
     content.add_css_class("preference-slider-row");
-    content.set_margin_top(24);
+    content.set_margin_top(20);
     content.set_margin_end(24);
     content.set_margin_bottom(24);
     content.set_margin_start(24);
+
+    // Sustain300e: ajustes de importación de CD dentro de General, como en iTunes 10-12.
+    content.append(&section_heading(&gettext("CD import settings")));
 
     let encoding = command_controller.runtime().borrow().settings().encoding;
 
@@ -39,7 +42,6 @@ pub(super) fn build(command_controller: SharedCommandController) -> gtk::Widget 
             ["MP3 (256)", "MP3 (320)", &gettext("FLAC (Lossless)")],
             &gettext("Format used when ripping audio CDs into your library."),
             profile_to_value(encoding.cd_profile),
-            0,
             move |value| {
                 let profile = value_to_profile(value);
                 let mut settings = controller.runtime().borrow().settings().clone();
@@ -62,7 +64,6 @@ pub(super) fn build(command_controller: SharedCommandController) -> gtk::Widget 
             [&gettext("Fast"), &gettext("Balanced"), &gettext("Paranoid")],
             &gettext("Error correction used when ripping audio CDs."),
             read_mode_to_value(encoding.cd_read_mode),
-            20,
             move |value| {
                 let mode = value_to_read_mode(value);
                 let mut settings = controller.runtime().borrow().settings().clone();
@@ -85,24 +86,21 @@ pub(super) fn build(command_controller: SharedCommandController) -> gtk::Widget 
     content.upcast()
 }
 
-/// Append a labelled three-stop slider (heading, the discrete scale, its
-/// end/centre mark labels, and a helper line) to `content`. `top_margin`
-/// spaces a later group from the one above it. `apply` follows the
-/// [`connect_setting_scale`] contract. It is wired after the initial value
-/// is set, so seeding the slider never dispatches a write.
+/// Append a labelled three-stop slider (two-column iTunes form row: label on
+/// the left, discrete scale, end/centre mark labels, and helper line on the
+/// right) to `content`. `apply` follows the [`connect_setting_scale`] contract.
+/// It is wired after the initial value is set, so seeding the slider never
+/// dispatches a write.
 fn append_three_stop_slider(
     content: &gtk::Box,
     heading: &str,
     marks: [&str; 3],
     helper_text: &str,
     initial: f64,
-    top_margin: i32,
     apply: impl Fn(f64) -> f64 + 'static,
 ) {
-    let heading_label = gtk::Label::new(Some(heading));
-    heading_label.set_xalign(0.0);
-    heading_label.set_margin_top(top_margin);
-    content.append(&heading_label);
+    let control = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    control.set_hexpand(true);
 
     // Three discrete stops at 0/1/2, snap-to-tick via `round_digits = 0`,
     // with a separate label row beneath so the end-cap labels can align to
@@ -115,13 +113,13 @@ fn append_three_stop_slider(
     scale.add_mark(1.0, gtk::PositionType::Bottom, None);
     scale.add_mark(2.0, gtk::PositionType::Bottom, None);
     scale.set_value(initial);
-    content.append(&scale);
+    control.append(&scale);
 
     let mark_label_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     mark_label_row.append(&mark_label(marks[0], gtk::Align::Start));
     mark_label_row.append(&mark_label(marks[1], gtk::Align::Center));
     mark_label_row.append(&mark_label(marks[2], gtk::Align::End));
-    content.append(&mark_label_row);
+    control.append(&mark_label_row);
 
     let helper = gtk::Label::new(Some(helper_text));
     helper.add_css_class("preference-helper");
@@ -129,8 +127,10 @@ fn append_three_stop_slider(
     helper.set_wrap(true);
     helper.set_natural_wrap_mode(gtk::NaturalWrapMode::Word);
     helper.set_width_chars(HELPER_MIN_WIDTH_CHARS);
-    helper.set_max_width_chars(HELPER_MAX_WIDTH_CHARS);
-    content.append(&helper);
+    helper.set_max_width_chars(HELPER_MAX_WIDTH_CHARS.min(40));
+    control.append(&helper);
+
+    content.append(&form_row(heading, &control));
 
     connect_setting_scale(&scale, apply);
 }

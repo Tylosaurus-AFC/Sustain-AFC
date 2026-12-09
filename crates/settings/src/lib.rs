@@ -14,12 +14,12 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use directories::BaseDirs;
 use serde::{Deserialize, Serialize};
 
 pub use sustain_domain::{
     AnalysisSettings, BackgroundJobsSettings, BackgroundResourceUsage, BpmRange, CdEncodingProfile,
-    CdReadMode, DEFAULT_PLAYBACK_VOLUME_PERCENT, EncodingSettings, LibraryManagementMode,
+    CdReadMode, DEFAULT_PLAYBACK_VOLUME_PERCENT, EncodingSettings, ITUNES_DJ_RECENT_CHOICES,
+    ITUNES_DJ_UPCOMING_CHOICES, ItunesDjSettings, ItunesDjSource, LibraryManagementMode,
     LibrarySettings, OnlineSettings, PlaybackSettings, PlaylistFolderId, PlaylistId, PlaylistItem,
     ShuffleMode, SmartPlaylistId, SmartShuffleEntropy, UiSettings, UiSidebarSelection,
     UiWindowSize, UserSettings, VolumePercent,
@@ -89,12 +89,7 @@ pub struct TomlSettingsStore {
 /// application composition root can resolve, log, and override every
 /// on-disk location in one place.
 pub fn default_settings_path() -> Option<PathBuf> {
-    Some(
-        BaseDirs::new()?
-            .config_dir()
-            .join("sustain")
-            .join("settings.toml"),
-    )
+    Some(sustain_domain::identity::config_dir()?.join("settings.toml"))
 }
 
 impl TomlSettingsStore {
@@ -290,6 +285,20 @@ fn temporary_sibling_path(path: &Path) -> PathBuf {
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 struct SettingsDocument {
+    #[serde(default)]
+    safety: sustain_domain::SafetySettings,
+    #[serde(default)]
+    lastfm: sustain_domain::LastfmSettings,
+    #[serde(default)]
+    sharing: sustain_domain::SharingSettings,
+    #[serde(default)]
+    podcast_defaults: sustain_domain::PodcastDefaults,
+    #[serde(default)]
+    incoming_directory: Option<PathBuf>,
+    #[serde(default)]
+    podcast_download_directory: Option<PathBuf>,
+    #[serde(default)]
+    equalizer: sustain_domain::equalizer::EqualizerSettings,
     /// Sections and top-level keys this build does not know, kept as they are (#360).
     #[serde(flatten)]
     unknown: toml::Table,
@@ -307,10 +316,15 @@ struct SettingsDocument {
     background_jobs: BackgroundJobsSettingsDocument,
     #[serde(default)]
     encoding: EncodingSettingsDocument,
+    /// Sustain300e: preferencias de iTunes DJ.
+    #[serde(default)]
+    itunes_dj: ItunesDjSettingsDocument,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 struct LibrarySettingsDocument {
+    #[serde(default = "LibrarySettings::default_excluded_folders")]
+    excluded_folders: Vec<PathBuf>,
     /// Keys this build does not know, kept as they are (#360).
     #[serde(flatten)]
     unknown: toml::Table,
@@ -328,6 +342,7 @@ impl Default for LibrarySettingsDocument {
             path: None,
             management_mode: LibraryManagementModeDocument::default(),
             honor_sort_tags: default_honor_sort_tags(),
+            excluded_folders: LibrarySettings::default_excluded_folders(),
         }
     }
 }
@@ -338,6 +353,12 @@ fn default_honor_sort_tags() -> bool {
 
 #[derive(Debug, Deserialize, Serialize)]
 struct PlaybackSettingsDocument {
+    #[serde(default)]
+    sound_check: bool,
+    #[serde(default)]
+    crossfade: bool,
+    #[serde(default = "default_crossfade_seconds")]
+    crossfade_seconds: u8,
     /// Keys this build does not know, kept as they are (#360).
     #[serde(flatten)]
     unknown: toml::Table,
@@ -408,6 +429,30 @@ impl SmartShuffleEntropyDocument {
 
 #[derive(Debug, Deserialize, Serialize)]
 struct UiSettingsDocument {
+    #[serde(default)]
+    albums_cover_flow: bool,
+    #[serde(default)]
+    device_convert_kbps: std::collections::BTreeMap<String, u32>,
+    #[serde(default)]
+    device_manual_manage: std::collections::BTreeMap<String, bool>,
+    #[serde(default)]
+    device_manual_tracks: std::collections::BTreeMap<String, Vec<i64>>,
+    #[serde(default)]
+    device_photos_folder: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    device_sync_movies: std::collections::BTreeMap<String, bool>,
+    #[serde(default)]
+    device_sync_unwatched_tv_shows: std::collections::BTreeMap<String, bool>,
+    #[serde(default)]
+    device_voiceover_enabled: std::collections::BTreeMap<String, bool>,
+    #[serde(default)]
+    device_voiceover_language: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    device_disk_use: std::collections::BTreeMap<String, bool>,
+    #[serde(default)]
+    device_volume_limit: std::collections::BTreeMap<String, u8>,
+    #[serde(default)]
+    cover_flow_height: Option<u32>,
     /// Keys this build does not know, kept as they are (#360).
     #[serde(flatten)]
     unknown: toml::Table,
@@ -419,6 +464,12 @@ struct UiSettingsDocument {
     sidebar_collapsed: bool,
     #[serde(default)]
     sidebar_width: Option<u32>,
+    #[serde(default)]
+    column_browser_visible: bool,
+    #[serde(default)]
+    column_browser_height: Option<u32>,
+    #[serde(default)]
+    genius_sidebar_visible: bool,
     #[serde(default)]
     library_section_collapsed: bool,
     #[serde(default)]
@@ -432,9 +483,16 @@ struct UiSettingsDocument {
     #[serde(default)]
     window_width: Option<u32>,
     #[serde(default)]
+    mini_player_width: Option<u32>,
+    #[serde(default)]
+    mini_player_height: Option<u32>,
+    #[serde(default)]
     window_height: Option<u32>,
     #[serde(default)]
     window_maximized: bool,
+    // Sustain300e: opciones detalladas de pestañas iPod al final para evitar tablas antes de escalares en TOML.
+    #[serde(default)]
+    device_sync_options: std::collections::BTreeMap<String, sustain_domain::DeviceSyncOptions>,
 }
 
 impl Default for UiSettingsDocument {
@@ -444,15 +502,33 @@ impl Default for UiSettingsDocument {
             search_text: String::new(),
             sidebar_selection: UiSidebarSelectionDocument::default(),
             sidebar_collapsed: false,
+            albums_cover_flow: false,
+            device_convert_kbps: std::collections::BTreeMap::new(),
+            device_manual_manage: std::collections::BTreeMap::new(),
+            device_manual_tracks: std::collections::BTreeMap::new(),
+            device_photos_folder: std::collections::BTreeMap::new(),
+            device_sync_movies: std::collections::BTreeMap::new(),
+            device_sync_unwatched_tv_shows: std::collections::BTreeMap::new(),
+            device_voiceover_enabled: std::collections::BTreeMap::new(),
+            device_voiceover_language: std::collections::BTreeMap::new(),
+            device_disk_use: std::collections::BTreeMap::new(),
+            device_volume_limit: std::collections::BTreeMap::new(),
+            cover_flow_height: None,
             sidebar_width: None,
+            column_browser_visible: false,
+            column_browser_height: None,
+            genius_sidebar_visible: false,
             library_section_collapsed: false,
             playlists_section_collapsed: false,
             sidebar_show_duplicates: default_view_visible(),
             sidebar_show_statistics: default_view_visible(),
             now_playing_waveform: false,
             window_width: None,
+            mini_player_width: None,
+            mini_player_height: None,
             window_height: None,
             window_maximized: false,
+            device_sync_options: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -569,6 +645,73 @@ impl CdEncodingProfileDocument {
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+enum ItunesDjSourceDocument {
+    #[default]
+    Library,
+    Playlist(i64),
+    SmartPlaylist(i64),
+}
+
+impl ItunesDjSourceDocument {
+    fn from_domain(source: ItunesDjSource) -> Self {
+        match source {
+            ItunesDjSource::Library => Self::Library,
+            ItunesDjSource::Playlist(id) => Self::Playlist(id.get()),
+            ItunesDjSource::SmartPlaylist(id) => Self::SmartPlaylist(id.get()),
+        }
+    }
+
+    fn into_domain(self) -> ItunesDjSource {
+        match self {
+            Self::Library => ItunesDjSource::Library,
+            Self::Playlist(id) => PlaylistId::new(id)
+                .map(ItunesDjSource::Playlist)
+                .unwrap_or_default(),
+            Self::SmartPlaylist(id) => SmartPlaylistId::new(id)
+                .map(ItunesDjSource::SmartPlaylist)
+                .unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct ItunesDjSettingsDocument {
+    /// Claves desconocidas conservadas al guardar (#360).
+    #[serde(flatten)]
+    unknown: toml::Table,
+    #[serde(default)]
+    source: ItunesDjSourceDocument,
+    #[serde(default = "default_itunes_dj_recent_count")]
+    recent_count: u8,
+    #[serde(default = "default_itunes_dj_upcoming_count")]
+    upcoming_count: u8,
+    #[serde(default)]
+    prefer_higher_rated: bool,
+}
+
+impl Default for ItunesDjSettingsDocument {
+    fn default() -> Self {
+        let defaults = ItunesDjSettings::default();
+        Self {
+            unknown: toml::Table::new(),
+            source: ItunesDjSourceDocument::Library,
+            recent_count: defaults.recent_count,
+            upcoming_count: defaults.upcoming_count,
+            prefer_higher_rated: defaults.prefer_higher_rated,
+        }
+    }
+}
+
+fn default_itunes_dj_recent_count() -> u8 {
+    ItunesDjSettings::default().recent_count
+}
+
+fn default_itunes_dj_upcoming_count() -> u8 {
+    ItunesDjSettings::default().upcoming_count
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum CdReadModeDocument {
     Fast,
@@ -599,11 +742,18 @@ impl Default for PlaybackSettingsDocument {
     fn default() -> Self {
         Self {
             unknown: toml::Table::new(),
+            sound_check: false,
+            crossfade: false,
+            crossfade_seconds: default_crossfade_seconds(),
             volume_percent: DEFAULT_PLAYBACK_VOLUME_PERCENT,
             shuffle_mode: ShuffleModeDocument::default(),
             smart_shuffle_entropy: SmartShuffleEntropyDocument::default(),
         }
     }
+}
+
+fn default_crossfade_seconds() -> u8 {
+    6
 }
 
 fn default_volume_percent() -> u8 {
@@ -640,6 +790,13 @@ impl SettingsDocument {
     /// build does not know stays as it is.
     fn from_settings(settings: UserSettings, previous: Self) -> Self {
         Self {
+            sharing: *settings.sharing,
+            lastfm: settings.lastfm,
+            safety: settings.safety,
+            podcast_defaults: settings.podcast_defaults,
+            incoming_directory: settings.incoming_directory,
+            podcast_download_directory: settings.podcast_download_directory,
+            equalizer: settings.equalizer,
             unknown: previous.unknown,
             library: LibrarySettingsDocument {
                 unknown: previous.library.unknown,
@@ -648,9 +805,13 @@ impl SettingsDocument {
                     settings.library.management_mode,
                 ),
                 honor_sort_tags: settings.library.honor_sort_tags,
+                excluded_folders: settings.library.excluded_folders,
             },
             playback: PlaybackSettingsDocument {
                 unknown: previous.playback.unknown,
+                sound_check: settings.playback.sound_check,
+                crossfade: settings.playback.crossfade,
+                crossfade_seconds: settings.playback.crossfade_seconds.clamp(1, 12),
                 volume_percent: settings.playback.volume.get(),
                 shuffle_mode: ShuffleModeDocument::from_domain(settings.playback.shuffle_mode),
                 smart_shuffle_entropy: SmartShuffleEntropyDocument::from_domain(
@@ -664,12 +825,30 @@ impl SettingsDocument {
                     settings.ui.sidebar_selection,
                 ),
                 sidebar_collapsed: settings.ui.sidebar_collapsed,
+                albums_cover_flow: settings.ui.albums_cover_flow,
+                device_convert_kbps: settings.ui.device_convert_kbps.clone(),
+                device_manual_manage: settings.ui.device_manual_manage.clone(),
+                device_manual_tracks: settings.ui.device_manual_tracks.clone(),
+                device_photos_folder: settings.ui.device_photos_folder.clone(),
+                device_sync_movies: settings.ui.device_sync_movies.clone(),
+                device_sync_unwatched_tv_shows: settings.ui.device_sync_unwatched_tv_shows.clone(),
+                device_voiceover_enabled: settings.ui.device_voiceover_enabled.clone(),
+                device_voiceover_language: settings.ui.device_voiceover_language.clone(),
+                device_disk_use: settings.ui.device_disk_use.clone(),
+                device_volume_limit: settings.ui.device_volume_limit.clone(),
+                device_sync_options: settings.ui.device_sync_options.clone(),
+                cover_flow_height: settings.ui.cover_flow_height,
                 sidebar_width: settings.ui.sidebar_width,
+                column_browser_visible: settings.ui.column_browser_visible,
+                column_browser_height: settings.ui.column_browser_height,
+                genius_sidebar_visible: settings.ui.genius_sidebar_visible,
                 library_section_collapsed: settings.ui.library_section_collapsed,
                 playlists_section_collapsed: settings.ui.playlists_section_collapsed,
                 sidebar_show_duplicates: settings.ui.sidebar_show_duplicates,
                 sidebar_show_statistics: settings.ui.sidebar_show_statistics,
                 now_playing_waveform: settings.ui.now_playing_waveform,
+                mini_player_width: settings.ui.mini_player_width,
+                mini_player_height: settings.ui.mini_player_height,
                 window_width: settings.ui.window_size.map(|size| size.width),
                 window_height: settings.ui.window_size.map(|size| size.height),
                 window_maximized: settings.ui.window_maximized,
@@ -699,17 +878,35 @@ impl SettingsDocument {
                 cd_profile: CdEncodingProfileDocument::from_domain(settings.encoding.cd_profile),
                 cd_read_mode: CdReadModeDocument::from_domain(settings.encoding.cd_read_mode),
             },
+            itunes_dj: ItunesDjSettingsDocument {
+                unknown: previous.itunes_dj.unknown,
+                source: ItunesDjSourceDocument::from_domain(settings.itunes_dj.source),
+                recent_count: settings.itunes_dj.recent_count,
+                upcoming_count: settings.itunes_dj.upcoming_count,
+                prefer_higher_rated: settings.itunes_dj.prefer_higher_rated,
+            },
         }
     }
 
     fn into_settings(self) -> UserSettings {
         UserSettings {
+            sharing: Box::new(self.sharing),
+            lastfm: self.lastfm,
+            safety: self.safety,
+            podcast_defaults: self.podcast_defaults.normalized(),
+            incoming_directory: self.incoming_directory,
+            podcast_download_directory: self.podcast_download_directory,
+            equalizer: self.equalizer.normalized(),
             library: LibrarySettings {
                 path: self.library.path,
                 management_mode: self.library.management_mode.into_domain(),
                 honor_sort_tags: self.library.honor_sort_tags,
+                excluded_folders: self.library.excluded_folders,
             },
             playback: PlaybackSettings {
+                sound_check: self.playback.sound_check,
+                crossfade: self.playback.crossfade,
+                crossfade_seconds: self.playback.crossfade_seconds.clamp(1, 12),
                 volume: VolumePercent::from_clamped(self.playback.volume_percent),
                 shuffle_mode: self.playback.shuffle_mode.into_domain(),
                 smart_shuffle_entropy: self.playback.smart_shuffle_entropy.into_domain(),
@@ -718,7 +915,23 @@ impl SettingsDocument {
                 search_text: self.ui.search_text,
                 sidebar_selection: self.ui.sidebar_selection.into_domain(),
                 sidebar_collapsed: self.ui.sidebar_collapsed,
+                albums_cover_flow: self.ui.albums_cover_flow,
+                device_convert_kbps: self.ui.device_convert_kbps,
+                device_manual_manage: self.ui.device_manual_manage,
+                device_manual_tracks: self.ui.device_manual_tracks,
+                device_photos_folder: self.ui.device_photos_folder,
+                device_sync_movies: self.ui.device_sync_movies,
+                device_sync_unwatched_tv_shows: self.ui.device_sync_unwatched_tv_shows,
+                device_voiceover_enabled: self.ui.device_voiceover_enabled,
+                device_voiceover_language: self.ui.device_voiceover_language,
+                device_disk_use: self.ui.device_disk_use,
+                device_volume_limit: self.ui.device_volume_limit,
+                device_sync_options: self.ui.device_sync_options,
+                cover_flow_height: self.ui.cover_flow_height,
                 sidebar_width: self.ui.sidebar_width,
+                column_browser_visible: self.ui.column_browser_visible,
+                column_browser_height: self.ui.column_browser_height,
+                genius_sidebar_visible: self.ui.genius_sidebar_visible,
                 library_section_collapsed: self.ui.library_section_collapsed,
                 playlists_section_collapsed: self.ui.playlists_section_collapsed,
                 sidebar_show_duplicates: self.ui.sidebar_show_duplicates,
@@ -726,6 +939,8 @@ impl SettingsDocument {
                 now_playing_waveform: self.ui.now_playing_waveform,
                 // A size is restored only whole and positive; anything
                 // else falls back to the default size.
+                mini_player_width: self.ui.mini_player_width,
+                mini_player_height: self.ui.mini_player_height,
                 window_size: match (self.ui.window_width, self.ui.window_height) {
                     (Some(width @ 1..), Some(height @ 1..)) => Some(UiWindowSize { width, height }),
                     _ => None,
@@ -756,6 +971,13 @@ impl SettingsDocument {
                 cd_profile: self.encoding.cd_profile.into_domain(),
                 cd_read_mode: self.encoding.cd_read_mode.into_domain(),
             },
+            itunes_dj: ItunesDjSettings {
+                source: self.itunes_dj.source.into_domain(),
+                recent_count: self.itunes_dj.recent_count,
+                upcoming_count: self.itunes_dj.upcoming_count,
+                prefer_higher_rated: self.itunes_dj.prefer_higher_rated,
+            }
+            .normalized(),
         }
     }
 }
@@ -837,6 +1059,102 @@ impl UiSidebarSelectionDocument {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn safety_is_opt_in_and_round_trips() {
+        let defaults: super::SettingsDocument = toml::from_str("").expect("TOML vacío");
+        assert!(!defaults.safety.allow_ipod_writes);
+        assert!(!defaults.safety.write_file_tags);
+        let path = unique_settings_path();
+        let store = super::TomlSettingsStore::new(&path);
+        let mut settings = UserSettings::default();
+        settings.safety.allow_ipod_writes = true;
+        settings.safety.write_file_tags = true;
+        store
+            .save_settings(settings.clone())
+            .expect("guardar permiso");
+        assert_eq!(
+            store.load_settings().expect("leer permiso").safety,
+            settings.safety
+        );
+        remove_settings_tree(&path);
+    }
+
+    #[test]
+    fn incoming_directory_roundtrip() {
+        use super::SettingsDocument;
+        let settings = UserSettings {
+            incoming_directory: Some(PathBuf::from("/tmp/sustain-incoming-test")),
+            ..UserSettings::default()
+        };
+        let document =
+            SettingsDocument::from_settings(settings.clone(), SettingsDocument::default());
+        let encoded = toml::to_string(&document).expect("datos de prueba");
+        let decoded: SettingsDocument = toml::from_str(&encoded).expect("datos de prueba");
+        assert_eq!(
+            decoded.into_settings().incoming_directory,
+            settings.incoming_directory
+        );
+    }
+
+    #[test]
+    fn lastfm_options_roundtrip_and_default_without_credentials() {
+        use super::SettingsDocument;
+        let mut settings = UserSettings::default();
+        settings.lastfm.enabled = false;
+        settings.lastfm.now_playing = false;
+        settings.lastfm.skip_muted = false;
+        let document =
+            SettingsDocument::from_settings(settings.clone(), SettingsDocument::default());
+        let text = toml::to_string(&document).expect("TOML");
+        let decoded: SettingsDocument = toml::from_str(&text).expect("opciones");
+        assert_eq!(decoded.into_settings().lastfm, settings.lastfm);
+        let old: SettingsDocument = toml::from_str("").expect("configuración anterior");
+        assert_eq!(
+            old.into_settings().lastfm,
+            sustain_domain::LastfmSettings::default()
+        );
+        assert!(!text.contains("session_key"));
+        assert!(!text.contains("shared_secret"));
+    }
+
+    #[test]
+    fn sharing_round_trip_and_old_settings_default_off() {
+        let path = unique_settings_path();
+        let store = TomlSettingsStore::new(&path);
+        let mut settings = store.load_settings().expect("ajustes vacíos");
+        assert!(!settings.sharing.enabled);
+        settings.sharing.enabled = true;
+        settings.sharing.name = "Biblioteca de prueba".into();
+        settings.sharing.selected_only = true;
+        settings.sharing.playlists = vec![2, 5];
+        settings.sharing.password_required = true;
+        store.save_settings(settings.clone()).expect("guardar");
+        assert_eq!(
+            store.load_settings().expect("leer").sharing,
+            settings.sharing
+        );
+        let text = fs::read_to_string(&path).expect("TOML");
+        assert!(!text.contains("password ="));
+        assert!(!text.contains("secret ="));
+        fs::remove_file(path).expect("limpieza");
+    }
+    #[test]
+    fn fundido_predeterminado_y_limites_del_toml() {
+        let old: super::SettingsDocument = toml::from_str("").expect("config antigua");
+        let old = old.into_settings();
+        assert!(!old.playback.crossfade);
+        assert_eq!(old.playback.crossfade_seconds, 6);
+        for (raw, expected) in [(0, 1), (1, 1), (12, 12), (255, 12)] {
+            let doc: super::SettingsDocument = toml::from_str(&format!(
+                "[playback]\ncrossfade = true\ncrossfade_seconds = {raw}"
+            ))
+            .expect("config");
+            let settings = doc.into_settings();
+            assert!(settings.playback.crossfade);
+            assert_eq!(settings.playback.crossfade_seconds, expected);
+        }
+    }
+
     use std::{
         fs,
         io::{self, Write},
@@ -883,6 +1201,10 @@ mod tests {
         let store = TomlSettingsStore::new(&path);
         let mut settings = UserSettings::with_library_path(Some(PathBuf::from("/music")));
         settings.library.management_mode = LibraryManagementMode::CopyAddedFilesIntoLibrary;
+        settings.library.excluded_folders = vec![
+            PathBuf::from("relative/Podcasts"),
+            PathBuf::from("/tmp/absolute"),
+        ];
 
         assert_eq!(store.save_settings(settings.clone()), Ok(()));
         assert_eq!(store.load_settings(), Ok(settings));
@@ -892,6 +1214,32 @@ mod tests {
             .and_then(|parent| parent.parent())
             .expect("test path has two parents");
         fs::remove_dir_all(root).expect("remove test settings directory");
+    }
+
+    // Sustain300e: omisión y lista vacía tienen significados distintos.
+    #[test]
+    fn excluded_folders_default_for_old_settings_and_empty_list_round_trips() {
+        let old: super::SettingsDocument =
+            toml::from_str("[library]\npath = '/music'\n").expect("datos de prueba");
+        assert_eq!(
+            old.into_settings().library.excluded_folders,
+            super::LibrarySettings::default_excluded_folders()
+        );
+        let path = unique_settings_path();
+        let store = TomlSettingsStore::new(&path);
+        let mut settings = UserSettings::default();
+        settings.library.excluded_folders.clear();
+        store
+            .save_settings(settings.clone())
+            .expect("datos de prueba");
+        assert_eq!(store.load_settings().expect("datos de prueba"), settings);
+        fs::remove_dir_all(
+            path.parent()
+                .expect("datos de prueba")
+                .parent()
+                .expect("datos de prueba"),
+        )
+        .expect("datos de prueba");
     }
 
     #[test]
@@ -909,6 +1257,35 @@ mod tests {
             .and_then(|parent| parent.parent())
             .expect("test path has two parents");
         fs::remove_dir_all(root).expect("remove test settings directory");
+    }
+
+    #[test]
+    fn podcast_folder_defaults_and_round_trips_without_changing_library() {
+        let path = unique_settings_path();
+        let store = TomlSettingsStore::new(&path);
+        let mut settings = store
+            .load_settings()
+            .expect("configuración anterior o nueva");
+        assert!(settings.podcast_download_directory.is_none());
+        let library = settings.library.clone();
+        settings.podcast_defaults = sustain_domain::PodcastDefaults {
+            refresh_minutes: 1440,
+            auto_download: 1,
+            keep_limit: -1,
+        };
+        settings.podcast_download_directory =
+            Some(path.parent().expect("carpeta temporal").join("Podcasts"));
+        store
+            .save_settings(settings.clone())
+            .expect("guardar carpeta");
+        assert_eq!(store.load_settings(), Ok(settings));
+        assert_eq!(store.load_settings().expect("leer").library, library);
+        fs::remove_dir_all(
+            path.parent()
+                .and_then(Path::parent)
+                .expect("raíz de prueba"),
+        )
+        .expect("limpiar prueba");
     }
 
     #[test]
@@ -1036,7 +1413,71 @@ mod tests {
                     PlaylistId::new(7).expect("positive playlist id"),
                 )),
                 sidebar_collapsed: true,
+                albums_cover_flow: true,
+                device_convert_kbps: Default::default(),
+                device_manual_manage: std::collections::BTreeMap::from([(
+                    "dev-1".to_owned(),
+                    true,
+                )]),
+                device_manual_tracks: std::collections::BTreeMap::from([(
+                    "dev-1".to_owned(),
+                    vec![10, 20],
+                )]),
+                device_photos_folder: std::collections::BTreeMap::from([(
+                    "dev-1".to_owned(),
+                    "/tmp/fotos".to_owned(),
+                )]),
+                device_sync_movies: std::collections::BTreeMap::from([("dev-1".to_owned(), true)]),
+                device_sync_unwatched_tv_shows: std::collections::BTreeMap::from([(
+                    "dev-1".to_owned(),
+                    true,
+                )]),
+                device_voiceover_enabled: std::collections::BTreeMap::from([(
+                    "shuffle-1".to_owned(),
+                    true,
+                )]),
+                device_voiceover_language: std::collections::BTreeMap::from([(
+                    "shuffle-1".to_owned(),
+                    "es_MX".to_owned(),
+                )]),
+                device_disk_use: std::collections::BTreeMap::from([("shuffle-1".to_owned(), true)]),
+                device_volume_limit: std::collections::BTreeMap::from([(
+                    "shuffle-1".to_owned(),
+                    75,
+                )]),
+                device_sync_options: std::collections::BTreeMap::from([(
+                    "dev-1".to_owned(),
+                    sustain_domain::DeviceSyncOptions {
+                        sync_music: false,
+                        entire_music_library: true,
+                        include_music_videos: true,
+                        fill_free_space: true,
+                        selected_genres: vec!["Rock".to_owned()],
+                        podcasts_selected_only: true,
+                        selected_podcast_ids: vec![1, 2],
+                        movies_mode: sustain_domain::DeviceVideoSyncMode::Selected,
+                        selected_movie_ids: vec![10],
+                        tv_shows_mode: sustain_domain::DeviceVideoSyncMode::All,
+                        selected_tv_shows: vec!["Show A".to_owned()],
+                        photos_selected_only: true,
+                        selected_photo_folders: vec!["Viaje".to_owned()],
+                        sync_contacts: true,
+                        contacts_folder: Some("/datos/contactos".into()),
+                        sync_calendars: true,
+                        calendars_folder: Some("/datos/calendarios".into()),
+                        sync_notes: true,
+                        notes_folder: Some("/datos/notas".into()),
+                        selected_albums: vec![sustain_domain::DeviceAlbumSelection {
+                            album: "Album".to_owned(),
+                            artist: "Artist".to_owned(),
+                        }],
+                    },
+                )]),
+                cover_flow_height: Some(380),
                 sidebar_width: Some(248),
+                column_browser_visible: true,
+                column_browser_height: Some(193),
+                genius_sidebar_visible: true,
                 library_section_collapsed: false,
                 playlists_section_collapsed: true,
                 // Non-default values so the round-trip proves these
@@ -1044,6 +1485,8 @@ mod tests {
                 sidebar_show_duplicates: false,
                 sidebar_show_statistics: false,
                 now_playing_waveform: true,
+                mini_player_width: Some(420),
+                mini_player_height: Some(120),
                 window_size: Some(UiWindowSize {
                     width: 1440,
                     height: 900,
@@ -1413,6 +1856,94 @@ mod tests {
             .and_then(Path::parent)
             .expect("test path has two parents");
         fs::remove_dir_all(root).expect("remove test settings directory");
+    }
+
+    #[test]
+    fn equalizer_custom_presets_round_trip_and_old_settings_default_to_off() {
+        let path = unique_settings_path();
+        let store = TomlSettingsStore::new(&path);
+        assert!(
+            !store
+                .load_settings()
+                .expect("dato de prueba válido")
+                .equalizer
+                .enabled
+        );
+        let mut settings = UserSettings::default();
+        settings.playback.sound_check = true;
+        settings.playback.crossfade = true;
+        settings.playback.crossfade_seconds = 12;
+        settings.equalizer.enabled = true;
+        settings.equalizer.curve.preamp = -35;
+        settings.equalizer.curve.bands[2] = 45;
+        assert!(settings.equalizer.save_preset("Prueba"));
+        store
+            .save_settings(settings.clone())
+            .expect("dato de prueba válido");
+        assert_eq!(
+            TomlSettingsStore::new(&path)
+                .load_settings()
+                .expect("dato de prueba válido"),
+            settings
+        );
+        fs::remove_dir_all(
+            path.parent()
+                .expect("dato de prueba válido")
+                .parent()
+                .expect("dato de prueba válido"),
+        )
+        .expect("dato de prueba válido");
+    }
+
+    #[test]
+    fn itunes_dj_settings_round_trip_and_normalize() {
+        use super::{ItunesDjSettings, ItunesDjSource, SmartPlaylistId};
+
+        let path = unique_settings_path();
+        let store = TomlSettingsStore::new(&path);
+        assert_eq!(
+            store.load_settings().expect("ajustes iniciales").itunes_dj,
+            ItunesDjSettings::default()
+        );
+
+        let mut settings = UserSettings {
+            itunes_dj: ItunesDjSettings {
+                source: ItunesDjSource::Playlist(PlaylistId::new(4).expect("id")),
+                recent_count: 10,
+                upcoming_count: 25,
+                prefer_higher_rated: true,
+            },
+            ..UserSettings::default()
+        };
+        store
+            .save_settings(settings.clone())
+            .expect("guardar lista");
+        assert_eq!(
+            store.load_settings().expect("leer lista").itunes_dj,
+            settings.itunes_dj
+        );
+
+        settings.itunes_dj.source =
+            ItunesDjSource::SmartPlaylist(SmartPlaylistId::new(9).expect("id"));
+        store
+            .save_settings(settings.clone())
+            .expect("guardar inteligente");
+        assert_eq!(
+            store.load_settings().expect("leer inteligente").itunes_dj,
+            settings.itunes_dj
+        );
+
+        // Valores fuera de rango vuelven a los permitidos (0/5/10/15 y 10/15/25).
+        let doc: super::SettingsDocument = toml::from_str(
+            "[itunes_dj]\nrecent_count = 99\nupcoming_count = 3\nprefer_higher_rated = true\n",
+        )
+        .expect("toml");
+        let normalized = doc.into_settings().itunes_dj;
+        assert_eq!(normalized.recent_count, 5);
+        assert_eq!(normalized.upcoming_count, 15);
+        assert!(normalized.prefer_higher_rated);
+
+        remove_settings_tree(&path);
     }
 
     fn unique_settings_path() -> PathBuf {

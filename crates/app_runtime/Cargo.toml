@@ -11,6 +11,13 @@ name = "sustain_app_runtime"
 path = "src/lib.rs"
 
 [dependencies]
+regex = "1"
+# Sustain300e: estadísticas del nano, exclusivamente en modo de lectura.
+rusqlite = { version = "0.42.0", features = ["bundled"] }
+base64 = "0.22"
+plist = "1.8"
+ureq = { version = "3", features = ["json"] }
+serde_json = "1.0.150"
 async-channel = "2"
 # XDG base directories, resolved as settings and the cache resolve them.
 directories = "6.0.0"
@@ -36,10 +43,17 @@ sustain-artwork = { path = "../artwork" }
 # build (the runtime composes against the traits); the `app` composition
 # root enables the `optical` feature on the concrete probe.
 sustain-cd-import = { path = "../cd_import", default-features = false }
+# Sustain300e: salida de audio a dispositivos Google Cast / Android TV (SU-04).
+sustain-chromecast = { path = "../chromecast" }
 sustain-settings = { path = "../settings" }
 # Android/MTP device transport (gio/GVfs), selected per device kind.
 sustain-device-mtp = { path = "../device_mtp" }
 sustain-device-sync = { path = "../device_sync" }
+# Sustain300e: leer Play Counts del iPod antes de sincronizar.
+sustain-ipod = { path = "../ipod" }
+# Sustain300e: leer la iTunesCDB comprimida del nano.
+flate2 = "1.1"
+sha2 = "0.11.0"
 sustain-domain = { path = "../domain" }
 sustain-i18n = { path = "../i18n" }
 sustain-library-store = { path = "../library_store" }

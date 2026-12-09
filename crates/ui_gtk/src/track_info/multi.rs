@@ -61,11 +61,29 @@ pub(crate) fn open_multi_track_info_dialog(
 
     let genre_suggestions = command_controller.runtime().borrow().distinct_genres();
     let details = BatchDetailsPage::new(&initial_values, genre_suggestions);
+    // Sustain300e: opciones independientes con casilla de aplicación por campo.
+    let extra = BatchOptions::new(command_controller, &tracks);
+    let Some(extra) = extra else {
+        return;
+    };
+    let stack = gtk::Stack::new();
+    stack.add_titled(&details.widget, Some("info"), &gettext("Info"));
+    stack.add_titled(
+        &details.sorting_widget,
+        Some("sorting"),
+        &gettext("Sorting"),
+    );
+    stack.add_titled(&extra.widget, Some("options"), &gettext("Options"));
+    let switcher = gtk::StackSwitcher::new();
+    switcher.set_stack(Some(&stack));
+    switcher.set_halign(gtk::Align::Center);
+    outer.append(&switcher);
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     scroll.set_propagate_natural_height(true);
-    scroll.set_max_content_height(640);
-    scroll.set_child(Some(&details.widget));
+    // Sustain300e: deja espacio para cabecera y botones en 1366x768.
+    scroll.set_max_content_height(super::MAX_PAGES_HEIGHT);
+    scroll.set_child(Some(&stack));
     outer.append(&scroll);
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -114,12 +132,48 @@ pub(crate) fn open_multi_track_info_dialog(
                 return;
             }
         };
-        if change == MetadataChange::default() {
+        let rating = match extra.rating() {
+            Ok(rating) => rating,
+            Err(message) => {
+                command_controller.report_command_warning(message);
+                return;
+            }
+        };
+        if change == MetadataChange::default() && !extra.changed() {
             close();
             return;
         }
 
-        if dispatch_batch_metadata_change(&command_controller, &track_ids, &change) == 0 {
+        let backup_result = command_controller
+            .runtime()
+            .borrow()
+            .backup_before_batch_edit();
+        let backup = match backup_result {
+            Ok(path) => path,
+            Err(error) => {
+                command_controller.report_command_error(&error);
+                return;
+            }
+        };
+        command_controller
+            .runtime()
+            .borrow_mut()
+            .push_persistent_notification(
+                sustain_app_runtime::NotificationCategory::Command,
+                sustain_app_runtime::NotificationSeverity::Info,
+                tr_format!(
+                    gettext("Database backup before multiple edits: {path}"),
+                    path = backup.display()
+                ),
+                false,
+            );
+        let metadata_failed = if change == MetadataChange::default() {
+            0
+        } else {
+            dispatch_batch_metadata_change(&command_controller, &track_ids, &change)
+        };
+        let extra_failed = extra.apply(&command_controller, &track_ids, rating);
+        if metadata_failed == 0 && extra_failed == 0 {
             close();
         }
     });
@@ -177,6 +231,152 @@ fn dispatch_batch_metadata_change(
     failed
 }
 
+// Sustain300e: conserva todas las opciones ajenas a los campos marcados.
+struct BatchOptions {
+    widget: gtk::Grid,
+    media_kind: OptionalMediaKind,
+    rating: OptionalEntry<u8>,
+    skip: OptionalBool,
+    remember: OptionalBool,
+}
+
+impl BatchOptions {
+    fn new(commands: &SharedCommandController, tracks: &[Track]) -> Option<Self> {
+        let runtime = commands.runtime();
+        let options = tracks
+            .iter()
+            .map(|track| runtime.borrow().song_options(track.id))
+            .collect::<Result<Vec<_>, _>>();
+        let options = match options {
+            Ok(options) => options,
+            Err(error) => {
+                commands.report_command_error(&error);
+                return None;
+            }
+        };
+        let widget = gtk::Grid::new();
+        widget.set_row_spacing(10);
+        widget.set_column_spacing(10);
+        let media_kinds: Vec<_> = options
+            .iter()
+            .map(|o| Some(super::options::media_kind_index(o.audiobook, o.media_type)))
+            .collect();
+        let ratings: Vec<_> = tracks.iter().map(|t| Some(t.rating.stars())).collect();
+        let skip: Vec<_> = options.iter().map(|o| Some(o.skip_shuffle())).collect();
+        let remember: Vec<_> = options
+            .iter()
+            .map(|o| Some(o.remember_position()))
+            .collect();
+        Some(Self {
+            media_kind: OptionalMediaKind::new(
+                &widget,
+                0,
+                &gettext("Media kind"),
+                CommonValue::from_values(media_kinds.iter()),
+            ),
+            rating: OptionalEntry::number(
+                &widget,
+                1,
+                &gettext("Rating"),
+                2,
+                CommonValue::from_values(ratings.iter()),
+            ),
+            skip: OptionalBool::new(
+                &widget,
+                2,
+                &gettext("Skip when shuffling"),
+                &gettext("Enabled"),
+                CommonValue::from_values(skip.iter()),
+            ),
+            remember: OptionalBool::new(
+                &widget,
+                3,
+                &gettext("Remember playback position"),
+                &gettext("Enabled"),
+                CommonValue::from_values(remember.iter()),
+            ),
+            widget,
+        })
+    }
+
+    fn changed(&self) -> bool {
+        self.media_kind.enabled.is_active()
+            || self.rating.enabled.is_active()
+            || self.skip.enabled.is_active()
+            || self.remember.enabled.is_active()
+    }
+
+    fn rating(&self) -> Result<Option<sustain_app_runtime::Rating>, String> {
+        let Some(text) = self.rating.selected_text() else {
+            return Ok(None);
+        };
+        let stars = if text.trim().is_empty() {
+            Some(0)
+        } else {
+            text.trim().parse::<u8>().ok()
+        };
+        stars
+            .and_then(sustain_app_runtime::Rating::new)
+            .map(Some)
+            .ok_or_else(|| gettext("Rating must be between 0 and 5."))
+    }
+
+    fn apply(
+        &self,
+        commands: &SharedCommandController,
+        ids: &[TrackId],
+        rating: Option<sustain_app_runtime::Rating>,
+    ) -> usize {
+        let mut failed = 0;
+        for id in ids {
+            if let Some(rating) = rating
+                && commands
+                    .dispatch(ApplicationCommand::SetRating {
+                        track_id: *id,
+                        rating,
+                    })
+                    .is_err()
+            {
+                failed += 1;
+            }
+            if !self.media_kind.enabled.is_active()
+                && !self.skip.enabled.is_active()
+                && !self.remember.enabled.is_active()
+            {
+                continue;
+            }
+            let runtime = commands.runtime();
+            let result = (|| {
+                let mut runtime = runtime.borrow_mut();
+                let mut options = runtime.song_options(*id)?;
+                if self.media_kind.enabled.is_active() {
+                    let (audiobook, media_type) =
+                        super::options::media_kind_from_index(self.media_kind.dropdown.selected());
+                    options.audiobook = audiobook;
+                    options.media_type = media_type;
+                    if media_type != sustain_domain::MediaType::TvShow {
+                        options.tv_show = None;
+                        options.season_number = None;
+                        options.episode_number = None;
+                    }
+                }
+                if self.skip.enabled.is_active() {
+                    options.skip_shuffle = self.skip.value.is_active();
+                }
+                if self.remember.enabled.is_active() {
+                    options.remember_position = self.remember.value.is_active();
+                }
+                runtime.save_song_options(*id, options)
+            })();
+            if let Err(error) = result {
+                commands.report_command_error(&error);
+                failed += 1;
+            }
+        }
+        failed
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum CommonValue<T> {
     Mixed,
@@ -228,6 +428,11 @@ struct BatchInitialValues {
     bpm: CommonValue<Bpm>,
     key: CommonValue<MusicalKey>,
     comments: CommonValue<String>,
+    title_sort: CommonValue<String>,
+    artist_sort: CommonValue<String>,
+    album_sort: CommonValue<String>,
+    album_artist_sort: CommonValue<String>,
+    composer_sort: CommonValue<String>,
 }
 
 impl BatchInitialValues {
@@ -261,12 +466,28 @@ impl BatchInitialValues {
             bpm: CommonValue::from_values(tracks.iter().map(|track| &track.metadata.bpm)),
             key: CommonValue::from_values(tracks.iter().map(|track| &track.metadata.key)),
             comments: CommonValue::from_values(tracks.iter().map(|track| &track.metadata.comments)),
+            title_sort: CommonValue::from_values(
+                tracks.iter().map(|track| &track.metadata.title_sort),
+            ),
+            artist_sort: CommonValue::from_values(
+                tracks.iter().map(|track| &track.metadata.artist_sort),
+            ),
+            album_sort: CommonValue::from_values(
+                tracks.iter().map(|track| &track.metadata.album_sort),
+            ),
+            album_artist_sort: CommonValue::from_values(
+                tracks.iter().map(|track| &track.metadata.album_artist_sort),
+            ),
+            composer_sort: CommonValue::from_values(
+                tracks.iter().map(|track| &track.metadata.composer_sort),
+            ),
         }
     }
 }
 
 struct BatchDetailsPage {
     widget: gtk::Grid,
+    sorting_widget: gtk::Grid,
     title: OptionalEntry<String>,
     artist: OptionalEntry<String>,
     album: OptionalEntry<String>,
@@ -283,6 +504,11 @@ struct BatchDetailsPage {
     bpm: OptionalEntry<Bpm>,
     key: OptionalEntry<MusicalKey>,
     comments: OptionalTextView,
+    title_sort: OptionalEntry<String>,
+    artist_sort: OptionalEntry<String>,
+    album_sort: OptionalEntry<String>,
+    album_artist_sort: OptionalEntry<String>,
+    composer_sort: OptionalEntry<String>,
 }
 
 impl BatchDetailsPage {
@@ -382,11 +608,45 @@ impl BatchDetailsPage {
         row += 1;
         key.entry.set_width_chars(8);
         key.entry.set_hexpand(false);
+        let sorting_widget = gtk::Grid::new();
+        sorting_widget.set_row_spacing(8);
+        sorting_widget.set_column_spacing(10);
+        let title_sort = OptionalEntry::text(
+            &sorting_widget,
+            0,
+            &gettext("Sort title"),
+            initial.title_sort.clone(),
+        );
+        let artist_sort = OptionalEntry::text(
+            &sorting_widget,
+            1,
+            &gettext("Sort artist"),
+            initial.artist_sort.clone(),
+        );
+        let album_sort = OptionalEntry::text(
+            &sorting_widget,
+            2,
+            &gettext("Sort album"),
+            initial.album_sort.clone(),
+        );
+        let album_artist_sort = OptionalEntry::text(
+            &sorting_widget,
+            3,
+            &gettext("Sort album artist"),
+            initial.album_artist_sort.clone(),
+        );
+        let composer_sort = OptionalEntry::text(
+            &sorting_widget,
+            4,
+            &gettext("Sort composer"),
+            initial.composer_sort.clone(),
+        );
         let comments =
             OptionalTextView::new(&widget, row, &gettext("Comments"), initial.comments.clone());
 
         Self {
             widget,
+            sorting_widget,
             title,
             artist,
             album,
@@ -403,6 +663,11 @@ impl BatchDetailsPage {
             bpm,
             key,
             comments,
+            title_sort,
+            artist_sort,
+            album_sort,
+            album_artist_sort,
+            composer_sort,
         }
     }
 
@@ -447,6 +712,17 @@ impl BatchDetailsPage {
             bpm: bpm_change(&self.bpm.initial, self.bpm.selected_text())?,
             key: key_change(&self.key.initial, self.key.selected_text())?,
             comments: prose_change(&self.comments.initial, self.comments.selected_text()),
+            title_sort: text_change(&self.title_sort.initial, self.title_sort.selected_text()),
+            artist_sort: text_change(&self.artist_sort.initial, self.artist_sort.selected_text()),
+            album_sort: text_change(&self.album_sort.initial, self.album_sort.selected_text()),
+            album_artist_sort: text_change(
+                &self.album_artist_sort.initial,
+                self.album_artist_sort.selected_text(),
+            ),
+            composer_sort: text_change(
+                &self.composer_sort.initial,
+                self.composer_sort.selected_text(),
+            ),
             ..MetadataChange::default()
         })
     }
@@ -516,6 +792,29 @@ where
     }
 }
 
+// Sustain300e: selector de tipo de medio con casilla de aplicación para edición múltiple.
+struct OptionalMediaKind {
+    enabled: gtk::CheckButton,
+    dropdown: gtk::DropDown,
+}
+
+impl OptionalMediaKind {
+    fn new(grid: &gtk::Grid, row: i32, label: &str, initial: CommonValue<u32>) -> Self {
+        let enabled = gtk::CheckButton::with_label(label);
+        let labels = super::options::media_kind_labels();
+        let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let dropdown = gtk::DropDown::from_strings(&label_refs);
+        dropdown.set_selected(initial.shared_value().copied().unwrap_or(0));
+        let enabled_for_dropdown = enabled.clone();
+        dropdown.connect_selected_notify(move |_| {
+            enabled_for_dropdown.set_active(true);
+        });
+        grid.attach(&enabled, 0, row, 1, 1);
+        grid.attach(&dropdown, 1, row, 1, 1);
+        Self { enabled, dropdown }
+    }
+}
+
 struct OptionalBool {
     enabled: gtk::CheckButton,
     value: gtk::CheckButton,
@@ -533,8 +832,12 @@ impl OptionalBool {
         let enabled = gtk::CheckButton::with_label(label);
         let value = gtk::CheckButton::with_label(value_label);
         value.set_active(initial.shared_value().copied().unwrap_or(false));
+        value.set_inconsistent(matches!(initial, CommonValue::Mixed));
         let enabled_for_value = enabled.clone();
-        value.connect_toggled(move |_| enabled_for_value.set_active(true));
+        value.connect_toggled(move |value| {
+            value.set_inconsistent(false);
+            enabled_for_value.set_active(true);
+        });
         grid.attach(&enabled, 0, row, 1, 1);
         grid.attach(&value, 1, row, 1, 1);
         Self {
@@ -722,6 +1025,105 @@ mod tests {
     }
 
     #[test]
+    fn batch_sorting_rating_and_options_are_opt_in() {
+        crate::test_support::with_gtk(|| {
+            let mut first = crate::test_support::track(1, "One");
+            first.metadata.artist_sort = Some("Shared".into());
+            let mut second = crate::test_support::track(2, "Two");
+            second.metadata.artist_sort = Some("Shared".into());
+            let tracks = vec![first, second];
+            let runtime = crate::test_support::runtime_with_tracks(tracks.clone());
+            let commands =
+                std::rc::Rc::new(crate::command_controller::UiCommandController::new(runtime));
+            let initial = super::BatchInitialValues::from_tracks(&tracks);
+            let details = super::BatchDetailsPage::new(&initial, vec![]);
+            assert_eq!(details.artist_sort.entry.text(), "Shared");
+            assert_eq!(
+                details.metadata_change().expect("dato de prueba válido"),
+                sustain_app_runtime::MetadataChange::default()
+            );
+            details.artist_sort.entry.set_text("New sort");
+            assert_eq!(
+                details
+                    .metadata_change()
+                    .expect("dato de prueba válido")
+                    .artist_sort,
+                FieldChange::Set("New sort".into())
+            );
+            let options =
+                super::BatchOptions::new(&commands, &tracks).expect("dato de prueba válido");
+            assert!(!options.changed());
+            assert_eq!(options.rating().expect("dato de prueba válido"), None);
+            options.rating.entry.set_text("6");
+            assert!(options.rating().is_err());
+            options.rating.entry.set_text("4");
+            assert_eq!(
+                options
+                    .rating()
+                    .expect("dato de prueba válido")
+                    .expect("dato de prueba válido")
+                    .stars(),
+                4
+            );
+            options.skip.value.set_active(true);
+            assert!(options.skip.enabled.is_active());
+            options.skip.enabled.set_active(false);
+            assert!(!options.skip.enabled.is_active());
+            let ids: Vec<_> = tracks.iter().map(|track| track.id).collect();
+            for id in &ids {
+                commands
+                    .runtime()
+                    .borrow_mut()
+                    .save_song_options(
+                        *id,
+                        sustain_domain::SongOptions {
+                            volume_percent: -20,
+                            remember_position: true,
+                            ..Default::default()
+                        },
+                    )
+                    .expect("dato de prueba válido");
+            }
+            assert_eq!(
+                options.apply(
+                    &commands,
+                    &ids,
+                    options.rating().expect("dato de prueba válido")
+                ),
+                0
+            );
+            for id in &ids {
+                let runtime = commands.runtime();
+                let runtime = runtime.borrow();
+                let saved = runtime.song_options(*id).expect("dato de prueba válido");
+                assert!(!saved.skip_shuffle);
+                assert!(saved.remember_position);
+                assert_eq!(saved.volume_percent, -20);
+                assert_eq!(
+                    runtime
+                        .library_track(*id)
+                        .expect("dato de prueba válido")
+                        .rating
+                        .stars(),
+                    4
+                );
+            }
+            options.skip.enabled.set_active(true);
+            assert_eq!(options.apply(&commands, &ids, None), 0);
+            for id in &ids {
+                assert!(
+                    commands
+                        .runtime()
+                        .borrow()
+                        .song_options(*id)
+                        .expect("dato de prueba válido")
+                        .skip_shuffle
+                );
+            }
+        });
+    }
+
+    #[test]
     fn unchecked_batch_fields_are_unchanged() {
         assert_eq!(
             text_change(&CommonValue::Mixed, None),
@@ -879,6 +1281,31 @@ mod tests {
             field.value.set_active(true);
 
             assert!(field.enabled.is_active());
+        });
+    }
+
+    #[test]
+    fn batch_options_applies_voice_memo_media_kind() {
+        crate::test_support::with_gtk(|| {
+            let tracks = vec![
+                crate::test_support::track(1, "Grabación 1"),
+                crate::test_support::track(2, "Grabación 2"),
+            ];
+            let ids: Vec<super::TrackId> = tracks.iter().map(|t| t.id).collect();
+            let runtime = crate::test_support::runtime_with_tracks(tracks.clone());
+            let commands = std::rc::Rc::new(crate::command_controller::UiCommandController::new(
+                runtime.clone(),
+            ));
+            let batch = super::BatchOptions::new(&commands, &tracks).expect("opciones");
+            assert!(!batch.changed());
+            batch.media_kind.dropdown.set_selected(6);
+            assert!(batch.changed());
+            assert_eq!(batch.apply(&commands, &ids, None), 0);
+            for id in ids {
+                let saved = runtime.borrow().song_options(id).expect("guardado");
+                assert_eq!(saved.media_type, sustain_domain::MediaType::VoiceMemo);
+                assert!(!saved.audiobook);
+            }
         });
     }
 }

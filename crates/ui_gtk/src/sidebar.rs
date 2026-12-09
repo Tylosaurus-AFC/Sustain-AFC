@@ -26,7 +26,9 @@ mod drag_drop;
 mod model;
 mod row_context;
 
-pub(crate) use drag_drop::{DropPosition, parse_tracks_payload, tracks_drag_payload};
+pub(crate) use drag_drop::{
+    DropPosition, parse_drag_payload, parse_tracks_payload, tracks_drag_payload,
+};
 use drag_drop::{SharedDropIndicator, attach_drag_and_drop};
 pub(crate) use model::playlist_item_icon;
 use model::{SidebarTree, row_position, select_item, selected_item};
@@ -56,6 +58,9 @@ pub(crate) type SidebarDeviceSelectedCallback = Rc<dyn Fn(ConnectedDevice)>;
 /// row. Carries the connected device so the caller can resolve the GIO
 /// mount and request a desktop eject/unmount.
 pub(crate) type SidebarDeviceEjectCallback = Rc<dyn Fn(ConnectedDevice)>;
+/// Sustain300e: al soltar canciones o listas sobre un dispositivo en la barra lateral.
+pub(crate) type SidebarDeviceDropCallback = Rc<dyn Fn(ConnectedDevice, String)>;
+pub(super) type DeviceDropCallbackHolder = Rc<RefCell<Option<SidebarDeviceDropCallback>>>;
 /// Invoked when the user clicks an inserted-audio-CD row under the Devices
 /// section. Carries the probed disc snapshot so the CD-import page can
 /// render it.
@@ -109,10 +114,25 @@ type RenameCallbackHolder = Rc<RefCell<Option<SidebarRenameCallback>>>;
 type DeleteCallbackHolder = Rc<RefCell<Option<SidebarDeleteCallback>>>;
 type TracksDropCallbackHolder = Rc<RefCell<Option<SidebarTracksDropCallback>>>;
 type EditSmartPlaylistCallbackHolder = Rc<RefCell<Option<SidebarEditSmartPlaylistCallback>>>;
+
+thread_local! {
+    /// Sustain300e: "Exportar como JSON…" de una lista inteligente. GTK vive en
+    /// un solo hilo; así no hay que pasar otro callback por toda la cadena.
+    pub(crate) static EXPORT_SMART_PLAYLIST: RefCell<Option<SidebarEditSmartPlaylistCallback>> =
+        const { RefCell::new(None) };
+    /// Sustain300e: "Cambiar nombre" en el clic derecho de un dispositivo.
+    pub(crate) static RENAME_DEVICE: RefCell<Option<SidebarDeviceEjectCallback>> =
+        const { RefCell::new(None) };
+    /// Sustain300e: vuelve a dibujar los dispositivos (tras cambiar un nombre).
+    pub(crate) static REFRESH_DEVICES: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+}
 type AnalysisRunCallbackHolder = Rc<RefCell<Option<SidebarAnalysisRunCallback>>>;
 type OnlineRunCallbackHolder = Rc<RefCell<Option<SidebarOnlineRunCallback>>>;
 type AnalysisEnabledQueryHolder = Rc<RefCell<Option<SidebarAnalysisEnabledQuery>>>;
 type OnlineBusyQueryHolder = Rc<RefCell<Option<SidebarOnlineBusyQuery>>>;
+
+type PlaylistsToggleBodies = Rc<RefCell<Vec<gtk::Widget>>>;
+type PlaylistsRefreshedCallbackHolder = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 
 /// Which row under the Library section is currently active. Mutually
 /// exclusive with a playlist selection in the list view.
@@ -130,6 +150,10 @@ enum LibraryRowState {
 #[derive(Clone)]
 pub(crate) struct PlaylistSidebar {
     root: gtk::Box,
+    /// Sustain300e: contenedor desplazable único para toda la barra lateral
+    /// (Biblioteca, Dispositivos, Genius y Listas) en pantallas 1366×768.
+    scroller: gtk::ScrolledWindow,
+    content: gtk::Box,
     tree: Rc<SidebarTree>,
     selection: gtk::SingleSelection,
     list_view: gtk::ListView,
@@ -150,6 +174,10 @@ pub(crate) struct PlaylistSidebar {
     analysis_enabled_query: AnalysisEnabledQueryHolder,
     online_busy_query: OnlineBusyQueryHolder,
     pending_rename: Rc<RefCell<Option<PlaylistItem>>>,
+    /// Sustain300e: cabecera y cuerpos plegables de la sección Listas (incluye iTunes DJ).
+    playlists_header: gtk::Box,
+    playlists_toggle_bodies: PlaylistsToggleBodies,
+    on_playlists_refreshed: PlaylistsRefreshedCallbackHolder,
     /// Fold state of the Playlists disclosure section.
     playlists_section_collapsed: Rc<Cell<bool>>,
     /// Static header for the dynamically-rebuilt Devices rows. Hidden with
@@ -159,6 +187,7 @@ pub(crate) struct PlaylistSidebar {
     devices_body: gtk::Box,
     on_device_selected: Rc<RefCell<Option<SidebarDeviceSelectedCallback>>>,
     on_device_eject: Rc<RefCell<Option<SidebarDeviceEjectCallback>>>,
+    on_device_drop: DeviceDropCallbackHolder,
     on_cd_selected: Rc<RefCell<Option<SidebarCdSelectedCallback>>>,
     on_cd_eject: Rc<RefCell<Option<SidebarCdEjectCallback>>>,
     /// The transfer badge of each Devices row on screen, by what the row
@@ -187,8 +216,14 @@ impl PlaylistSidebar {
         root.set_vexpand(true);
         root.set_size_request(SIDEBAR_MIN_WIDTH, -1);
 
+        // Sustain300e: toda la barra lateral vive dentro de un único ScrolledWindow
+        // para que en 1366×768 las listas al fondo sean siempre accesibles con
+        // rueda, arrastre táctil o barra de desplazamiento.
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.set_hexpand(true);
+
         let library_header = build_static_section_header(&gettext("Library"));
-        root.append(&library_header);
+        content.append(&library_header);
 
         let music_row = build_standalone_sidebar_row(&gettext("Music"), "audio-x-generic-symbolic");
         let albums_row = build_standalone_sidebar_row(&gettext("Albums"), "media-optical-symbolic");
@@ -204,10 +239,10 @@ impl PlaylistSidebar {
             duplicates_row.set_visible(ui.sidebar_show_duplicates);
             statistics_row.set_visible(ui.sidebar_show_statistics);
         }
-        root.append(&music_row);
-        root.append(&albums_row);
-        root.append(&duplicates_row);
-        root.append(&statistics_row);
+        content.append(&music_row);
+        content.append(&albums_row);
+        content.append(&duplicates_row);
+        content.append(&statistics_row);
 
         // Devices section: connected USB sticks / SD cards. Sits between
         // Library and Playlists only when relevant hardware is present.
@@ -215,15 +250,16 @@ impl PlaylistSidebar {
         // after first-frame to keep startup cheap.
         let devices_header = build_static_section_header(&gettext("Devices"));
         devices_header.set_visible(false);
-        root.append(&devices_header);
+        content.append(&devices_header);
         let devices_body = gtk::Box::new(gtk::Orientation::Vertical, 0);
         devices_body.add_css_class("playlist-sidebar-devices");
         devices_body.set_visible(false);
-        root.append(&devices_body);
+        content.append(&devices_body);
         let on_device_selected: Rc<RefCell<Option<SidebarDeviceSelectedCallback>>> =
             Rc::new(RefCell::new(None));
         let on_device_eject: Rc<RefCell<Option<SidebarDeviceEjectCallback>>> =
             Rc::new(RefCell::new(None));
+        let on_device_drop: DeviceDropCallbackHolder = Rc::new(RefCell::new(None));
         let on_cd_selected: Rc<RefCell<Option<SidebarCdSelectedCallback>>> =
             Rc::new(RefCell::new(None));
         let on_cd_eject: Rc<RefCell<Option<SidebarCdEjectCallback>>> = Rc::new(RefCell::new(None));
@@ -235,7 +271,7 @@ impl PlaylistSidebar {
 
         let (playlists_header, playlists_caret) =
             build_disclosure_section_header(&gettext("Playlists"));
-        root.append(&playlists_header);
+        content.append(&playlists_header);
 
         let tree = Rc::new(SidebarTree::new(&runtime.borrow()));
         let selection = gtk::SingleSelection::new(Some(tree.model().clone()));
@@ -268,15 +304,23 @@ impl PlaylistSidebar {
             )),
         );
         list_view.add_css_class("playlist-sidebar-list");
-        list_view.set_vexpand(true);
+        list_view.set_vexpand(false);
         list_view.set_single_click_activate(false);
+        content.append(&list_view);
+
+        let viewport = gtk::Viewport::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+        viewport.set_scroll_to_focus(false);
+        viewport.set_child(Some(&content));
 
         let scroller = gtk::ScrolledWindow::new();
         scroller.add_css_class(STATUS_BAR_INSET);
         scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         scroller.set_vexpand(true);
         scroller.set_hexpand(true);
-        scroller.set_child(Some(&list_view));
+        scroller.set_kinetic_scrolling(true);
+        scroller.set_propagate_natural_height(false);
+        scroller.set_min_content_height(0);
+        scroller.set_child(Some(&viewport));
         root.append(&scroller);
 
         // Wire the Playlists disclosure section. Folding hides the list view
@@ -284,11 +328,15 @@ impl PlaylistSidebar {
         // keeps `vexpand`, so the now-empty area is held by the scroller
         // instead of letting the list float up under the header.
         let playlists_section_collapsed = Rc::new(Cell::new(playlists_collapsed));
+        let playlists_toggle_bodies: PlaylistsToggleBodies = Rc::new(RefCell::new(vec![
+            list_view.clone().upcast::<gtk::Widget>(),
+        ]));
+        let on_playlists_refreshed: PlaylistsRefreshedCallbackHolder = Rc::new(RefCell::new(None));
         connect_section_toggle(
             &playlists_header,
             &playlists_caret,
             playlists_section_collapsed.clone(),
-            vec![list_view.clone().upcast::<gtk::Widget>()],
+            playlists_toggle_bodies.clone(),
         );
 
         let library_state = Rc::new(Cell::new(LibraryRowState::Music));
@@ -380,6 +428,8 @@ impl PlaylistSidebar {
 
         Self {
             root,
+            scroller,
+            content,
             tree,
             selection,
             list_view,
@@ -400,11 +450,15 @@ impl PlaylistSidebar {
             analysis_enabled_query,
             online_busy_query,
             pending_rename,
+            playlists_header,
+            playlists_toggle_bodies,
+            on_playlists_refreshed,
             playlists_section_collapsed,
             devices_header,
             devices_body,
             on_device_selected,
             on_device_eject,
+            on_device_drop,
             on_cd_selected,
             on_cd_eject,
             transfer_badges: Rc::new(RefCell::new(Vec::new())),
@@ -428,6 +482,366 @@ impl PlaylistSidebar {
 
     pub(crate) fn widget(&self) -> gtk::Box {
         self.root.clone()
+    }
+
+    /// Sustain300e: Biblioteca → YouTube Music (streaming y descarga a carpeta de entrada).
+    pub(crate) fn add_youtube_music_navigation(&self, callback: Rc<dyn Fn()>) {
+        let row =
+            build_standalone_sidebar_row(&gettext("YouTube Music"), "audio-x-generic-symbolic");
+        self.content
+            .insert_child_after(&row, Some(&self.albums_row));
+        let weak_row = row.downgrade();
+        let active = Rc::downgrade(&self.active_transient);
+        let persistent = self.persistent_selection.clone();
+        let launch = self.launch_selection.clone();
+        let library = self.library_state.clone();
+        let selection = self.selection.clone();
+        let changed = self.on_selection_changed.clone();
+        let music = self.music_row.clone();
+        let albums = self.albums_row.clone();
+        let statistics = self.statistics_row.clone();
+        connect_row_activation(&row, move |_| {
+            if let Some(row) = weak_row.upgrade()
+                && let Some(active) = active.upgrade()
+            {
+                activate_transient_view_state(
+                    TransientSubject::YoutubeMusic,
+                    row.upcast_ref(),
+                    &active,
+                    &persistent,
+                    &launch,
+                    &library,
+                    &selection,
+                    &changed,
+                    &music,
+                    &albums,
+                    &statistics,
+                );
+                callback();
+            }
+        });
+    }
+
+    /// Sustain300e: navegación transitoria coherente con dispositivos y duplicados.
+    pub(crate) fn add_podcasts_navigation(&self, callback: Rc<dyn Fn()>) {
+        let row =
+            build_standalone_sidebar_row(&gettext("Podcasts"), "audio-input-microphone-symbolic");
+        self.content
+            .insert_child_after(&row, Some(&self.albums_row));
+        let weak_row = row.downgrade();
+        let active = Rc::downgrade(&self.active_transient);
+        let persistent = self.persistent_selection.clone();
+        let launch = self.launch_selection.clone();
+        let library = self.library_state.clone();
+        let selection = self.selection.clone();
+        let changed = self.on_selection_changed.clone();
+        let music = self.music_row.clone();
+        let albums = self.albums_row.clone();
+        let statistics = self.statistics_row.clone();
+        connect_row_activation(&row, move |_| {
+            if let Some(row) = weak_row.upgrade()
+                && let Some(active) = active.upgrade()
+            {
+                activate_transient_view_state(
+                    TransientSubject::Podcasts,
+                    row.upcast_ref(),
+                    &active,
+                    &persistent,
+                    &launch,
+                    &library,
+                    &selection,
+                    &changed,
+                    &music,
+                    &albums,
+                    &statistics,
+                );
+                callback();
+            }
+        });
+    }
+
+    /// Sustain300e: Biblioteca → Películas (solo visible cuando hay películas o videos caseros).
+    pub(crate) fn add_movies_navigation(&self, callback: Rc<dyn Fn()>) -> gtk::Box {
+        let row = build_standalone_sidebar_row(&gettext("Movies"), "video-x-generic-symbolic");
+        self.content
+            .insert_child_after(&row, Some(&self.albums_row));
+        let weak_row = row.downgrade();
+        let active = Rc::downgrade(&self.active_transient);
+        let persistent = self.persistent_selection.clone();
+        let launch = self.launch_selection.clone();
+        let library = self.library_state.clone();
+        let selection = self.selection.clone();
+        let changed = self.on_selection_changed.clone();
+        let music = self.music_row.clone();
+        let albums = self.albums_row.clone();
+        let statistics = self.statistics_row.clone();
+        connect_row_activation(&row, move |_| {
+            if let Some(row) = weak_row.upgrade()
+                && let Some(active) = active.upgrade()
+            {
+                activate_transient_view_state(
+                    TransientSubject::Movies,
+                    row.upcast_ref(),
+                    &active,
+                    &persistent,
+                    &launch,
+                    &library,
+                    &selection,
+                    &changed,
+                    &music,
+                    &albums,
+                    &statistics,
+                );
+                callback();
+            }
+        });
+        row
+    }
+
+    /// Sustain300e: Biblioteca → Series (solo visible cuando hay episodios de series).
+    pub(crate) fn add_tv_shows_navigation(&self, callback: Rc<dyn Fn()>) -> gtk::Box {
+        let row = build_standalone_sidebar_row(&gettext("TV Shows"), "tv-symbolic");
+        self.content
+            .insert_child_after(&row, Some(&self.albums_row));
+        let weak_row = row.downgrade();
+        let active = Rc::downgrade(&self.active_transient);
+        let persistent = self.persistent_selection.clone();
+        let launch = self.launch_selection.clone();
+        let library = self.library_state.clone();
+        let selection = self.selection.clone();
+        let changed = self.on_selection_changed.clone();
+        let music = self.music_row.clone();
+        let albums = self.albums_row.clone();
+        let statistics = self.statistics_row.clone();
+        connect_row_activation(&row, move |_| {
+            if let Some(row) = weak_row.upgrade()
+                && let Some(active) = active.upgrade()
+            {
+                activate_transient_view_state(
+                    TransientSubject::TvShows,
+                    row.upcast_ref(),
+                    &active,
+                    &persistent,
+                    &launch,
+                    &library,
+                    &selection,
+                    &changed,
+                    &music,
+                    &albums,
+                    &statistics,
+                );
+                callback();
+            }
+        });
+        row
+    }
+
+    /// Sustain300e: navegación transitoria coherente con dispositivos y duplicados.
+    pub(crate) fn add_audiobooks_navigation(&self, callback: Rc<dyn Fn()>) {
+        let row =
+            build_standalone_sidebar_row(&gettext("Audiobooks"), "accessories-dictionary-symbolic");
+        self.content
+            .insert_child_after(&row, Some(&self.albums_row));
+        let weak_row = row.downgrade();
+        let active = Rc::downgrade(&self.active_transient);
+        let persistent = self.persistent_selection.clone();
+        let launch = self.launch_selection.clone();
+        let library = self.library_state.clone();
+        let selection = self.selection.clone();
+        let changed = self.on_selection_changed.clone();
+        let music = self.music_row.clone();
+        let albums = self.albums_row.clone();
+        let statistics = self.statistics_row.clone();
+        connect_row_activation(&row, move |_| {
+            if let Some(row) = weak_row.upgrade()
+                && let Some(active) = active.upgrade()
+            {
+                activate_transient_view_state(
+                    TransientSubject::Audiobooks,
+                    row.upcast_ref(),
+                    &active,
+                    &persistent,
+                    &launch,
+                    &library,
+                    &selection,
+                    &changed,
+                    &music,
+                    &albums,
+                    &statistics,
+                );
+                callback();
+            }
+        });
+    }
+
+    /// Sustain300e: abre artistas con la seleccion lateral transitoria habitual.
+    pub(crate) fn add_artists_navigation(&self, callback: Rc<dyn Fn()>) {
+        let row = build_standalone_sidebar_row(&gettext("Artists"), "system-users-symbolic");
+        self.content
+            .insert_child_after(&row, Some(&self.albums_row));
+        let weak_row = row.downgrade();
+        let active = Rc::downgrade(&self.active_transient);
+        let persistent = self.persistent_selection.clone();
+        let launch = self.launch_selection.clone();
+        let library = self.library_state.clone();
+        let selection = self.selection.clone();
+        let changed = self.on_selection_changed.clone();
+        let music = self.music_row.clone();
+        let albums = self.albums_row.clone();
+        let statistics = self.statistics_row.clone();
+        connect_row_activation(&row, move |_| {
+            if let Some(row) = weak_row.upgrade()
+                && let Some(active) = active.upgrade()
+            {
+                activate_transient_view_state(
+                    TransientSubject::Artists,
+                    row.upcast_ref(),
+                    &active,
+                    &persistent,
+                    &launch,
+                    &library,
+                    &selection,
+                    &changed,
+                    &music,
+                    &albums,
+                    &statistics,
+                );
+                callback();
+            }
+        });
+    }
+
+    /// Sustain300e: sección "Genius" → "Mezclas Genius" (como iTunes): una vista del área principal, con la
+    /// selección lateral transitoria habitual (igual que Artistas).
+    pub(crate) fn add_genius_mixes_entry(&self, callback: Rc<dyn Fn()>) {
+        let header = build_static_section_header(&gettext("Genius"));
+        let row = build_standalone_sidebar_row(&gettext("Genius Mixes"), "view-grid-symbolic");
+        self.content
+            .insert_child_after(&header, Some(&self.statistics_row));
+        self.content.insert_child_after(&row, Some(&header));
+        let weak_row = row.downgrade();
+        let active = Rc::downgrade(&self.active_transient);
+        let persistent = self.persistent_selection.clone();
+        let launch = self.launch_selection.clone();
+        let library = self.library_state.clone();
+        let selection = self.selection.clone();
+        let changed = self.on_selection_changed.clone();
+        let music = self.music_row.clone();
+        let albums = self.albums_row.clone();
+        let statistics = self.statistics_row.clone();
+        connect_row_activation(&row, move |_| {
+            if let Some(row) = weak_row.upgrade()
+                && let Some(active) = active.upgrade()
+            {
+                activate_transient_view_state(
+                    TransientSubject::GeniusMixes,
+                    row.upcast_ref(),
+                    &active,
+                    &persistent,
+                    &launch,
+                    &library,
+                    &selection,
+                    &changed,
+                    &music,
+                    &albums,
+                    &statistics,
+                );
+                callback();
+            }
+        });
+    }
+
+    /// Sustain300e: iTunes DJ como primera entrada especial bajo la cabecera LISTAS.
+    pub(crate) fn add_itunes_dj_navigation(
+        &self,
+        callback: Rc<dyn Fn()>,
+        on_tracks_drop: Rc<dyn Fn(Vec<TrackId>)>,
+    ) {
+        let row =
+            build_standalone_sidebar_row(&gettext("iTunes DJ"), "media-playlist-shuffle-symbolic");
+        self.content
+            .insert_child_after(&row, Some(&self.playlists_header));
+        row.set_visible(!self.playlists_section_collapsed.get());
+        self.playlists_toggle_bodies
+            .borrow_mut()
+            .push(row.clone().upcast::<gtk::Widget>());
+
+        let weak_row = row.downgrade();
+        let active = Rc::downgrade(&self.active_transient);
+        let persistent = self.persistent_selection.clone();
+        let launch = self.launch_selection.clone();
+        let library = self.library_state.clone();
+        let selection = self.selection.clone();
+        let changed = self.on_selection_changed.clone();
+        let music = self.music_row.clone();
+        let albums = self.albums_row.clone();
+        let statistics = self.statistics_row.clone();
+        connect_row_activation(&row, move |_| {
+            if let Some(row) = weak_row.upgrade()
+                && let Some(active) = active.upgrade()
+            {
+                activate_transient_view_state(
+                    TransientSubject::ItunesDj,
+                    row.upcast_ref(),
+                    &active,
+                    &persistent,
+                    &launch,
+                    &library,
+                    &selection,
+                    &changed,
+                    &music,
+                    &albums,
+                    &statistics,
+                );
+                callback();
+            }
+        });
+
+        let drop_target = gtk::DropTarget::new(glib::Type::STRING, gdk::DragAction::COPY);
+        drop_target.set_preload(true);
+        drop_target.connect_motion(|target, _x, _y| {
+            let Some(widget) = target.widget() else {
+                return gdk::DragAction::empty();
+            };
+            let is_tracks = target
+                .value()
+                .and_then(|value| value.get::<String>().ok())
+                .and_then(|text| parse_tracks_payload(&text))
+                .is_some();
+            if is_tracks {
+                widget.add_css_class("sidebar-drop-into");
+                gdk::DragAction::COPY
+            } else {
+                widget.remove_css_class("sidebar-drop-into");
+                gdk::DragAction::empty()
+            }
+        });
+        drop_target.connect_leave(|target| {
+            if let Some(widget) = target.widget() {
+                widget.remove_css_class("sidebar-drop-into");
+            }
+        });
+        drop_target.connect_drop(move |target, value, _x, _y| {
+            if let Some(widget) = target.widget() {
+                widget.remove_css_class("sidebar-drop-into");
+            }
+            let Ok(text) = value.get::<String>() else {
+                return false;
+            };
+            let Some(track_ids) = parse_tracks_payload(&text) else {
+                return false;
+            };
+            if track_ids.is_empty() {
+                return false;
+            }
+            on_tracks_drop(track_ids);
+            true
+        });
+        row.add_controller(drop_target);
+    }
+
+    pub(crate) fn set_playlists_refreshed_callback(&self, callback: Rc<dyn Fn()>) {
+        self.on_playlists_refreshed.replace(Some(callback));
     }
 
     /// Show or hide the optional Library rows per the Views preferences.
@@ -460,6 +874,14 @@ impl PlaylistSidebar {
         self.on_tracks_drop.replace(Some(callback));
     }
 
+    /// Sustain300e: "Exportar como JSON…".
+    pub(crate) fn set_export_smart_playlist_callback(
+        &self,
+        callback: SidebarEditSmartPlaylistCallback,
+    ) {
+        EXPORT_SMART_PLAYLIST.with(|slot| slot.replace(Some(callback)));
+    }
+
     pub(crate) fn set_edit_smart_playlist_callback(
         &self,
         callback: SidebarEditSmartPlaylistCallback,
@@ -489,6 +911,11 @@ impl PlaylistSidebar {
 
     pub(crate) fn set_device_eject_callback(&self, callback: SidebarDeviceEjectCallback) {
         self.on_device_eject.replace(Some(callback));
+    }
+
+    /// Sustain300e: callback al soltar canciones o listas sobre un dispositivo.
+    pub(crate) fn set_device_drop_callback(&self, callback: SidebarDeviceDropCallback) {
+        self.on_device_drop.replace(Some(callback));
     }
 
     pub(crate) fn set_cd_selected_callback(&self, callback: SidebarCdSelectedCallback) {
@@ -569,6 +996,19 @@ impl PlaylistSidebar {
                         DeviceKind::Ipod => "multimedia-player-symbolic",
                     };
                     let row_parts = build_standalone_sidebar_row_parts(&device.label, icon);
+                    // Sustain300e: miniatura del modelo real, como en iTunes.
+                    if let (DeviceKind::Ipod, DeviceTarget::Filesystem { mount_path }) =
+                        (device.kind, &device.target)
+                        && let Some(image) =
+                            crate::ipod_card::ipod_image(&crate::ipod_card::read_facts(mount_path))
+                        && let Some(old_icon) = row_parts.content.first_child()
+                    {
+                        let thumbnail = gtk::Image::from_file(image);
+                        thumbnail.set_pixel_size(20);
+                        thumbnail.add_css_class("playlist-sidebar-icon");
+                        row_parts.content.remove(&old_icon);
+                        row_parts.content.prepend(&thumbnail);
+                    }
                     let row = row_parts.row;
                     let sync_badge = sidebar_transfer_badge(&gettext("Syncing"));
                     row_parts.content.append(&sync_badge);
@@ -589,6 +1029,13 @@ impl PlaylistSidebar {
                         });
                         row_parts.content.append(&eject);
                     }
+                    attach_device_rename_menu(&row, device, self.on_device_eject.clone());
+                    drag_drop::attach_device_drop_target(
+                        row.upcast_ref(),
+                        device.clone(),
+                        self.on_device_drop.clone(),
+                        Rc::new(RefCell::new(None)),
+                    );
                     let subject = DeviceRowSubject::SyncTarget(device.id.clone());
                     self.rebind_active_device_row(&subject, &row);
                     let sidebar = self.clone();
@@ -802,6 +1249,9 @@ impl PlaylistSidebar {
         let transient_active = self.active_transient.borrow().is_some();
         let previous = self.current_selection();
         let rename = *self.pending_rename.borrow();
+        // Sustain300e: conservar la posición de desplazamiento de la barra lateral
+        // tras recargar el árbol de listas.
+        let scroll_position = self.scroller.vadjustment().value();
         // Suppress the selection callback while we update the tree and
         // restore the previous selection. A splice over the selected row
         // and `select_item` each emit `selected_notify` synchronously, and
@@ -840,6 +1290,13 @@ impl PlaylistSidebar {
         }
         if let Some(item) = rename {
             self.reveal_rename(item);
+        } else {
+            let vadj = self.scroller.vadjustment();
+            let max_scroll = (vadj.upper() - vadj.page_size()).max(vadj.lower());
+            vadj.set_value(scroll_position.clamp(vadj.lower(), max_scroll));
+        }
+        if let Some(callback) = self.on_playlists_refreshed.borrow().as_ref() {
+            callback();
         }
         let selection = self.current_selection();
         if transient_active || selection == previous {
@@ -900,7 +1357,8 @@ fn connect_row_activation(row: &gtk::Box, on_activate: impl Fn(&gtk::Widget) + '
     let gesture = gtk::GestureClick::new();
     gesture.set_button(gdk::BUTTON_PRIMARY);
     let on_click = on_activate.clone();
-    gesture.connect_pressed(move |gesture, _n_press, _x, _y| {
+    // Sustain300e: esperar a soltar deja reconocer la pulsacion larga antes de navegar.
+    gesture.connect_released(move |gesture, _n_press, _x, _y| {
         gesture.set_state(gtk::EventSequenceState::Claimed);
         if let Some(row) = gesture.widget() {
             on_click(&row);
@@ -966,6 +1424,68 @@ fn build_standalone_sidebar_row_parts(
 /// Trailing eject control for transient device rows. It is a flat per-row
 /// affordance and claims the press before the row's own select gesture, so
 /// clicking eject never also opens the device/CD page.
+/// Sustain300e: clic derecho en un dispositivo, "Cambiar nombre". El nombre se guarda en Sustain y se
+/// escribe en el iPod (nombre de su lista maestra) en la siguiente sincronización.
+fn attach_device_rename_menu(
+    row: &impl IsA<gtk::Widget>,
+    device: &ConnectedDevice,
+    on_eject: Rc<RefCell<Option<SidebarDeviceEjectCallback>>>,
+) {
+    let device = device.clone();
+    crate::track_context::connect_context_gestures(row, move |gesture, x, y| {
+        let Some(anchor) = gesture.widget() else {
+            return;
+        };
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        let popover = gtk::Popover::new();
+        popover.set_parent(&anchor);
+        popover.add_css_class("itunes-context-menu");
+        popover.set_has_arrow(false);
+        popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        let button = gtk::Button::with_label(&gettext("Rename"));
+        button.add_css_class("flat");
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.append(&button);
+        if matches!(device.kind, DeviceKind::UsbDrive | DeviceKind::Ipod)
+            && matches!(&device.target, DeviceTarget::Filesystem { .. })
+        {
+            content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            let eject = gtk::Button::with_label(&gettext("Eject"));
+            eject.add_css_class("flat");
+            let device = device.clone();
+            let on_eject = on_eject.clone();
+            let weak = popover.downgrade();
+            eject.connect_clicked(move |_| {
+                if let Some(popover) = weak.upgrade() {
+                    popover.popdown();
+                }
+                if let Some(callback) = on_eject.borrow().as_ref() {
+                    callback(device.clone());
+                }
+            });
+            content.append(&eject);
+        }
+        let device = device.clone();
+        let weak = popover.downgrade();
+        button.connect_clicked(move |_| {
+            if let Some(popover) = weak.upgrade() {
+                popover.popdown();
+            }
+            RENAME_DEVICE.with(|slot| {
+                if let Some(callback) = slot.borrow().as_ref() {
+                    callback(device.clone());
+                }
+            });
+        });
+        popover.set_child(Some(&content));
+        popover.connect_closed(|popover| {
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || popover.unparent());
+        });
+        popover.popup();
+    });
+}
+
 fn sidebar_eject_button(on_eject: impl Fn() + 'static) -> gtk::Button {
     let eject = gtk::Button::from_icon_name("media-eject-symbolic");
     eject.add_css_class("flat");
@@ -974,7 +1494,21 @@ fn sidebar_eject_button(on_eject: impl Fn() + 'static) -> gtk::Button {
     eject.set_valign(gtk::Align::Center);
     // The button's own activation, so Enter ejects as a click does. Its press is claimed before the row's gesture sees it, so a
     // click ejects without also opening the row.
-    eject.connect_clicked(move |_| on_eject());
+    let on_eject = Rc::new(on_eject);
+    eject.connect_clicked({
+        let on_eject = on_eject.clone();
+        move |_| on_eject()
+    });
+    // Sustain300e: con el ratón, expulsar al presionar y reclamar el evento en la fase de captura; si no, la fila
+    // lo toma (selecciona el dispositivo y redibuja) y el botón nunca recibía su clic completo.
+    let press = gtk::GestureClick::new();
+    press.set_button(gdk::BUTTON_PRIMARY);
+    press.set_propagation_phase(gtk::PropagationPhase::Capture);
+    press.connect_pressed(move |gesture, _, _, _| {
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        on_eject();
+    });
+    eject.add_controller(press);
     eject
 }
 
@@ -982,6 +1516,17 @@ fn sidebar_eject_button(on_eject: impl Fn() + 'static) -> gtk::Button {
 /// shows, not by its row, so a rebuild of the Devices rows keeps it.
 #[derive(Clone, Debug, PartialEq)]
 enum TransientSubject {
+    Artists,
+    /// Sustain300e: Genius → Mezclas Genius.
+    GeniusMixes,
+    Podcasts,
+    /// Sustain300e: Biblioteca → YouTube Music.
+    YoutubeMusic,
+    /// Sustain300e: Listas → iTunes DJ.
+    ItunesDj,
+    Movies,
+    TvShows,
+    Audiobooks,
     Duplicates,
     Device(DeviceRowSubject),
 }
@@ -1052,7 +1597,8 @@ fn build_section_header_row() -> gtk::Box {
 }
 
 fn build_section_header_label(text: &str) -> gtk::Label {
-    let label = gtk::Label::new(Some(text));
+    // Sustain300e: cabeceras en mayúsculas pequeñas como iTunes (BIBLIOTECA, LISTAS…).
+    let label = gtk::Label::new(Some(&text.to_uppercase()));
     label.add_css_class("playlist-sidebar-section-header");
     label.set_xalign(0.0);
     label
@@ -1070,13 +1616,13 @@ const SIDEBAR_TREE_INDENT_ICON: &str = "pan-end-symbolic";
 
 /// Paints a section's current fold state: swaps the caret glyph and
 /// shows or hides every body widget belonging to the section.
-fn apply_section_visual(caret: &gtk::Image, bodies: &[gtk::Widget], collapsed: bool) {
+fn apply_section_visual(caret: &gtk::Image, bodies: &PlaylistsToggleBodies, collapsed: bool) {
     caret.set_icon_name(Some(if collapsed {
         SECTION_COLLAPSED_ICON
     } else {
         SECTION_EXPANDED_ICON
     }));
-    for body in bodies {
+    for body in bodies.borrow().iter() {
         body.set_visible(!collapsed);
     }
 }
@@ -1090,13 +1636,14 @@ fn connect_section_toggle(
     header: &gtk::Box,
     caret: &gtk::Image,
     collapsed: Rc<Cell<bool>>,
-    bodies: Vec<gtk::Widget>,
+    bodies: PlaylistsToggleBodies,
 ) {
     apply_section_visual(caret, &bodies, collapsed.get());
 
     let set_collapsed: Rc<dyn Fn(bool)> = {
         let caret = caret.clone();
         let collapsed = collapsed.clone();
+        let bodies = bodies.clone();
         Rc::new(move |want: bool| {
             if collapsed.get() == want {
                 return;
@@ -1437,6 +1984,8 @@ fn build_row_factory(
 
         row.set_icon_name(icon_name);
         label.set_text(&label_text);
+        // Sustain300e: el nombre completo al pasar el puntero si no cabe.
+        label.set_tooltip_text((label_text.chars().count() > 22).then_some(label_text.as_str()));
         entry.set_text(&label_text);
         name_stack.set_visible_child_name("label");
 
@@ -1838,6 +2387,95 @@ mod tests {
 
             sidebar.show_transfer_badges(Some(&cd.identity()), None);
             assert_eq!(transfer_badges_shown(&sidebar), [false, true]);
+        });
+    }
+
+    /// Sustain300e: en una ventana de 1366×768 con muchas listas, toda la barra
+    /// lateral debe desplazarse y conservar su posición al refrescar.
+    #[test]
+    fn sidebar_scrolls_and_preserves_position_at_768px_height() {
+        crate::test_support::with_gtk(|| {
+            let runtime = crate::test_support::runtime_with_tracks(Vec::new());
+            {
+                let mut rt = runtime.borrow_mut();
+                for i in 1..=40 {
+                    rt.handle_command(sustain_app_runtime::ApplicationCommand::CreatePlaylist {
+                        name: format!("Lista de prueba {i:02}"),
+                        parent_folder_id: None,
+                    })
+                    .expect("crear lista");
+                }
+            }
+            let sidebar = PlaylistSidebar::new(runtime.clone(), false);
+            sidebar.add_artists_navigation(Rc::new(|| {}));
+            sidebar.add_podcasts_navigation(Rc::new(|| {}));
+            sidebar.add_movies_navigation(Rc::new(|| {}));
+            sidebar.add_tv_shows_navigation(Rc::new(|| {}));
+            sidebar.add_audiobooks_navigation(Rc::new(|| {}));
+            sidebar.add_youtube_music_navigation(Rc::new(|| {}));
+            sidebar.add_genius_mixes_entry(Rc::new(|| {}));
+            sidebar.add_itunes_dj_navigation(Rc::new(|| {}), Rc::new(|_| {}));
+
+            let main_content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            main_content.set_hexpand(true);
+            main_content.set_vexpand(true);
+            let content_area = super::build_content_area(&sidebar.widget(), &main_content);
+
+            let top_chrome = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            top_chrome.set_size_request(-1, 84);
+            let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            root.append(&top_chrome);
+            root.append(&content_area);
+
+            let window = gtk::Window::new();
+            window.set_default_size(1366, 768);
+            window.set_child(Some(&root));
+            window.present();
+            drain_main_context();
+
+            assert!(
+                sidebar.scroller.is_kinetic_scrolling(),
+                "el arrastre táctil cinético debe estar activo"
+            );
+            assert_eq!(
+                sidebar.scroller.vscrollbar_policy(),
+                gtk::PolicyType::Automatic,
+                "la barra vertical debe mostrarse automáticamente"
+            );
+
+            let vadj = sidebar.scroller.vadjustment();
+            let max_scroll = (vadj.upper() - vadj.page_size()).max(0.0);
+            assert!(
+                max_scroll > 200.0,
+                "con 40 listas en 768 px debe haber recorrido desplazable (upper={}, page_size={})",
+                vadj.upper(),
+                vadj.page_size()
+            );
+            assert!(
+                sidebar.widget().height() <= 768,
+                "la barra lateral no debe desbordar la altura de 768 px ({})",
+                sidebar.widget().height()
+            );
+
+            // Bajar hasta la zona de listas inferiores y comprobar que se mantiene tras refresh().
+            let target = (max_scroll * 0.75).round();
+            vadj.set_value(target);
+            drain_main_context();
+            assert!(
+                (vadj.value() - target).abs() <= 1.0,
+                "debe poder desplazarse hasta {target}, quedó en {}",
+                vadj.value()
+            );
+
+            sidebar.refresh();
+            drain_main_context();
+            assert!(
+                (vadj.value() - target).abs() <= 1.0,
+                "refresh() debe conservar la posición {target}, quedó en {}",
+                vadj.value()
+            );
+
+            window.destroy();
         });
     }
 

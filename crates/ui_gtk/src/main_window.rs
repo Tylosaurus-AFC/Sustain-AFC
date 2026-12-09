@@ -17,18 +17,18 @@ use sustain_app_runtime::{
     ShuffleMode, TocSnapshot, Track, TrackColumnLayout, TrackColumnLayoutScope, TrackId,
     TrackMetadata, UiSettings, UiSidebarSelection, UiWindowSize, normalize_query,
 };
-use sustain_i18n::gettext;
+use sustain_i18n::{gettext, tr_format};
 
 use super::{
     ALBUMS_VIEW, APP_ID, AnalysisProgressReceiver, ApplicationCommand, ApplicationRuntime,
     ApplicationRuntimeError, ArtworkChangedHolder, ArtworkFetchResultReceiver, CD_IMPORT_VIEW,
     CdLookupEventReceiver, ConnectedDevice, DEVICES_VIEW, DUPLICATES_VIEW,
-    DevicePlanResultReceiver, DeviceSyncEventReceiver, LibraryHydrationResultReceiver,
-    MetadataWriterEventReceiver, MprisCommandReceiver, MtpDiscoveryResultReceiver,
-    OnlineProgressReceiver, OpticalDiscoveryResultReceiver, PLAYLISTS_VIEW,
-    PlaybackChangedCallback, SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH,
-    SONGS_VIEW, STATISTICS_VIEW, SharedMprisService, SharedRuntime, ShowAlbumAction,
-    ShowAlbumHolder, SmartPlaylistTrackStatus, SmartShuffleRebuildResultReceiver,
+    DevicePlanResultReceiver, DeviceSyncEventReceiver, ITUNES_DJ_VIEW,
+    LibraryHydrationResultReceiver, MetadataWriterEventReceiver, MprisCommandReceiver,
+    MtpDiscoveryResultReceiver, OnlineProgressReceiver, OpticalDiscoveryResultReceiver,
+    PLAYLISTS_VIEW, PlaybackChangedCallback, SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MAX_WIDTH,
+    SIDEBAR_MIN_WIDTH, SONGS_VIEW, STATISTICS_VIEW, SharedMprisService, SharedRuntime,
+    ShowAlbumAction, ShowAlbumHolder, SmartPlaylistTrackStatus, SmartShuffleRebuildResultReceiver,
     TrackUpdatedReceiver, YoutubeAudioDownloadResultReceiver,
     accent::install_accent_css,
     albums::AlbumsView,
@@ -115,6 +115,9 @@ mod sidebar_callbacks;
 mod sidebar_collapse;
 mod songs;
 mod track_callbacks;
+pub(crate) use track_callbacks::{
+    begin_inline_edit_callback, checked_changed_callback, rating_changed_callback,
+};
 
 pub(crate) use sidebar_collapse::SidebarCollapseController;
 
@@ -149,9 +152,8 @@ use sidebar_callbacks::{
 };
 use songs::SongsViewRefresh;
 use track_callbacks::{
-    LibraryViewUpdateContext, artwork_changed_callback, begin_inline_edit_callback,
-    library_view_update_callback, playlist_row_reorder_callback, playlist_track_context_actions,
-    rating_changed_callback, track_context_actions,
+    LibraryViewUpdateContext, artwork_changed_callback, library_view_update_callback,
+    playlist_row_reorder_callback, playlist_track_context_actions, track_context_actions,
 };
 
 /// Recompute the status-bar summary (track count, total duration) for
@@ -232,6 +234,7 @@ pub(crate) fn build_main_window(
         .build();
     window.add_css_class("app-window");
     window.set_resizable(true);
+    adopt_dialogs_into_application(app);
     install_app_icon();
     window.set_icon_name(Some(APP_ID));
     install_app_css();
@@ -293,6 +296,8 @@ pub(crate) fn build_main_window(
     // it; the holder lets that callback reach the queue once it exists so
     // skipping a track refreshes an open queue live.
     let queue_view_holder: Rc<RefCell<Option<QueueView>>> = Rc::new(RefCell::new(None));
+    let itunes_dj_holder: Rc<RefCell<Option<crate::itunes_dj::ItunesDjView>>> =
+        Rc::new(RefCell::new(None));
 
     // One artwork loader for the whole window. Sharing it across views
     // means the on-disk cache, in-memory cache, and worker pool are all
@@ -315,7 +320,9 @@ pub(crate) fn build_main_window(
     let initial_volume = runtime.borrow().settings().playback.volume;
     let titlebar = build_titlebar(now_playing.widget(), initial_volume);
     titlebar.set_search_text(&initial_search_text);
+    now_playing.install_mini(app, &window, &titlebar.volume, &command_controller);
     let cd_import_panel_holder: Rc<RefCell<Option<CdImportPanel>>> = Rc::new(RefCell::new(None));
+    let mpris_lyrics_cache = Rc::new(RefCell::new(mpris_bridge::MprisLyricsCache::default()));
     let playback_changed = playback_changed_callback(
         &runtime,
         &now_playing,
@@ -325,7 +332,9 @@ pub(crate) fn build_main_window(
         cd_import_panel_holder.clone(),
         playlists_table_holder.clone(),
         queue_view_holder.clone(),
+        itunes_dj_holder.clone(),
         mpris_service.clone(),
+        mpris_lyrics_cache.clone(),
     );
     connect_titlebar_playback_controls(
         &titlebar,
@@ -334,8 +343,37 @@ pub(crate) fn build_main_window(
         playback_changed.clone(),
     );
     install_playback_event_callback(&runtime, &command_controller, &playback_changed);
+    crate::sleep_monitor::install(app, runtime.clone(), playback_changed.clone());
+    if let Some(service) = mpris_service.clone() {
+        let runtime = runtime.clone();
+        let lyrics_cache = mpris_lyrics_cache.clone();
+        let changed: Rc<dyn Fn(bool)> = Rc::new(move |catalog_changed| {
+            let rt = runtime.borrow();
+            if catalog_changed {
+                mpris_bridge::publish_remote_catalog(&rt, &service, &mut lyrics_cache.borrow_mut());
+            }
+            let options = rt.playback_options();
+            service.publish_options(
+                options.shuffle_enabled(),
+                match options.repeat_mode {
+                    sustain_app_runtime::RepeatMode::Off => "None",
+                    sustain_app_runtime::RepeatMode::One => "Track",
+                    sustain_app_runtime::RepeatMode::All => "Playlist",
+                },
+                f64::from(rt.playback_volume().get()) / 100.0,
+            );
+            // Sustain300e: un salto hecho en la ventana (barra de progreso,
+            // mini reproductor) también llega a MPRIS; el rastreador de
+            // posición detecta el salto y emite Seeked (letras del notch).
+            service.publish_playback_state(rt.playback_state());
+        });
+        command_controller.set_remote_changed(changed.clone());
+        changed(true);
+    }
     install_mpris_command_consumer(
         mpris_command_rx,
+        runtime.clone(),
+        mpris_service.clone(),
         command_controller.clone(),
         playback_changed.clone(),
         app.clone(),
@@ -397,6 +435,7 @@ pub(crate) fn build_main_window(
         playback_changed.clone(),
         artwork_changed_holder.clone(),
         &artwork_loader,
+        itunes_dj_holder.clone(),
     );
     let add_to_playlist_provider = add_to_playlist_provider(&runtime);
     let add_to_playlist_callback = add_to_playlist_callback(&command_controller);
@@ -409,6 +448,7 @@ pub(crate) fn build_main_window(
         add_to_playlist_provider.clone(),
         add_to_playlist_callback.clone(),
     )
+    .with_rating(rating_changed_callback(&command_controller))
     .with_analyze_menu(
         track_analyze_run_callback(&runtime),
         analysis_enabled_query(&runtime),
@@ -428,6 +468,7 @@ pub(crate) fn build_main_window(
         artwork_changed_holder.clone(),
         &artwork_loader,
         &sidebar,
+        itunes_dj_holder.clone(),
     );
     let playlist_context_menu = TrackRowContextMenu::new(
         playlist_context_actions,
@@ -435,6 +476,7 @@ pub(crate) fn build_main_window(
         track_context_invocation.clone(),
     )
     .with_add_to_playlist(add_to_playlist_provider, add_to_playlist_callback)
+    .with_rating(rating_changed_callback(&command_controller))
     .with_analyze_menu(
         track_analyze_run_callback(&runtime),
         analysis_enabled_query(&runtime),
@@ -459,6 +501,10 @@ pub(crate) fn build_main_window(
         window_profile,
         "Songs table populated (0 rows; hydration deferred)"
     );
+    songs_table.set_album_rating_controller(&command_controller);
+    songs_table.set_checked_changed(track_callbacks::checked_changed_callback(
+        &command_controller,
+    ));
     songs_table_holder.replace(Some(songs_table.clone()));
     let albums_view = AlbumsView::new(
         runtime.clone(),
@@ -509,6 +555,10 @@ pub(crate) fn build_main_window(
         Some(playlist_row_reorder),
         Some(playlists_inline_edit),
     );
+    playlists_table.set_album_rating_controller(&command_controller);
+    playlists_table.set_checked_changed(track_callbacks::checked_changed_callback(
+        &command_controller,
+    ));
     playlists_table_holder.replace(Some(playlists_table.clone()));
     install_queue_resort(&songs_table, &command_controller, songs_list_source);
     install_queue_resort(&playlists_table, &command_controller, playlists_list_source);
@@ -536,7 +586,10 @@ pub(crate) fn build_main_window(
     let songs_drop_overlay = gtk::Overlay::new();
     songs_drop_overlay.set_hexpand(true);
     songs_drop_overlay.set_vexpand(true);
-    songs_drop_overlay.set_child(Some(&songs_table.widget()));
+    let column_browser =
+        crate::column_browser::ColumnBrowser::new(&songs_table, &initial_ui_settings);
+    songs_table.add_column_browser_menu();
+    songs_drop_overlay.set_child(Some(&column_browser.pane));
     songs_drop_overlay.add_overlay(&songs_drop_indicator);
 
     let device_panel = DeviceSyncPanel::new(runtime.clone(), command_controller.clone());
@@ -566,7 +619,53 @@ pub(crate) fn build_main_window(
         device_panel.widget(),
         cd_import_panel.widget(),
     );
+    crate::albums::artists::install(&content_stack, &sidebar, &albums_view);
+    sustain_app_runtime::startup_trace::event("Genius: instalar vista y cache");
+    crate::genius_mixes_dialog::install(
+        &content_stack,
+        &sidebar,
+        &runtime,
+        &command_controller,
+        &artwork_loader,
+    );
+    sustain_app_runtime::startup_trace::event("Genius: instalacion terminada");
     install_albums_view_activator(&content_stack, &albums_view);
+    crate::audiobooks::install(
+        &content_stack,
+        &sidebar,
+        runtime.clone(),
+        playback_changed.clone(),
+    );
+    crate::podcasts::install(
+        &content_stack,
+        &sidebar,
+        runtime.clone(),
+        playback_changed.clone(),
+    );
+    crate::youtube_music::install(
+        &content_stack,
+        &sidebar,
+        runtime.clone(),
+        playback_changed.clone(),
+    );
+    let _video_views = crate::videos::install(
+        &content_stack,
+        &sidebar,
+        runtime.clone(),
+        command_controller.clone(),
+        artwork_loader.clone(),
+    );
+    let itunes_dj_view = crate::itunes_dj::install(crate::itunes_dj::ItunesDjInstallContext {
+        content_stack: &content_stack,
+        sidebar: &sidebar,
+        runtime: &runtime,
+        command_controller: &command_controller,
+        playback_changed: &playback_changed,
+        parent_window: &parent_window,
+        artwork_changed_holder: &artwork_changed_holder,
+        artwork_loader: &artwork_loader,
+    });
+    itunes_dj_holder.replace(Some(itunes_dj_view.clone()));
     install_duplicates_view(&content_stack, &sidebar, &duplicates_view);
     install_statistics_view_activator(&content_stack, &statistics_view);
     install_devices_section(DevicesSectionContext {
@@ -602,8 +701,13 @@ pub(crate) fn build_main_window(
         &time_zone,
     );
     install_playlists_view_activator(&playlists_refresh, &runtime, &sidebar, &current_search_text);
-    let songs_refresh =
-        SongsViewRefresh::install(&content_stack, &songs_table, &runtime, &current_search_text);
+    let songs_refresh = SongsViewRefresh::install(
+        &content_stack,
+        &songs_table,
+        &runtime,
+        &current_search_text,
+        Some(column_browser.clone()),
+    );
     sustain_profiler::profile_mark!(window_profile, "content stack + activators installed");
     let view_queues = VisibleViewQueues {
         content_stack: content_stack.clone(),
@@ -614,6 +718,7 @@ pub(crate) fn build_main_window(
         sidebar: sidebar.clone(),
         current_search_text: current_search_text.clone(),
         cd_import_panel: cd_import_panel.clone(),
+        itunes_dj_holder: itunes_dj_holder.clone(),
     };
     install_playlists_header_playback(
         &playlists_header,
@@ -643,14 +748,26 @@ pub(crate) fn build_main_window(
         &albums_view,
         &current_search_text,
         device_panel.current_device_cell(),
+        itunes_dj_holder.clone(),
     );
+    itunes_dj_view.set_summary_refresh(visible_summary_refresh.clone());
+    let browser_changed: Rc<dyn Fn()> = {
+        let songs_refresh = songs_refresh.clone();
+        let summary = visible_summary_refresh.clone();
+        Rc::new(move || {
+            songs_refresh.refresh();
+            summary();
+        })
+    };
+    column_browser.connect_changed(browser_changed.clone());
+    column_browser.install_action(app, &window, browser_changed);
     device_panel.set_summary_refresh(visible_summary_refresh.clone());
     device_panel.set_device_forgotten_callback({
         let sidebar = sidebar.clone();
         Rc::new(move || sidebar.restore_persistent_selection())
     });
     duplicates_view.set_summary_refresh(visible_summary_refresh.clone());
-    let library_views_refresh = library_views_refresh_callback(
+    let refresh_other_views = library_views_refresh_callback(
         &runtime,
         &albums_view,
         &duplicates_view,
@@ -660,10 +777,36 @@ pub(crate) fn build_main_window(
         &titlebar,
         &current_search_text,
         visible_summary_refresh.clone(),
+        itunes_dj_holder.clone(),
+    );
+    let library_views_refresh: LibraryViewsRefreshCallback = {
+        let songs_refresh = songs_refresh.clone();
+        let remote_runtime = runtime.clone();
+        let remote_service = mpris_service.clone();
+        let lyrics_cache = mpris_lyrics_cache.clone();
+        Rc::new(move || {
+            if let Some(service) = remote_service.as_deref() {
+                lyrics_cache.borrow_mut().invalidate();
+                mpris_bridge::publish_remote_catalog(
+                    &remote_runtime.borrow(),
+                    service,
+                    &mut lyrics_cache.borrow_mut(),
+                );
+            }
+            songs_refresh.browser_library_changed();
+            refresh_other_views();
+        })
+    };
+    let current_track_metadata_changed = current_track_metadata_changed_callback(
+        &runtime,
+        &now_playing,
+        mpris_service.clone(),
+        mpris_lyrics_cache.clone(),
     );
     let library_view_update = library_view_update_callback(LibraryViewUpdateContext {
         runtime: &runtime,
         songs_table: &songs_table,
+        songs_refresh: &songs_refresh,
         albums_view: &albums_view,
         duplicates_view: &duplicates_view,
         statistics_view: &statistics_view,
@@ -674,12 +817,9 @@ pub(crate) fn build_main_window(
         current_search_text: &current_search_text,
         device_panel: &device_panel,
         now_playing: &now_playing,
-        current_track_metadata_changed: current_track_metadata_changed_callback(
-            &runtime,
-            &now_playing,
-            mpris_service.clone(),
-        ),
+        current_track_metadata_changed: current_track_metadata_changed.clone(),
         queue_view_holder: queue_view_holder.clone(),
+        itunes_dj_holder: itunes_dj_holder.clone(),
     });
     artwork_changed_holder.replace(Some(artwork_changed_callback(library_view_update.clone())));
     install_metadata_writer_event_consumer(
@@ -705,7 +845,11 @@ pub(crate) fn build_main_window(
     install_analysis_progress_consumer(analysis_progress_rx, runtime.clone());
     install_online_progress_consumer(online_progress_rx, runtime.clone());
     install_library_changes_observer(&runtime, library_view_update);
-    install_track_updated_consumer(track_updated_rx, runtime.clone());
+    install_track_updated_consumer(
+        track_updated_rx,
+        runtime.clone(),
+        current_track_metadata_changed,
+    );
     install_smart_shuffle_rebuild_result_consumer(smart_shuffle_rebuild_result_rx, runtime.clone());
     install_device_plan_result_consumer(
         device_plan_result_rx,
@@ -717,6 +861,7 @@ pub(crate) fn build_main_window(
         runtime.clone(),
         sidebar.clone(),
         device_panel.clone(),
+        now_playing.clone(),
     );
     // The sidebar is now the sole navigation surface: its selection
     // chooses which content-stack page is visible (Music → SONGS_VIEW,
@@ -829,6 +974,25 @@ pub(crate) fn build_main_window(
     ));
     sidebar.set_delete_callback(sidebar_delete_callback(&command_controller, &sidebar));
     sidebar.set_tracks_drop_callback(sidebar_tracks_drop_callback(&command_controller));
+    crate::sidebar::RENAME_DEVICE.with(|slot| {
+        slot.replace(Some(crate::genius_dialog::rename_device_callback(
+            window.upcast_ref(),
+            &command_controller,
+        )))
+    });
+    crate::library_exchange::install(app, &window, &runtime, &sidebar);
+    crate::burn_cd::install(&window, &runtime);
+    crate::print_dialog::install(&window, &runtime);
+    crate::smart_json_dialog::install_window_action(
+        &window,
+        &runtime,
+        &command_controller,
+        &sidebar,
+    );
+    sidebar.set_export_smart_playlist_callback(crate::smart_json_dialog::export_callback(
+        window.upcast_ref(),
+        &runtime,
+    ));
     sidebar.set_edit_smart_playlist_callback(sidebar_edit_smart_playlist_callback(
         &window,
         &command_controller,
@@ -844,6 +1008,13 @@ pub(crate) fn build_main_window(
     let scan_requested = library_scan_requested_callback(&runtime);
     install_cd_import_requested(&cd_import_panel, &sidebar, &runtime, &playback_changed);
     let import_requested = library_import_requested_callback(&runtime);
+    // Sustain300e: revisión de la carpeta "Canciones nuevas" (fase 7).
+    crate::incoming_dialog::install_incoming_check(
+        &parent_window,
+        &runtime,
+        &command_controller,
+        import_requested.clone(),
+    );
     install_file_drop_target(&songs_drop_overlay, &songs_drop_indicator, import_requested);
     // Re-applies the Views toggles to the live UI the instant they
     // change: the sidebar's Duplicates/Statistics rows and the Now
@@ -895,6 +1066,8 @@ pub(crate) fn build_main_window(
     main_content.set_hexpand(true);
     main_content.set_vexpand(true);
     let command_controller_for_global_shortcuts = command_controller.clone();
+    let command_controller_for_genius = command_controller.clone();
+    let command_controller_for_bottom_bar = command_controller.clone();
 
     // The [cog] Settings button is the visual entry-point to Preferences
     // (the Ctrl+, accelerator is the power-user path, registered separately
@@ -925,6 +1098,15 @@ pub(crate) fn build_main_window(
     );
     status_bar.install_sidebar_collapse_toggle(collapse_controller.toggle_widget());
     status_bar.install_settings_button(settings_button);
+    // Sustain300e: +, aleatorio, repetir y ilustración en la barra inferior.
+    for widget in crate::bottom_controls::build(
+        &command_controller_for_bottom_bar,
+        &runtime,
+        &sidebar,
+        &now_playing,
+    ) {
+        status_bar.install_control(widget);
+    }
 
     let albums_view_for_reveal = albums_view.clone();
     let sidebar_for_show_album = sidebar.clone();
@@ -968,7 +1150,21 @@ pub(crate) fn build_main_window(
     // under it blurred (#316); each view's main scroller carries
     // `STATUS_BAR_INSET` so its last row can scroll clear of the bar.
     let content_layer = gtk::Overlay::new();
-    content_layer.set_child(Some(&content_area));
+    let workspace = crate::genius_sidebar::install(
+        &content_area,
+        &titlebar.genius_toggle,
+        &runtime,
+        &command_controller_for_genius,
+        &artwork_loader,
+        initial_ui_settings.genius_sidebar_visible,
+    );
+    content_layer.set_child(Some(&workspace));
+    // Sustain300e: el panel Parecidas solo se muestra en vistas con canciones.
+    content_stack.connect_visible_child_name_notify(|stack| {
+        crate::genius_sidebar::set_view_allowed(crate::genius_sidebar::view_allows_panel(
+            stack.visible_child_name().as_deref(),
+        ));
+    });
     let status_bar_layer = BackdropBlur::new(&status_bar.widget(), &content_area);
     status_bar_layer.set_valign(gtk::Align::End);
     content_layer.add_overlay(&status_bar_layer);
@@ -1000,10 +1196,11 @@ pub(crate) fn build_main_window(
     let runtime_for_close = runtime.clone();
     let sidebar_for_close = sidebar.clone();
     let collapse_controller_for_close = collapse_controller.clone();
-    // The window's views listen to the time zone while it is open.
-    let time_zone_for_close = time_zone.clone();
+    // Sustain300e: cerrar oculta; los monitores deben seguir vivos al recuperarla.
+    let time_zone_for_shutdown = time_zone.clone();
+    app.connect_shutdown(move |_| time_zone_for_shutdown.stop());
+    let browser_for_close = column_browser.clone();
     window.connect_close_request(move |window| {
-        time_zone_for_close.stop();
         songs_table_for_close.flush_pending_edits();
         playlists_table_for_close.flush_pending_edits();
         duplicates_view_for_close.flush_pending_edits();
@@ -1016,7 +1213,7 @@ pub(crate) fn build_main_window(
         // line to stderr rather than silently dropping it, and never block
         // the close on a settings write.
         let current_ui = runtime_for_close.borrow().settings().ui.clone();
-        let ui_to_save = ui_settings_from_widgets(
+        let mut ui_to_save = ui_settings_from_widgets(
             window,
             &titlebar_for_close,
             &sidebar_for_close,
@@ -1024,12 +1221,14 @@ pub(crate) fn build_main_window(
             collapse_controller_for_close.expanded_width(),
             &current_ui,
         );
+        browser_for_close.save_into(&mut ui_to_save);
         if let Err(error) = runtime_for_close.borrow_mut().save_ui_settings(ui_to_save) {
             eprintln!("sustain: failed to persist UI state on close: {error:?}");
         }
         glib::Propagation::Proceed
     });
 
+    crate::genius_updater::install(&runtime, &window);
     sustain_profiler::profile_mark!(window_profile, "widgets assembled");
     BuiltMainWindow {
         window,
@@ -1091,10 +1290,21 @@ impl DeferredStartup {
                 populate_devices();
                 // Restored mirror retries can parse audio tags and
                 // garbage-collect external artwork blobs.
-                resume_pending_metadata_writes();
+                // Sustain300e: los reintentos autom?ticos esperan al reposo inicial.
+                crate::startup_maintenance::defer(
+                    "etiquetas pendientes",
+                    resume_pending_metadata_writes,
+                );
                 if runtime.borrow().library_hydration_state() == crate::LibraryHydrationState::Ready
                 {
-                    maybe_auto_resume_library_consolidation(&runtime, &consolidation_requested);
+                    let background_runtime = runtime.clone();
+                    crate::startup_maintenance::defer("analisis y consolidacion", move || {
+                        crate::start_background_schedulers(&mut background_runtime.borrow_mut());
+                        maybe_auto_resume_library_consolidation(
+                            &background_runtime,
+                            &consolidation_requested,
+                        );
+                    });
                     install_smart_shuffle_launch_rebuild(&runtime);
                 }
             }
@@ -1116,6 +1326,7 @@ impl DeferredStartup {
             first_idle_startup,
             post_hydration_startup,
         } = self;
+        sustain_app_runtime::startup_trace::event("ventana lista; cargar biblioteca");
         first_idle_startup();
         if !runtime.borrow_mut().start_library_hydration()
             && let Some(callback) = post_hydration_startup.borrow_mut().take()
@@ -1206,6 +1417,64 @@ fn install_devices_section(context: DevicesSectionContext<'_>) {
         }));
     }
     {
+        // Sustain300e: soltar canciones o listas sobre un dispositivo en la barra lateral.
+        let runtime = runtime.clone();
+        let device_panel = device_panel.clone();
+        sidebar.set_device_drop_callback(Rc::new(
+            move |connected: ConnectedDevice, payload: String| {
+                let track_ids = if let Some(ids) = crate::sidebar::parse_tracks_payload(&payload) {
+                    ids
+                } else if let Some(item) = crate::sidebar::parse_drag_payload(&payload) {
+                    runtime
+                        .borrow()
+                        .playlist_item_track_ids(item)
+                        .unwrap_or_default()
+                } else {
+                    return;
+                };
+                if track_ids.is_empty() {
+                    return;
+                }
+                let manual = runtime.borrow().device_manual_manage(&connected.id);
+                if !manual {
+                    runtime.borrow_mut().push_ephemeral_notification(
+                        sustain_app_runtime::NotificationCategory::DeviceSync,
+                        sustain_app_runtime::NotificationSeverity::Info,
+                        gettext(
+                            "Enable 'Manually manage music' on this device to drag songs to it.",
+                        ),
+                    );
+                    return;
+                }
+                let added = runtime
+                    .borrow_mut()
+                    .add_device_manual_tracks(&connected.id, &track_ids);
+                device_panel.refresh_if_showing(&connected.id);
+                let message = if added > 0 {
+                    tr_format!(
+                        sustain_i18n::ngettext(
+                            "Added {count} song to {device}. Click Apply to sync.",
+                            "Added {count} songs to {device}. Click Apply to sync.",
+                            sustain_i18n::plural_count(added)
+                        ),
+                        count = added,
+                        device = connected.label
+                    )
+                } else {
+                    tr_format!(
+                        gettext("Those songs are already queued for {device}."),
+                        device = connected.label
+                    )
+                };
+                runtime.borrow_mut().push_ephemeral_notification(
+                    sustain_app_runtime::NotificationCategory::DeviceSync,
+                    sustain_app_runtime::NotificationSeverity::Info,
+                    message,
+                );
+            },
+        ));
+    }
+    {
         let content_stack = content_stack.clone();
         let cd_import_panel = cd_import_panel.clone();
         let runtime = runtime.clone();
@@ -1224,6 +1493,12 @@ fn install_devices_section(context: DevicesSectionContext<'_>) {
     {
         let runtime = runtime.clone();
         sidebar.set_device_eject_callback(Rc::new(move |device: ConnectedDevice| {
+            eject_usb_device(&device, &runtime);
+        }));
+    }
+    {
+        let runtime = runtime.clone();
+        device_panel.set_device_eject_callback(Rc::new(move |device: ConnectedDevice| {
             eject_usb_device(&device, &runtime);
         }));
     }
@@ -1369,6 +1644,8 @@ fn install_devices_section(context: DevicesSectionContext<'_>) {
         });
     }
 
+    // Sustain300e: "Cambiar nombre" redibuja la sección de dispositivos.
+    crate::sidebar::REFRESH_DEVICES.with(|slot| slot.replace(Some(refresh_devices.clone())));
     let volume_monitor = gio::VolumeMonitor::get();
     {
         let refresh_devices = refresh_devices.clone();
@@ -1464,19 +1741,42 @@ fn eject_usb_device(device: &ConnectedDevice, runtime: &SharedRuntime) {
     };
 
     let runtime = runtime.clone();
+    let name = device.label.clone();
+    // Sustain300e: bloquear expulsión durante música/Info y nuevas escrituras mientras GIO expulsa.
+    if !runtime.borrow_mut().begin_device_eject() {
+        runtime.borrow_mut().push_ephemeral_notification(
+            sustain_app_runtime::NotificationCategory::DeviceSync,
+            sustain_app_runtime::NotificationSeverity::Warning,
+            gettext("A device sync or eject is already running."),
+        );
+        return;
+    }
     if mount.can_eject() {
         mount.eject_with_operation(
             gio::MountUnmountFlags::NONE,
             Some(&gio::MountOperation::new()),
             gio::Cancellable::NONE,
             move |result| {
-                if result.is_err() {
-                    runtime.borrow_mut().push_ephemeral_notification(
-                        sustain_app_runtime::NotificationCategory::DeviceSync,
+                runtime.borrow_mut().finish_device_eject();
+                let (severity, text) = if result.is_err() {
+                    (
                         sustain_app_runtime::NotificationSeverity::Warning,
                         gettext("Could not eject the device."),
-                    );
-                }
+                    )
+                } else {
+                    (
+                        sustain_app_runtime::NotificationSeverity::Info,
+                        tr_format!(
+                            gettext("“{name}” can be disconnected now."),
+                            name = name.clone()
+                        ),
+                    )
+                };
+                runtime.borrow_mut().push_ephemeral_notification(
+                    sustain_app_runtime::NotificationCategory::DeviceSync,
+                    severity,
+                    text,
+                );
             },
         );
     } else if mount.can_unmount() {
@@ -1485,6 +1785,7 @@ fn eject_usb_device(device: &ConnectedDevice, runtime: &SharedRuntime) {
             Some(&gio::MountOperation::new()),
             gio::Cancellable::NONE,
             move |result| {
+                runtime.borrow_mut().finish_device_eject();
                 if result.is_err() {
                     runtime.borrow_mut().push_ephemeral_notification(
                         sustain_app_runtime::NotificationCategory::DeviceSync,
@@ -1495,6 +1796,7 @@ fn eject_usb_device(device: &ConnectedDevice, runtime: &SharedRuntime) {
             },
         );
     } else {
+        runtime.borrow_mut().finish_device_eject();
         runtime.borrow_mut().push_ephemeral_notification(
             sustain_app_runtime::NotificationCategory::DeviceSync,
             sustain_app_runtime::NotificationSeverity::Warning,
@@ -1727,6 +2029,24 @@ fn ui_settings_from_widgets(
         },
         sidebar_collapsed,
         sidebar_width: Some(sidebar_width),
+        mini_player_width: current.mini_player_width,
+        mini_player_height: current.mini_player_height,
+        albums_cover_flow: current.albums_cover_flow,
+        device_convert_kbps: current.device_convert_kbps.clone(),
+        device_manual_manage: current.device_manual_manage.clone(),
+        device_manual_tracks: current.device_manual_tracks.clone(),
+        device_photos_folder: current.device_photos_folder.clone(),
+        device_sync_movies: current.device_sync_movies.clone(),
+        device_sync_unwatched_tv_shows: current.device_sync_unwatched_tv_shows.clone(),
+        device_voiceover_enabled: current.device_voiceover_enabled.clone(),
+        device_voiceover_language: current.device_voiceover_language.clone(),
+        device_disk_use: current.device_disk_use.clone(),
+        device_volume_limit: current.device_volume_limit.clone(),
+        device_sync_options: current.device_sync_options.clone(),
+        cover_flow_height: current.cover_flow_height,
+        column_browser_visible: current.column_browser_visible,
+        genius_sidebar_visible: crate::genius_sidebar::is_visible(current.genius_sidebar_visible),
+        column_browser_height: current.column_browser_height,
         library_section_collapsed: sidebar.library_section_collapsed(),
         playlists_section_collapsed: sidebar.playlists_section_collapsed(),
         // View-preference toggles are set in the Views tab, not derived
@@ -1764,6 +2084,7 @@ fn library_views_refresh_callback(
     titlebar: &Titlebar,
     current_search_text: &Rc<RefCell<String>>,
     visible_summary_refresh: VisibleSummaryRefreshCallback,
+    itunes_dj_holder: Rc<RefCell<Option<crate::itunes_dj::ItunesDjView>>>,
 ) -> LibraryViewsRefreshCallback {
     let runtime = runtime.clone();
     let albums_view = albums_view.clone();
@@ -1785,6 +2106,9 @@ fn library_views_refresh_callback(
         // next visit), so a scan/import does not pay for an off-screen
         // rebuild.
         statistics_view.refresh_if_visible();
+        if let Some(itunes_dj) = itunes_dj_holder.borrow().as_ref() {
+            itunes_dj.on_library_changed();
+        }
         // A scan leaves the playlist tree alone but can change any
         // playlist's rows (tracks gone, smart rules newly matching).
         let search_text = current_search_text.borrow().clone();
@@ -1815,6 +2139,7 @@ fn visible_summary_refresh_callback(
     albums_view: &AlbumsView,
     current_search_text: &Rc<RefCell<String>>,
     current_device: Rc<RefCell<Option<ConnectedDevice>>>,
+    itunes_dj_holder: Rc<RefCell<Option<crate::itunes_dj::ItunesDjView>>>,
 ) -> VisibleSummaryRefreshCallback {
     let runtime = runtime.clone();
     let content_stack = content_stack.clone();
@@ -1852,6 +2177,11 @@ fn visible_summary_refresh_callback(
             Some(DUPLICATES_VIEW) => duplicates_view.summary(),
             // The albums the grid admits, which its own filter decides.
             Some(ALBUMS_VIEW) => albums_view.summary(),
+            Some(ITUNES_DJ_VIEW) => itunes_dj_holder
+                .borrow()
+                .as_ref()
+                .map(|dj| dj.summary())
+                .unwrap_or_default(),
             // The other library pages: the library under the current
             // search, summed without building its rows.
             _ => {
@@ -2027,8 +2357,30 @@ fn runtime_library_table_rows(
         .library_tracks()
         .iter()
         .filter(|track| normalized.is_empty() || runtime.search_matches(track.id, &normalized))
-        .map(|track| TrackTableRow::from_track(track, honor_sort_tags))
+        .map(|track| {
+            TrackTableRow::from_track(track, honor_sort_tags)
+                .with_album_rating(runtime.album_rating(&track.metadata))
+        })
         .collect()
+}
+
+/// Sustain300e: las ventanas secundarias (Preferencias, editores, diálogos)
+/// se crean sin `application` y GNOME las veía con el wm_class "sustain" en
+/// vez del id de la app. Toda ventana nueva sin aplicación se une a la de
+/// Sustain, así comparten id, icono y reglas del sistema.
+fn adopt_dialogs_into_application(app: &gtk::Application) {
+    let toplevels = gtk::Window::toplevels();
+    let app = app.downgrade();
+    toplevels.connect_items_changed(move |list, position, _removed, added| {
+        let Some(app) = app.upgrade() else { return };
+        for index in position..position + added {
+            if let Some(window) = list.item(index).and_downcast::<gtk::Window>()
+                && window.application().is_none()
+            {
+                window.set_application(Some(&app));
+            }
+        }
+    });
 }
 
 fn install_app_icon() {

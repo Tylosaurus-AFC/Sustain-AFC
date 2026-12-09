@@ -3,7 +3,7 @@
 
 use std::{path::Path, time::SystemTime};
 
-use sustain_app_runtime::{Bpm, CollationKey, Track, TrackId, effective_sort_key};
+use sustain_app_runtime::{Bpm, CollationKey, ContentAdvisory, Track, TrackId, effective_sort_key};
 
 use crate::util::non_empty_text;
 
@@ -59,7 +59,10 @@ pub(crate) struct TrackTableRow {
     pub(crate) artist: String,
     pub(crate) album: String,
     pub(crate) genre: String,
+    pub(crate) checked: bool,
     pub(crate) has_lyrics: bool,
+    /// Sustain300e: marca de contenido explícito («E» / «C») junto al nombre.
+    pub(crate) content_advisory: ContentAdvisory,
     /// Effective sort keys for the text columns, resolved at row-build
     /// time from the track's "sort as" tags and the live
     /// honor-sort-tags preference (issue #13), then built into a
@@ -78,6 +81,7 @@ pub(crate) struct TrackTableRow {
     pub(super) file_type: AudioFileType,
     pub(crate) duration_seconds: u64,
     pub(crate) rating: u8,
+    pub(crate) album_rating: sustain_app_runtime::AlbumRating,
     pub(crate) plays: u64,
     pub(crate) skips: u64,
     pub(crate) last_played: Option<SystemTime>,
@@ -151,7 +155,9 @@ impl TrackTableRow {
             artist,
             album,
             genre,
+            checked: track.checked,
             has_lyrics: track.has_lyrics(),
+            content_advisory: track.metadata.content_advisory,
             track_name_sort_key,
             artist_sort_key,
             album_sort_key,
@@ -163,6 +169,7 @@ impl TrackTableRow {
             file_type: AudioFileType::from_path(track.location.path()),
             duration_seconds: Self::duration_seconds_of(track),
             rating: track.rating.stars(),
+            album_rating: Default::default(),
             plays: track.statistics.play_count,
             skips: track.statistics.skip_count,
             last_played: track.statistics.last_played_at,
@@ -173,6 +180,11 @@ impl TrackTableRow {
             is_missing: track.location.is_missing(),
             placement: RowPlacement::default(),
         }
+    }
+
+    pub(crate) fn with_album_rating(mut self, rating: sustain_app_runtime::AlbumRating) -> Self {
+        self.album_rating = rating;
+        self
     }
 
     pub(crate) fn with_playlist_position(mut self, playlist_position: Option<u32>) -> Self {
@@ -223,7 +235,9 @@ impl TrackTableRow {
             artist: String::new(),
             album: String::new(),
             genre: String::new(),
+            checked: true,
             has_lyrics: false,
+            content_advisory: ContentAdvisory::None,
             track_name_sort_key: CollationKey::new(&format!("Track {id}")),
             artist_sort_key: CollationKey::default(),
             album_sort_key: CollationKey::default(),
@@ -235,6 +249,7 @@ impl TrackTableRow {
             file_type: AudioFileType::Unknown,
             duration_seconds: 0,
             rating: 0,
+            album_rating: Default::default(),
             plays: 0,
             skips: 0,
             last_played: None,
@@ -242,6 +257,60 @@ impl TrackTableRow {
             date_added: None,
             track_number: None,
             file_size_bytes: 0,
+            is_missing: false,
+            placement: RowPlacement::default(),
+        }
+    }
+}
+
+impl TrackTableRow {
+    /// Sustain300e: construye una fila de tabla de canciones a partir de una pista
+    /// leída directamente del catálogo real del iPod (`iTunesDB` / `iTunesCDB`).
+    pub(crate) fn from_device_track(
+        track: &sustain_ipod::DeviceTrack,
+        library_track_id: Option<TrackId>,
+    ) -> Self {
+        let track_name = if track.title.is_empty() {
+            sustain_i18n::gettext("Untitled")
+        } else {
+            track.title.clone()
+        };
+        let artist = track.artist.clone();
+        let album = track.album.clone();
+        let genre = track.genre.clone();
+        let track_name_sort_key = CollationKey::new(&track_name.to_lowercase());
+        let artist_sort_key = CollationKey::new(&artist.to_lowercase());
+        let album_sort_key = CollationKey::new(&album.to_lowercase());
+        let genre_sort_key = CollationKey::new(&genre.to_lowercase());
+        let file_type = AudioFileType::from_path(Path::new(&track.path.replace(':', "/")));
+        Self {
+            track_id: library_track_id,
+            track_name,
+            artist,
+            album,
+            genre,
+            checked: true,
+            has_lyrics: false,
+            content_advisory: ContentAdvisory::None,
+            track_name_sort_key,
+            artist_sort_key,
+            album_sort_key,
+            genre_sort_key,
+            year: track.year,
+            bpm: None,
+            music_key: None,
+            bitrate_kbps: track.bitrate_kbps,
+            file_type,
+            duration_seconds: u64::from(track.duration_ms / 1000),
+            rating: track.rating_stars,
+            album_rating: Default::default(),
+            plays: u64::from(track.plays),
+            skips: u64::from(track.skips),
+            last_played: None,
+            last_skipped: None,
+            date_added: None,
+            track_number: track.track_number,
+            file_size_bytes: u64::from(track.size_bytes),
             is_missing: false,
             placement: RowPlacement::default(),
         }
@@ -279,6 +348,7 @@ mod tests {
             statistics: PlayStatistics::default(),
             file_size_bytes: None,
             has_embedded_artwork: None,
+            checked: true,
             file_modified_at: None,
         };
 

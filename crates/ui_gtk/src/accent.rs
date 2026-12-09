@@ -42,7 +42,7 @@ pub(crate) fn install_accent_css() {
     gtk::style_context_add_provider_for_display(
         &display,
         &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
     provider.load_from_string(&accent_css(palette_for(settings.as_ref())));
 
@@ -143,6 +143,14 @@ fn accent_css(palette: AccentPalette) -> String {
 
         .track-table-status-playing {{
             color: {background};
+        }}
+
+        /* Sustain300e: las gráficas y cifras siguen el acento de la biblioteca. */
+        .statistics-chart,
+        .statistics-vbar,
+        .statistics-big-number,
+        .statistics-rank-num {{
+            color: mix({background}, @theme_fg_color, 0.4);
         }}
 
         columnview.track-table listview row:selected,

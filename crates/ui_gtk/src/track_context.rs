@@ -111,8 +111,16 @@ struct RetrieveMenu {
 pub(crate) enum TrackContextActionId {
     PlayNext,
     AddToQueue,
+    PlayInItunesDj,
+    PlayNextInItunesDj,
+    AddToItunesDj,
+    StartGenius,
+    CheckSelection,
+    UncheckSelection,
     GetInfo,
     CopyFiles,
+    CreateAac,
+    CreateMp3,
     ShowInFolder,
     ShowAlbum,
     LookUpOnDiscogs,
@@ -127,8 +135,16 @@ impl TrackContextActionId {
         match self {
             Self::PlayNext => "play-next",
             Self::AddToQueue => "add-to-queue",
+            Self::PlayInItunesDj => "play-in-itunes-dj",
+            Self::PlayNextInItunesDj => "play-next-in-itunes-dj",
+            Self::AddToItunesDj => "add-to-itunes-dj",
+            Self::CheckSelection => "check-selection",
+            Self::UncheckSelection => "uncheck-selection",
+            Self::StartGenius => "start-genius",
             Self::GetInfo => "get-info",
             Self::CopyFiles => "copy-files",
+            Self::CreateAac => "create-aac",
+            Self::CreateMp3 => "create-mp3",
             Self::ShowInFolder => "show-in-folder",
             Self::ShowAlbum => "show-album",
             Self::LookUpOnDiscogs => "look-up-on-discogs",
@@ -154,8 +170,7 @@ impl TrackContextActionId {
 
 /// Visual grouping inside the popover. Sections render in the order
 /// declared below, with a horizontal separator drawn between any two
-/// adjacent non-empty groups. The "Add to Playlist" submenu button (when
-/// present) is treated as an implicit first group above `Queue`.
+/// adjacent non-empty groups. Playlist destinations belong to navigation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum TrackContextActionSection {
     /// Playback queue manipulation: Play Next, Add to Queue.
@@ -227,6 +242,26 @@ pub(crate) struct TrackContextAction {
 }
 
 impl TrackContextAction {
+    // Sustain300e: convertir una selección en archivos nuevos.
+    pub(crate) fn create_version(aac: bool, callback: TrackActionCallback) -> Self {
+        Self {
+            id: if aac {
+                TrackContextActionId::CreateAac
+            } else {
+                TrackContextActionId::CreateMp3
+            },
+            label: if aac {
+                gettext("Create AAC Version")
+            } else {
+                gettext("Create MP3 Version")
+            },
+            section: TrackContextActionSection::Files,
+            selection: TrackSelectionRequirement::AtLeastOne,
+            confirmation: TrackActionConfirmation::None,
+            visibility: None,
+            callback,
+        }
+    }
     pub(crate) fn play_next(
         callback: TrackActionCallback,
         visibility: TrackActionVisibility,
@@ -253,6 +288,77 @@ impl TrackContextAction {
             selection: TrackSelectionRequirement::AtLeastOne,
             confirmation: TrackActionConfirmation::None,
             visibility: Some(visibility),
+            callback,
+        }
+    }
+
+    /// Sustain300e: acciones de menú contextual para iTunes DJ.
+    pub(crate) fn play_in_itunes_dj(callback: TrackActionCallback) -> Self {
+        Self {
+            id: TrackContextActionId::PlayInItunesDj,
+            label: gettext("Play in iTunes DJ"),
+            section: TrackContextActionSection::Queue,
+            selection: TrackSelectionRequirement::Single,
+            confirmation: TrackActionConfirmation::None,
+            visibility: None,
+            callback,
+        }
+    }
+
+    pub(crate) fn play_next_in_itunes_dj(callback: TrackActionCallback) -> Self {
+        Self {
+            id: TrackContextActionId::PlayNextInItunesDj,
+            label: gettext("Play Next in iTunes DJ"),
+            section: TrackContextActionSection::Queue,
+            selection: TrackSelectionRequirement::AtLeastOne,
+            confirmation: TrackActionConfirmation::None,
+            visibility: None,
+            callback,
+        }
+    }
+
+    pub(crate) fn add_to_itunes_dj(callback: TrackActionCallback) -> Self {
+        Self {
+            id: TrackContextActionId::AddToItunesDj,
+            label: gettext("Add to iTunes DJ"),
+            section: TrackContextActionSection::Queue,
+            selection: TrackSelectionRequirement::AtLeastOne,
+            confirmation: TrackActionConfirmation::None,
+            visibility: None,
+            callback,
+        }
+    }
+
+    /// Sustain300e: lista Genius a partir de una canción (docs/GENIUS.md).
+    pub(crate) fn start_genius(callback: TrackActionCallback) -> Self {
+        Self {
+            id: TrackContextActionId::StartGenius,
+            label: gettext("Start Genius"),
+            section: TrackContextActionSection::Queue,
+            selection: TrackSelectionRequirement::Single,
+            confirmation: TrackActionConfirmation::None,
+            visibility: None,
+            callback,
+        }
+    }
+
+    // Sustain300e: mismas acciones para una canción y para una selección.
+    pub(crate) fn checked(checked: bool, callback: TrackActionCallback) -> Self {
+        Self {
+            id: if checked {
+                TrackContextActionId::CheckSelection
+            } else {
+                TrackContextActionId::UncheckSelection
+            },
+            label: if checked {
+                gettext("Check Selection")
+            } else {
+                gettext("Uncheck Selection")
+            },
+            section: TrackContextActionSection::Info,
+            selection: TrackSelectionRequirement::AtLeastOne,
+            confirmation: TrackActionConfirmation::None,
+            visibility: None,
             callback,
         }
     }
@@ -417,15 +523,36 @@ pub(crate) struct TrackRowContextMenu {
     analyze: Option<AnalyzeMenu>,
     retrieve: Option<RetrieveMenu>,
     invocation_state: TrackContextInvocationState,
+    rating_changed: Option<crate::track_table::RatingChangedCallback>,
+    print_album: Option<crate::print_dialog::PrintAlbumRequest>,
 }
 
 impl TrackRowContextMenu {
+    pub(crate) fn with_print_album(
+        mut self,
+        request: crate::print_dialog::PrintAlbumRequest,
+    ) -> Self {
+        self.print_album = Some(request);
+        self
+    }
+
+    // Sustain300e: valorar toda la seleccion desde el menu, tambien en albumes.
+    pub(crate) fn with_rating(
+        mut self,
+        callback: crate::track_table::RatingChangedCallback,
+    ) -> Self {
+        self.rating_changed = Some(callback);
+        self
+    }
+
     pub(crate) fn new(
         actions: TrackContextActionSet,
         parent_window: gtk::Window,
         invocation_state: TrackContextInvocationState,
     ) -> Self {
         Self {
+            rating_changed: None,
+            print_album: None,
             actions,
             parent_window,
             add_to_playlist: None,
@@ -535,6 +662,7 @@ impl TrackRowContextMenu {
             .as_ref()
             .insert_action_group(&local_action_group, Some(&action_group));
         let popover = track_context_popover();
+        popover.add_css_class("itunes-context-menu");
         popover.set_has_arrow(false);
         popover.set_parent(popover_parent.as_ref());
         // GtkPopoverMenu builds its tracker when the model is installed. Do
@@ -597,18 +725,6 @@ impl TrackRowContextMenu {
         invocation: &TrackActionInvocation,
     ) -> gio::Menu {
         let root = gio::Menu::new();
-        if let Some(add) = &self.add_to_playlist {
-            root.append_submenu(
-                Some(&gettext("Add to Playlist\u{2026}")),
-                &add_to_playlist_submenu_model(
-                    add,
-                    action_group,
-                    local_action_group,
-                    &invocation.selected_track_ids,
-                ),
-            );
-        }
-
         let available: Vec<&TrackContextAction> = self
             .actions
             .available_actions(&invocation.selected_track_ids)
@@ -625,17 +741,81 @@ impl TrackRowContextMenu {
             }
 
             let group = gio::Menu::new();
+            let versions = gio::Menu::new();
             for action in available
                 .iter()
                 .copied()
                 .filter(|action| action.section == section)
             {
                 self.append_action_item(
-                    &group,
+                    if matches!(
+                        action.id,
+                        TrackContextActionId::CreateAac | TrackContextActionId::CreateMp3
+                    ) {
+                        &versions
+                    } else {
+                        &group
+                    },
                     action_group,
                     local_action_group,
                     action,
                     invocation,
+                );
+            }
+            if versions.n_items() > 0 {
+                group.append_submenu(Some(&gettext("Create Version")), &versions);
+            }
+            if section == TrackContextActionSection::Info
+                && let Some(callback) = &self.rating_changed
+            {
+                let ratings = gio::Menu::new();
+                for stars in 0..=5 {
+                    let callback = callback.clone();
+                    let ids = invocation.selected_track_ids.clone();
+                    let name = format!("rate-{stars}");
+                    add_local_action(action_group, &name, true, move || {
+                        for id in &ids {
+                            callback(*id, sustain_app_runtime::Rating::new(stars).expect("0 a 5"));
+                        }
+                    });
+                    ratings.append(
+                        Some(&if stars == 0 {
+                            gettext("Unrated")
+                        } else {
+                            "\u{2605}".repeat(stars as usize)
+                        }),
+                        Some(&format!("{local_action_group}.{name}")),
+                    );
+                }
+                group.append_submenu(Some(&gettext("Rating")), &ratings);
+            }
+            if section == TrackContextActionSection::Navigate
+                && let Some(add) = &self.add_to_playlist
+            {
+                group.append_submenu(
+                    Some(&gettext("Add to Playlist\u{2026}")),
+                    &add_to_playlist_submenu_model(
+                        add,
+                        action_group,
+                        local_action_group,
+                        &invocation.selected_track_ids,
+                    ),
+                );
+            }
+            if section == TrackContextActionSection::Files
+                && let Some(request) = &self.print_album
+            {
+                let request = request.clone();
+                add_local_action(action_group, "print-album", true, move || {
+                    crate::print_dialog::PRINT_ALBUM.with(|slot| {
+                        if let Some(callback) = slot.borrow().as_ref() {
+                            callback(request.clone());
+                        }
+                    });
+                });
+                group.append(
+                    Some(&gettext("Print\u{2026}")),
+                    Some(&format!("{local_action_group}.print-album")),
                 );
             }
             if group.n_items() == 0 {
@@ -663,10 +843,20 @@ impl TrackRowContextMenu {
                 run_context_action(&action_for_run, &parent, invocation.clone())
             });
         }
-        menu.append(
+        let item = gio::MenuItem::new(
             Some(&action.label),
             Some(&action.id.detailed_action(local_action_group)),
         );
+        // Sustain300e: mostrar unicamente atajos registrados en shortcuts.rs.
+        let accel = match action.id {
+            TrackContextActionId::GetInfo => Some("<Primary>i"),
+            TrackContextActionId::ShowInFolder => Some("<Primary>r"),
+            _ => None,
+        };
+        if let Some(accel) = accel {
+            item.set_attribute_value("accel", Some(&accel.to_variant()));
+        }
+        menu.append_item(&item);
     }
 
     fn background_submenu_section(
@@ -949,6 +1139,25 @@ fn remove_from_library_confirmation_detail(count: usize) -> String {
     )
 }
 
+// Sustain300e: el mismo gesto contextual para raton y pulsacion tactil larga.
+pub(crate) fn connect_context_gestures(
+    widget: &impl IsA<gtk::Widget>,
+    callback: impl Fn(&gtk::Gesture, f64, f64) + 'static,
+) {
+    let callback = Rc::new(callback);
+    let click = gtk::GestureClick::new();
+    click.set_button(gdk::BUTTON_SECONDARY);
+    click.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let clicked = callback.clone();
+    click.connect_pressed(move |gesture, _, x, y| clicked(gesture.upcast_ref(), x, y));
+    widget.add_controller(click);
+    let touch = gtk::GestureLongPress::new();
+    touch.set_touch_only(true);
+    touch.set_propagation_phase(gtk::PropagationPhase::Capture);
+    touch.connect_pressed(move |gesture, x, y| callback(gesture.upcast_ref(), x, y));
+    widget.add_controller(touch);
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -968,6 +1177,92 @@ mod tests {
         add_to_playlist_submenu_model, remove_from_library_confirmation_detail,
         track_context_popover, trash_confirmation_detail,
     };
+
+    #[test]
+    fn rating_menu_updates_every_selected_track_and_queue_stays_first() {
+        crate::test_support::with_gtk(|| {
+            let calls = Rc::new(RefCell::new(Vec::new()));
+            let recorded = calls.clone();
+            let window = gtk::Window::new();
+            let menu = TrackRowContextMenu::new(
+                TrackContextActionSet::new(vec![TrackContextAction::play_next(
+                    no_op_callback(),
+                    Rc::new(|_| true),
+                )]),
+                window.clone(),
+                TrackContextInvocationState::default(),
+            )
+            .with_rating(Rc::new(move |id, rating| {
+                recorded.borrow_mut().push((id, rating.stars()));
+                true
+            }));
+            let group = gio::SimpleActionGroup::new();
+            let ids = vec![track_id(1), track_id(2)];
+            let model = menu.menu_model(
+                &group,
+                "test",
+                &TrackActionInvocation {
+                    selected_track_ids: ids.clone(),
+                    displayed_track_ids: ids.clone(),
+                },
+            );
+            let first = model.item_link(0, "section").expect("cola primero");
+            assert_eq!(
+                first
+                    .item_attribute_value(0, "label", None)
+                    .and_then(|v| v.get::<String>()),
+                Some("Play Next".into())
+            );
+            group.activate_action("rate-4", None);
+            assert_eq!(*calls.borrow(), vec![(ids[0], 4), (ids[1], 4)]);
+            group.activate_action("rate-0", None);
+            assert_eq!(&calls.borrow()[2..], &[(ids[0], 0), (ids[1], 0)]);
+            window.destroy();
+        });
+    }
+
+    #[test]
+    fn create_version_submenu_preserves_multiple_selection() {
+        crate::test_support::with_gtk(|| {
+            let chosen = Rc::new(RefCell::new(Vec::new()));
+            let chosen_for_callback = chosen.clone();
+            let actions = TrackContextActionSet::new(vec![
+                TrackContextAction::create_version(
+                    true,
+                    Rc::new(move |invocation| {
+                        chosen_for_callback.replace(invocation.selected_track_ids);
+                    }),
+                ),
+                TrackContextAction::create_version(false, no_op_callback()),
+            ]);
+            let window = gtk::Window::new();
+            let menu = TrackRowContextMenu::new(
+                actions,
+                window.clone(),
+                TrackContextInvocationState::default(),
+            );
+            let group = gio::SimpleActionGroup::new();
+            let ids = vec![track_id(1), track_id(2)];
+            let model = menu.menu_model(
+                &group,
+                "versions",
+                &TrackActionInvocation {
+                    selected_track_ids: ids.clone(),
+                    displayed_track_ids: ids.clone(),
+                },
+            );
+            let section = model
+                .item_link(0, gio::MENU_LINK_SECTION)
+                .expect("sección de archivos");
+            let submenu = section
+                .item_link(0, gio::MENU_LINK_SUBMENU)
+                .expect("Crear versión");
+            assert_eq!(submenu.n_items(), 2);
+            group.activate_action("create-aac", None);
+            assert_eq!(*chosen.borrow(), ids);
+            window.destroy();
+        });
+    }
 
     #[test]
     fn single_track_trash_confirmation_detail_uses_singular_phrasing() {

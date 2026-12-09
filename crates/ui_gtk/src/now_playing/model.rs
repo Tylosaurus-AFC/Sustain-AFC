@@ -11,6 +11,8 @@ use crate::util::non_empty_text;
 /// disc track's title as a rip would tag it.
 pub(super) fn item_title(item: &NowPlayingItem) -> String {
     match item {
+        NowPlayingItem::Podcast(track) => track.episode.title.clone(),
+        NowPlayingItem::YoutubeMusic(track) => track.entry.title.clone(),
         NowPlayingItem::Library(track) => crate::util::display_title(track),
         NowPlayingItem::AudioCd(track) => track.metadata.title.clone().unwrap_or_default(),
     }

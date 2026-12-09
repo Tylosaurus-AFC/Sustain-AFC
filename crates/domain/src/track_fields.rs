@@ -57,7 +57,11 @@ impl TrackFields {
     pub const FILE: Self = Self(1 << 27);
     /// Whether the file embeds artwork.
     pub const EMBEDDED_ARTWORK: Self = Self(1 << 28);
-    pub const ALL: Self = Self((1 << 29) - 1);
+    pub const CHECKED: Self = Self(1 << 29);
+    pub const ALBUM_RATING: Self = Self(1 << 30);
+    /// Sustain300e: marca de contenido explícito (solo base, fuera de `TAG_METADATA`).
+    pub const CONTENT_ADVISORY: Self = Self(1 << 31);
+    pub const ALL: Self = Self(u32::MAX);
     /// Every "sort as" name.
     pub const SORT_NAMES: Self = Self::TITLE_SORT
         .union(Self::ARTIST_SORT)
@@ -78,6 +82,7 @@ impl TrackFields {
             id: _,
             location,
             metadata,
+            checked,
             rating,
             statistics,
             file_size_bytes,
@@ -85,6 +90,7 @@ impl TrackFields {
             file_modified_at,
         } = old;
         let mut fields = Self::metadata_between(metadata, &new.metadata);
+        fields.include_if(Self::CHECKED, *checked != new.checked);
         fields.include_if(Self::RATING, *rating != new.rating);
         fields.include_if(Self::STATISTICS, *statistics != new.statistics);
         fields.include_if(Self::LOCATION, *location != new.location);
@@ -114,6 +120,7 @@ impl TrackFields {
             disc_total,
             year,
             compilation,
+            content_advisory,
             bpm,
             bpm_set_by_user,
             key,
@@ -145,6 +152,10 @@ impl TrackFields {
         fields.include_if(Self::DISC_TOTAL, *disc_total != new.disc_total);
         fields.include_if(Self::YEAR, *year != new.year);
         fields.include_if(Self::COMPILATION, *compilation != new.compilation);
+        fields.include_if(
+            Self::CONTENT_ADVISORY,
+            *content_advisory != new.content_advisory,
+        );
         fields.include_if(
             Self::BPM,
             *bpm != new.bpm || *bpm_set_by_user != new.bpm_set_by_user,

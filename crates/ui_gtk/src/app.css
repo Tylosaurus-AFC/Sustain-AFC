@@ -1,5 +1,18 @@
-.app-window {
-    background-color: transparent;
+/* Sustain300e: con más especificidad que `window.background`/`window.csd`
+   del tema WhiteSur (misma prioridad USER): las ventanas sin decoración
+   dibujan su propio marco y el tema no debe pintar otro detrás. */
+window.app-window,
+window.app-window.background,
+window.app-window.csd {
+    background: none;
+    border: none;
+    box-shadow: none;
+}
+
+/* Sustain300e: las ventanas secundarias (ecualizador, Genius, renombrar…) siempre con fondo opaco del tema; el
+   ecualizador se veía transparente sobre la lista. */
+window.background:not(.app-window) {
+    background-color: @window_bg_color;
 }
 
 .window-frame {
@@ -17,7 +30,7 @@
 }
 
 .app-shell {
-    background-color: @theme_bg_color;
+    background-color: @window_bg_color;
 }
 
 .window-frame .app-shell {
@@ -25,8 +38,23 @@
 }
 
 .preferences-panel {
-    background-color: @theme_bg_color;
+    background-color: @window_bg_color;
     border-radius: 10px;
+}
+
+/* Sustain300e: encabezados y líneas finas que separan secciones dentro de Preferencias (estilo iTunes). */
+.preferences-section-heading {
+    font-size: 1.05em;
+    font-weight: 700;
+    color: @theme_fg_color;
+    margin-bottom: 2px;
+}
+
+separator.preferences-section-separator {
+    background-color: alpha(@theme_fg_color, 0.14);
+    min-height: 1px;
+    margin-top: 6px;
+    margin-bottom: 6px;
 }
 
 button.media-control {
@@ -111,7 +139,7 @@ button.now-playing-lcd-chip:focus {
 }
 
 .now-playing-overlay-surface {
-    background-color: @theme_bg_color;
+    background-color: @window_bg_color;
     border-radius: 10px;
     color: @theme_fg_color;
 }
@@ -212,7 +240,7 @@ button.now-playing-side-button:focus {
 }
 
 .volume-slider slider {
-    background-color: @theme_bg_color;
+    background-color: @window_bg_color;
     border: none;
     box-shadow: none;
 }
@@ -263,85 +291,71 @@ button.now-playing-side-button:focus {
     background: transparent;
     border: none;
     box-shadow: none;
-    min-height: 24px;
-    min-width: 24px;
-    opacity: 0.62;
+    min-height: 40px;
+    min-width: 40px;
+    border-radius: 6px;
+    opacity: 0.68;
     padding: 0;
 }
 
 .preference-close-button:hover,
 .preference-close-button:active,
 .preference-close-button:focus {
-    background: transparent;
+    background: alpha(@theme_fg_color, 0.08);
     border: none;
     box-shadow: none;
-    opacity: 0.90;
+    opacity: 0.95;
 }
 
+/* Sustain300e: barra de seis categorías y selección visible como iTunes,
+   conservando los colores del tema y objetivos táctiles de al menos 40 px. */
 .preferences-tab-strip {
-    /* Background and bottom separator inherited from the built-in
-       `.titlebar` class added alongside this one. */
-    min-height: 68px;
+    min-height: 84px;
     padding: 0 4px;
 }
-
-.preferences-tab-buttons {
-    padding: 0 8px;
-}
-
+.preferences-tab-buttons { padding: 0 4px; }
 button.preferences-tab-button {
     background: transparent;
-    border: none;
+    border: 1px solid transparent;
     box-shadow: none;
-    /* Asymmetric top margin compensates for the bottom space the
-       built-in `.titlebar` class adds underneath the button. */
-    margin: 10px 0 2px 0;
-    min-height: 64px;
-    min-width: 64px;
-    padding: 6px 6px 4px 6px;
-    opacity: 0.62;
+    border-radius: 5px;
+    margin: 6px 0;
+    min-height: 60px;
+    min-width: 82px;
+    padding: 4px;
 }
-
-/* No hover or checked background — state is communicated by opacity
-   only, per the maintainer's preference for a quiet, chrome-free strip. */
-button.preferences-tab-button:hover,
-button.preferences-tab-button:active,
-button.preferences-tab-button:focus,
-button.preferences-tab-button:checked,
-button.preferences-tab-button:checked:hover {
-    background: transparent;
-    border: none;
-    box-shadow: none;
-    outline: 0 solid transparent;
-}
-
 button.preferences-tab-button:hover {
-    opacity: 0.85;
+    background: alpha(@theme_fg_color, 0.06);
 }
-
-button.preferences-tab-button:focus-visible {
-    color: @theme_selected_bg_color;
-    opacity: 1.0;
-}
-
 button.preferences-tab-button:checked {
-    opacity: 1.0;
+    background: alpha(@theme_fg_color, 0.12);
+    border-color: alpha(@theme_fg_color, 0.15);
 }
-
-.preferences-tab-label {
-    /* +2pt over the GTK default (≈10pt) — large enough to read at a
-       glance under the dominant icon without crowding the strip. */
-    font-size: 1.02em;
+button.preferences-tab-button:focus-visible {
+    outline: 2px solid @theme_selected_bg_color;
+    outline-offset: -2px;
 }
-
+.preferences-tab-label { font-size: 1em; }
 .preference-switch-row {
-    margin: 2px 0;
+    margin: 4px 0;
+    padding-bottom: 12px;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.10);
 }
-
-.preference-switch-row label {
-    /* Row title sits inline with the switch; the muted helper picks up
-       the existing .preference-helper styling underneath. */
-    font-weight: 500;
+.preference-switch-row:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+}
+.preferences-panel checkbutton,
+.preferences-panel entry,
+.preferences-panel passwordentry,
+.preferences-panel scale,
+.preferences-panel spinbutton,
+.preferences-panel stackswitcher button {
+    min-height: 40px;
+}
+.preferences-panel button:not(.preferences-tab-button) {
+    min-height: 40px;
+    min-width: 40px;
 }
 
 .about-app-name {
@@ -364,6 +378,7 @@ button.preferences-tab-button:checked {
 .status-bar {
     min-height: 28px;
     background-color: alpha(@theme_bg_color, 0.6);
+    border-top: 1px solid alpha(@theme_fg_color, 0.08);
 }
 
 /* Each view's main scroller (`STATUS_BAR_INSET`) ends its content, and its
@@ -380,14 +395,15 @@ scrolledwindow.status-bar-inset > scrollbar.vertical {
     margin-bottom: 28px;
 }
 
+/* Sustain300e: la barra horizontal va justo encima de la barra de estado flotante. */
+scrolledwindow.status-bar-inset > scrollbar.horizontal {
+    margin-bottom: 28px;
+}
+
 .topbar-search,
 .topbar-search entry,
 .topbar-search text {
     border-radius: 999px;
-}
-
-.status-bar {
-    border-top: 1px solid alpha(@theme_fg_color, 0.08);
 }
 
 .task-status {
@@ -439,7 +455,7 @@ scrolledwindow.status-bar-inset > scrollbar.vertical {
 }
 
 .albums-view {
-    background-color: @theme_bg_color;
+    background-color: @window_bg_color;
 }
 
 listview.albums-list,
@@ -552,8 +568,8 @@ button.album-detail-icon-button {
     border: none;
     border-radius: 999px;
     box-shadow: none;
-    min-height: 24px;
-    min-width: 24px;
+    min-height: 40px;
+    min-width: 40px;
     padding: 0;
 }
 
@@ -584,13 +600,14 @@ button.album-detail-icon-button:focus {
     color: alpha(@theme_fg_color, 0.58);
 }
 
+/* Sustain300e: objetivo táctil consistente con album-detail-icon-button. */
 button.playlists-header-icon-button {
     background: transparent;
     border: none;
     border-radius: 999px;
     box-shadow: none;
-    min-height: 24px;
-    min-width: 24px;
+    min-height: 36px;
+    min-width: 36px;
     padding: 0;
 }
 
@@ -680,9 +697,9 @@ listview.album-track-table > row:focus-visible {
    caret on hover. */
 .playlist-sidebar-section-header {
     color: alpha(@theme_fg_color, 0.55);
-    font-size: 0.85em;
+    font-size: 0.75em;
     font-weight: bold;
-    letter-spacing: 0;
+    letter-spacing: 0.06em;
 }
 
 /* Shared section-header row geometry. Static headers only use this spacing;
@@ -716,7 +733,9 @@ listview.album-track-table > row:focus-visible {
    spans the full row width with square edges, matching the GTK default
    `listview > row:selected` rectangle so the two row populations look
    uniform. */
+/* Sustain300e: altura mínima de 28 px coherente con las filas de tablas. */
 .playlist-sidebar-row {
+    min-height: 28px;
     padding: 4px 8px;
 }
 
@@ -744,6 +763,7 @@ box.playlist-sidebar-row:focus-visible {
 }
 
 .playlist-sidebar scrolledwindow,
+.playlist-sidebar viewport,
 listview.playlist-sidebar-list,
 listview.playlist-sidebar-list > row,
 listview.playlist-sidebar-list > row:hover,
@@ -821,6 +841,10 @@ listview.playlist-sidebar-list > row:focus {
 }
 
 .track-table header button {
+    /* Sustain300e: no heredar minimos ni rellenos anchos del tema. */
+    min-width: 0;
+    padding-left: 4px;
+    padding-right: 4px;
     background: transparent;
     border: none;
     border-right: 1px solid alpha(@theme_fg_color, 0.12);
@@ -828,6 +852,25 @@ listview.playlist-sidebar-list > row:focus {
     box-shadow: none;
     padding-top: 4px;
     padding-bottom: 4px;
+}
+
+/* Sustain300e: el encabezado de la columna de estado (26 px, sin título)
+   no lleva relleno: con el del tema era más ancho que su columna y su línea
+   separadora cruzaba "Nombre de la pista". */
+.track-table header button:first-child {
+    min-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+}
+
+/* Sustain300e: la columna ✓ (siempre la primera tras la de estado, como en iTunes, 52 px) con su título centrado. */
+.track-table header button:nth-child(2) {
+    min-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+}
+.track-table header button:nth-child(2) label {
+    margin-left: 20px;
 }
 
 .track-table header button:hover {
@@ -1107,8 +1150,9 @@ listview.device-sync-checklist {
     padding: 0;
 }
 
+/* Sustain300e: altura táctil de 40 px consolidada en una sola regla. */
 listview.device-sync-checklist > row {
-    min-height: 0;
+    min-height: 40px;
     padding: 0 0 2px 0;
 }
 
@@ -1227,13 +1271,161 @@ listview.device-sync-checklist > row {
     color: @error_color;
 }
 
+/* Sustain300e: vista del iPod estilo iTunes 11, adaptada al tema claro/oscuro
+   y al táctil de la Lenovo 300e (1366×768). */
+.ipod-tabs-bar {
+    padding: 4px 12px;
+    min-height: 34px;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.16);
+    background-color: alpha(@theme_fg_color, 0.06);
+}
+
+.ipod-tabs-device-name {
+    font-size: 0.92em;
+    font-weight: 700;
+    color: @theme_fg_color;
+}
+
+.ipod-eject-button {
+    min-height: 28px;
+    min-width: 28px;
+    padding: 2px 4px;
+    border-radius: 999px;
+}
+
+.ipod-tab-pill {
+    min-height: 28px;
+    padding: 2px 11px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    font-size: 0.9em;
+    font-weight: 500;
+    color: alpha(@theme_fg_color, 0.82);
+}
+
+.ipod-tab-pill:hover {
+    background-color: alpha(@theme_fg_color, 0.07);
+}
+
+.ipod-tab-pill:checked {
+    background-color: alpha(@theme_fg_color, 0.14);
+    border-color: alpha(@theme_fg_color, 0.18);
+    color: @theme_fg_color;
+    font-weight: 600;
+}
+
+.ipod-done-button {
+    min-height: 28px;
+    padding: 2px 14px;
+    font-size: 0.9em;
+    font-weight: 600;
+}
+
+.ipod-card-heading {
+    font-size: 0.96em;
+    font-weight: 700;
+    color: alpha(@theme_fg_color, 0.88);
+    margin-bottom: -6px;
+}
+
+.ipod-summary-card {
+    padding: 14px 18px;
+    border-radius: 6px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    background-color: alpha(@theme_fg_color, 0.035);
+}
+
+.ipod-options-card {
+    padding: 10px 18px;
+}
+
+.ipod-device-name {
+    font-size: 1.15em;
+    font-weight: 700;
+}
+
+.ipod-version-heading {
+    font-size: 0.95em;
+    font-weight: 700;
+}
+
+.ipod-capacity-badge {
+    font-size: 0.78em;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 3px;
+    border: 1px solid alpha(@theme_fg_color, 0.28);
+    color: alpha(@theme_fg_color, 0.78);
+}
+
+.ipod-battery-icon {
+    color: alpha(@theme_fg_color, 0.65);
+}
+
+.ipod-meta-key {
+    font-size: 0.9em;
+    font-weight: 600;
+    color: alpha(@theme_fg_color, 0.70);
+}
+
+.ipod-meta-value {
+    font-size: 0.9em;
+    color: @theme_fg_color;
+}
+
+.ipod-option-check {
+    min-height: 28px;
+    padding: 1px 0;
+}
+
+/* Sustain300e: cabecera de pestaña y cuadrantes compactos para 1366×768 y táctil. */
+.ipod-tab-master-check {
+    min-height: 32px;
+    font-size: 1.03em;
+    font-weight: 700;
+}
+
+.ipod-quadrant-container {
+    padding: 10px 14px;
+}
+
+.ipod-video-list-container {
+    padding: 10px 14px;
+    min-height: 150px;
+}
+
+.ipod-inline-dropdown > button {
+    min-height: 26px;
+    padding: 2px 8px;
+}
+
+.ipod-volume-limit-scale {
+    min-height: 24px;
+    padding: 0 4px;
+}
+
+.ipod-action-button {
+    min-height: 30px;
+    padding: 4px 14px;
+}
+
+.ipod-occupation-bar {
+    border-radius: 4px;
+    border: 1px solid alpha(@theme_fg_color, 0.18);
+    background-color: alpha(@theme_fg_color, 0.08);
+    color: @theme_fg_color;
+}
+
 /* Statistics screen (issue #20): a scrollable page of library-wide
    diagnostic charts. Each chart is a labelled grid of proportion bars;
    the bar's trough is a faint neutral and its fill is painted in Cairo
    from the `color` property below (the system accent), so the whole page
    tracks the accent in both light and dark themes. */
 .statistics-page {
-    padding: 18px;
+    padding: 16px 20px;
 }
 
 .statistics-empty-page {
@@ -1241,8 +1433,9 @@ listview.device-sync-checklist > row {
     padding: 18px;
 }
 
-.statistics-section-title {
-    font-size: 1.3em;
+.statistics-section-title,
+.statistics-card-title {
+    font-size: 1.05em;
     font-weight: 600;
 }
 
@@ -1300,18 +1493,91 @@ listview.device-sync-checklist > row {
 /* Each chart sits in a card: a barely raised surface (a fold of the
    foreground over the page) with a hairline edge, so cards read as
    separate without a heavy grey slab. Theme-aware in light and dark. */
-.statistics-card,
+.statistics-card {
+    background-color: @theme_base_color;
+    border-top: 1px solid alpha(@theme_fg_color, 0.14);
+    padding: 12px;
+}
+
+/* Sustain300e: las cifras van sueltas, sin caja (menos recuadros, regla de
+   Impeccable); el espacio las agrupa. */
 .statistics-figure {
-    background-color: alpha(@theme_fg_color, 0.025);
-    border: 1px solid alpha(@theme_fg_color, 0.08);
-    border-radius: 10px;
-    padding: 16px;
+    padding: 4px 16px 12px 16px;
 }
 
 /* The big number of a headline figure. */
 .statistics-figure-value {
     font-size: 1.8em;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Sustain300e: estilos para estadísticas enriquecidas (tema claro/oscuro y táctil). */
+.statistics-year-pill {
+    min-height: 32px;
+    padding: 2px 12px;
+    border-radius: 4px;
+}
+
+.statistics-card-subtitle {
+    color: alpha(@theme_fg_color, 0.72);
+    font-size: 0.92em;
+}
+
+.statistics-subsection-title {
+    font-weight: 700;
+    font-size: 0.85em;
+    color: alpha(@theme_fg_color, 0.65);
+}
+
+.statistics-subcard {
+    padding: 8px 0;
+}
+
+/* Sustain300e: rankings con la densidad y bandas de la tabla de canciones. */
+.statistics-data-row {
+    min-height: 28px;
+    padding: 0 6px;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.05);
+}
+.statistics-data-row:nth-child(even) {
+    background-color: alpha(@theme_fg_color, 0.025);
+}
+.statistics-card-empty {
+    color: alpha(@theme_fg_color, 0.65);
+}
+
+/* Sustain300e: cabecera de Duplicados alineada con las demás vistas. */
+.duplicates-header {
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.14);
+}
+.duplicates-summary {
+    font-size: 0.95em;
+    color: alpha(@theme_fg_color, 0.65);
+}
+.duplicates-header button,
+.duplicates-header checkbutton {
+    min-height: 36px;
+}
+
+.statistics-rank-num {
+    font-weight: 700;
+    color: @theme_selected_bg_color;
+    min-width: 22px;
+    font-variant-numeric: tabular-nums;
+}
+
+.statistics-rank-value {
+    color: alpha(@theme_fg_color, 0.72);
+    font-size: 0.9em;
+    font-variant-numeric: tabular-nums;
+}
+
+.statistics-big-number {
+    font-size: 2.2em;
+    font-weight: 700;
+    color: @theme_selected_bg_color;
     font-variant-numeric: tabular-nums;
 }
 
@@ -1348,4 +1614,639 @@ listview.device-sync-checklist > row {
 
 .consolidation-intro {
     font-size: 1.1em;
+}
+
+/* Sustain300e: el headerbar mínimo que solo aloja los botones de ventana no
+   pinta fondo ni borde propio; los botones los dibuja el tema del sistema. */
+headerbar.sustain-window-controls {
+  background: none;
+  box-shadow: none;
+  border: none;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+}
+
+/* Sustain300e: el tema WhiteSur deja sin fondo los `.titlebar` que no son
+   `headerbar`; la barra superior se veía semitransparente sobre las ventanas
+   de atrás. Fondo sólido del tema. */
+.sustain-topbar {
+  background-color: @window_bg_color;
+}
+
+/* Sustain300e: explorador de columnas, filas cómodas para pantalla táctil. */
+.column-browser {
+    background: @window_bg_color;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.15);
+}
+.column-browser > box + box { border-left: 1px solid alpha(@theme_fg_color, 0.18); }
+.column-browser .heading {
+    padding: 4px 8px;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.15);
+    background: alpha(@theme_fg_color, 0.04);
+}
+.column-browser list row { min-height: 40px; padding: 2px 8px; }
+/* Sustain300e: ecualizador estilo iTunes 12 (rieles finos, perilla pequeña y área táctil en el scale). */
+.equalizer-window {
+    background: @window_bg_color;
+    color: @window_fg_color;
+}
+.equalizer-bands scale {
+    padding: 4px 10px;
+}
+.equalizer-bands scale slider {
+    min-width: 14px;
+    min-height: 14px;
+    margin: -6px;
+    border-radius: 999px;
+    background: @theme_selected_bg_color;
+    border: 2px solid @theme_base_color;
+    box-shadow: 0 1px 2px alpha(black, 0.35);
+}
+.equalizer-bands scale slider:hover,
+.equalizer-bands scale slider:active {
+    box-shadow: 0 0 0 2px alpha(@theme_selected_bg_color, 0.30), 0 1px 2px alpha(black, 0.40);
+}
+.equalizer-bands scale trough {
+    min-width: 3px;
+    border-radius: 2px;
+    background: alpha(@theme_fg_color, 0.34);
+}
+.equalizer-bands scale highlight {
+    background: transparent;
+}
+.eq-band-label {
+    font-size: 0.85em;
+    font-weight: 500;
+    color: alpha(@theme_fg_color, 0.85);
+}
+.eq-db-scale {
+    min-width: 44px;
+    padding-right: 4px;
+}
+.eq-db-label {
+    font-size: 0.78em;
+    color: alpha(@theme_fg_color, 0.65);
+}
+.eq-note {
+    font-size: 0.82em;
+}
+
+/* Sustain300e: sincronización en la pantalla central, como iTunes. */
+.lcd-sync { padding: 0 8px; }
+.lcd-sync-title { font-weight: bold; font-size: 0.95em; }
+.lcd-sync-detail { font-size: 0.85em; color: alpha(@theme_fg_color, 0.7); }
+.lcd-sync-bar trough, .lcd-sync-bar progress { min-height: 4px; border-radius: 2px; }
+.lcd-sync-cancel { min-width: 24px; min-height: 24px; padding: 2px; margin-left: 4px; }
+/* Sustain300e: estructura y densidad de Podcasts de iTunes 11, con tema nativo. */
+.podcasts-page { background: @theme_base_color; color: @theme_fg_color; }
+.podcast-toolbar { padding: 5px 10px; border-bottom: 1px solid alpha(@theme_fg_color, 0.15); }
+.podcast-toolbar togglebutton { padding: 3px 18px; min-height: 32px; }
+.podcast-sidebar { background: alpha(@theme_fg_color, 0.025); }
+.podcast-sidebar-heading { padding: 10px 12px; }
+.podcast-program { padding: 9px 10px; }
+.podcast-programs row { padding: 0; border-radius: 0; }
+.podcast-programs row:selected { background: @theme_selected_bg_color; color: @theme_selected_fg_color; }
+.podcast-sidebar-footer, .podcast-table-footer { padding: 6px 8px; border-top: 1px solid alpha(@theme_fg_color, 0.15); }
+.podcast-header { padding: 18px 22px 12px; }
+.podcast-title { font-size: 1.5em; font-weight: bold; }
+.podcast-secondary { color: alpha(@theme_fg_color, 0.65); font-size: 0.92em; }
+.podcast-feed-tabs { margin: 5px 0 12px; }
+.podcast-feed-tabs togglebutton { padding: 2px 14px; min-height: 32px; }
+.podcast-episode { padding: 10px 16px; min-height: 42px; }
+.podcast-unplayed-row { padding: 10px 12px; min-height: 60px; }
+.podcast-episodes row { padding: 0; border-radius: 0; border-bottom: 1px solid alpha(@theme_fg_color, 0.10); }
+.podcast-more { font-size: 0.9em; color: @theme_selected_bg_color; padding: 0 4px; min-height: 18px; }
+.podcast-table-heading { padding: 6px 10px; background: alpha(@theme_fg_color, 0.055); border-bottom: 1px solid alpha(@theme_fg_color, 0.14); font-weight: bold; }
+.podcast-table row { padding: 0; border-radius: 0; border-bottom: 1px solid alpha(@theme_fg_color, 0.07); }
+.podcast-table row:nth-child(even) { background: alpha(@theme_fg_color, 0.025); }
+.podcast-table-row { padding: 2px 10px; min-height: 34px; }
+.podcast-preview-row { padding: 6px 10px; min-height: 36px; }
+.podcast-badge { font-size: 0.72em; padding: 1px 4px; border: 1px solid alpha(@theme_fg_color,0.45); border-radius: 2px; }
+.podcast-status { padding: 4px; border-top: 1px solid alpha(@theme_fg_color,0.15); font-size: 0.9em; background: alpha(@theme_fg_color,0.03); }
+.podcast-search-card { padding: 14px; border: 1px solid alpha(@theme_fg_color,0.12); border-radius: 6px; }
+.podcast-catalog-search { margin: 12px 20px; }
+
+/* Sustain300e: legibilidad de selecciones y del diálogo también en GTK sin libadwaita. */
+.podcast-options-window, .podcast-options { background: @theme_bg_color; color: @theme_fg_color; }
+.podcast-artwork-placeholder { color: @theme_selected_bg_color; }
+.podcast-table row:selected .podcast-secondary, .podcast-episodes row:selected .podcast-secondary { color: alpha(@theme_selected_fg_color,0.85); }
+.podcast-more, .podcast-unplayed { color: mix(@theme_selected_bg_color,@theme_fg_color,0.25); }
+.lcd-arrows button { min-height: 14px; min-width: 20px; padding: 0 2px; margin: 0; }
+.lcd-arrows image { -gtk-icon-size: 12px; }
+
+/* Sustain300e: Mezclas Genius al estilo de iTunes (mosaico 2x2 cuadrado, borde claro fino, sombra suave), oscuro */
+.genius-mixes { padding: 24px 24px 32px 24px; }
+.genius-mix { padding: 6px; }
+.genius-mix-marco { border: 3px solid alpha(white, 0.92); box-shadow: 0 3px 10px alpha(black, 0.6); background-color: #2a2a2a; }
+.genius-mix-sonando .genius-mix-marco { border: 5px solid #050505; box-shadow: 0 0 0 1px alpha(white, 0.25), 0 4px 14px alpha(black, 0.8); }
+.genius-mix-caratula-vacia { background-color: #3b3b3b; color: alpha(white, 0.30); }
+.genius-mix-play { min-width: 56px; min-height: 56px; border-radius: 999px; background: alpha(black, 0.45); border: 2px solid alpha(white, 0.9); color: white; -gtk-icon-size: 26px; opacity: 0.0; transition: opacity 150ms; }
+.genius-mix:hover .genius-mix-play, .genius-mix-play:focus-visible { opacity: 1.0; }
+.genius-mix-control, .genius-mix-control-grande { border-radius: 999px; background: alpha(black, 0.82); border: 2px solid alpha(white, 0.9); color: white; box-shadow: 0 2px 6px alpha(black, 0.7); }
+.genius-mix-control { min-width: 34px; min-height: 34px; padding: 0; -gtk-icon-size: 16px; }
+.genius-mix-control-grande { min-width: 48px; min-height: 48px; padding: 0; -gtk-icon-size: 22px; }
+.genius-mix-insignia { margin: 6px; padding: 3px; border-radius: 999px; background: alpha(black, 0.55); color: white; -gtk-icon-size: 14px; }
+.genius-mix-nombre { font-weight: bold; }
+.genius-mix-basada { font-size: 0.85em; color: alpha(currentColor, 0.6); opacity: 0.0; transition: opacity 150ms; }
+.genius-mix:hover .genius-mix-basada, .genius-mix-sonando .genius-mix-basada { opacity: 1.0; }
+
+
+/* Sustain300e: objetivos tactiles de las vistas por artista. */
+.artists-browser listview.album-track-table > row { min-height: 40px; }
+.artists-browser listbox > row { min-height: 48px; }
+
+/* Sustain300e: las estrellas del álbum heredan el tema o la paleta de su cabecera. */
+.album-rating rating-stars { color: inherit; }
+
+/* Sustain300e: escenario negro de Cover Flow solicitado como en iTunes.
+   El resto de la interfaz y la tabla conservan los colores del tema. */
+.cover-flow-stage {
+    background: #000;
+    color: #fff;
+}
+
+.cover-flow-caption {
+    color: #fff;
+    font-weight: bold;
+    text-shadow: 0 1px 3px #000;
+}
+
+.cover-flow-navigation button {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0 3px;
+    border: none;
+    box-shadow: none;
+    color: #ddd;
+    background: transparent;
+}
+
+.cover-flow-navigation button:hover {
+    color: #fff;
+    background: alpha(#fff, 0.12);
+    border-radius: 12px;
+}
+
+.cover-flow-navigation scale {
+    padding: 2px 0;
+    min-height: 40px;
+}
+
+.cover-flow-navigation scale trough {
+    min-height: 10px;
+    border: 1px solid alpha(#fff, 0.4);
+    border-radius: 10px;
+    background: linear-gradient(to bottom, #141414, #424242);
+}
+
+.cover-flow-navigation scale highlight {
+    background: transparent;
+    border: none;
+}
+
+.cover-flow-navigation scale slider {
+    min-width: 32px;
+    min-height: 14px;
+    border-radius: 10px;
+    border: 1px solid #b0b0b0;
+    background: linear-gradient(to bottom, #6a6a6a, #181818);
+    box-shadow: 0 1px 2px #000;
+}
+
+.cover-flow-navigation scale slider:hover {
+    border-color: #fff;
+}
+
+/* Sustain300e: minirreproductor estilo iTunes 11/12 con objetivos táctiles de 40 px. */
+.mini-player { background: @window_bg_color; color: @window_fg_color; }
+.mini-player-bar { padding: 4px 6px 4px 6px; }
+.mini-player-cover { border-radius: 4px; }
+.mini-player-artwork-box { background: @window_bg_color; }
+.mini-player-overlay-close {
+    min-width: 36px;
+    min-height: 36px;
+    border-radius: 999px;
+    background: alpha(black, 0.65);
+    color: white;
+    border: 1px solid alpha(white, 0.45);
+}
+.mini-player button, .mini-player togglebutton { padding: 0; min-width: 40px; min-height: 40px; }
+.mini-player-progress { padding: 4px 8px 0 8px; }
+.mini-player-time { font-size: 0.78em; color: alpha(@theme_fg_color, 0.65); min-width: 34px; }
+.mini-player scale { margin: 0 4px; padding: 0; min-height: 40px; }
+.mini-player scale trough { min-height: 4px; border-radius: 2px; background: alpha(@theme_fg_color, 0.20); }
+.mini-player scale highlight { border-radius: 2px; background: alpha(@theme_fg_color, 0.55); }
+.mini-player scale slider {
+    min-width: 5px;
+    min-height: 14px;
+    margin: -5px 0;
+    border-radius: 2px;
+    background: @theme_fg_color;
+    border: none;
+    box-shadow: none;
+}
+
+/* Sustain300e: panel Genius "Parecidas a esta". */
+.genius-sidebar {
+  background-color: @window_bg_color;
+}
+
+/* Sustain300e: diálogo "Imprimir…" con vista previa en vivo. */
+.print-dialog .print-preview {
+  background-color: @theme_base_color;
+  border-radius: 6px;
+}
+
+/* Sustain300e: vista Biblioteca → YouTube Music (tema claro y oscuro). */
+.youtube-music-results {
+    background-color: @theme_base_color;
+    border-radius: 8px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+}
+
+.youtube-music-row {
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.08);
+}
+
+.youtube-music-row:last-child {
+    border-bottom: none;
+}
+
+.youtube-music-thumb {
+    border-radius: 6px;
+    background-color: alpha(@theme_fg_color, 0.08);
+}
+
+.youtube-music-title {
+    font-weight: 600;
+}
+
+/* Sustain300e: letra grande y legible con el tema del sistema. */
+textview.playing-lyrics, textview.playing-lyrics text {
+    background-color: @window_bg_color;
+    color: @window_fg_color;
+    font-size: 22px;
+}
+
+/* Sustain300e: contraste de la fila seleccionada en podcasts (claro y oscuro). */
+.podcast-table row:selected, .podcast-episodes row:selected { background: @theme_selected_bg_color; color: @theme_selected_fg_color; }
+.podcast-table row:selected label, .podcast-episodes row:selected label, .podcast-programs row:selected label { color: @theme_selected_fg_color; }
+.podcast-table row:selected .podcast-secondary, .podcast-episodes row:selected .podcast-secondary, .podcast-programs row:selected .podcast-secondary { color: alpha(@theme_selected_fg_color,0.85); }
+.podcast-table row:selected .podcast-more, .podcast-episodes row:selected .podcast-more, .podcast-table row:selected .podcast-unplayed, .podcast-episodes row:selected .podcast-unplayed { color: @theme_selected_fg_color; }
+.audiobook-chapter-current { background-color: alpha(@theme_selected_bg_color, 0.25); font-weight: bold; }
+.audiobook-chapter-done { opacity: 0.5; }
+.audiobook-table-header { padding: 6px 12px; font-weight: bold; border-bottom: 1px solid alpha(@theme_fg_color, 0.14); }
+.audiobook-table > row:nth-child(even) { background-color: alpha(@theme_fg_color, 0.04); }
+.audiobook-stars { color: @theme_selected_bg_color; }
+
+
+/* Sustain300e: objetivos táctiles y proporciones del diálogo Información estilo iTunes. */
+.track-info-window {
+    background: @window_bg_color;
+    color: @theme_fg_color;
+}
+.track-info-window .track-info-header {
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.12);
+    border-radius: 6px;
+}
+.track-info-window stackswitcher button {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 0.92em;
+}
+.track-info-window entry, .track-info-window button,
+.track-info-window dropdown, .track-info-window checkbutton,
+.track-info-window spinbutton, .track-info-summary-field > label {
+    min-height: 40px;
+}
+.track-info-window .track-info-title { font-size: 1.35em; font-weight: bold; }
+.track-info-window .track-info-subtitle { font-size: 0.95em; }
+.track-info-window .track-info-field-label { color: @theme_fg_color; opacity: 0.75; }
+
+/* Sustain300e: botones de la barra inferior (+, aleatorio, repetir, ilustracion). */
+.bottom-control { min-width: 32px; min-height: 32px; padding: 0; opacity: 0.55; }
+.bottom-control.bottom-control-active { opacity: 1; color: @theme_selected_bg_color; }
+
+
+/* Sustain300e: ajustes de Podcasts estilo iTunes (portadas, botón Obtener/Suscribirse, punto azul). */
+.podcast-cover { border-radius: 6px; }
+.podcast-get-button {
+    min-height: 30px;
+    min-width: 64px;
+    padding: 2px 12px;
+    border-radius: 14px;
+    font-size: 0.9em;
+    font-weight: 600;
+}
+.podcast-subscribe-button {
+    min-height: 32px;
+    padding: 4px 14px;
+    border-radius: 16px;
+    font-weight: 600;
+}
+.podcast-unplayed { color: @theme_selected_bg_color; font-size: 11px; }
+
+/* Sustain300e: vistas Películas y Series estilo iTunes (cuadrícula de pósteres 2:3, tema claro/oscuro, táctil). */
+.video-page { background: @theme_base_color; color: @theme_fg_color; }
+.video-toolbar { padding: 8px 16px; border-bottom: 1px solid alpha(@theme_fg_color, 0.14); }
+.video-toolbar togglebutton { min-height: 32px; padding: 3px 14px; }
+.video-grid { padding: 20px 24px; }
+.video-grid flowboxchild { padding: 6px; border-radius: 8px; }
+.video-grid flowboxchild:selected { background: alpha(@theme_selected_bg_color, 0.18); }
+.video-poster-frame {
+    border-radius: 6px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    background: alpha(@theme_fg_color, 0.06);
+}
+.video-poster-placeholder { color: alpha(@theme_fg_color, 0.45); }
+.video-poster-title { font-weight: 600; font-size: 0.94em; }
+.video-poster-meta { color: alpha(@theme_fg_color, 0.65); font-size: 0.85em; }
+.video-unwatched-dot { color: @theme_selected_bg_color; font-size: 10px; }
+.video-list row { border-bottom: 1px solid alpha(@theme_fg_color, 0.08); }
+.video-list-row { padding: 8px 16px; min-height: 56px; }
+.video-status {
+    padding: 5px 12px;
+    border-top: 1px solid alpha(@theme_fg_color, 0.14);
+    font-size: 0.9em;
+    color: alpha(@theme_fg_color, 0.72);
+    background: alpha(@theme_fg_color, 0.03);
+}
+
+/* Sustain300e: acciones de reglas accesibles con el dedo, en ambos temas. */
+.smart-playlist-rule-row button {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+}
+
+/* Sustain300e: marco de reglas y controles tactiles como en el editor de iTunes. */
+.smart-playlist-rules {
+    padding: 8px;
+    border: 1px solid alpha(@theme_fg_color, 0.18);
+    border-radius: 4px;
+    background: @theme_base_color;
+}
+
+/* Sustain300e: GTK Adwaita tambien debe mostrar el editor con fondo opaco. */
+.smart-playlist-editor .preferences-panel {
+    background-color: @theme_bg_color;
+    color: @theme_fg_color;
+}
+
+.smart-playlist-editor checkbutton,
+.smart-playlist-editor checkbutton label { color: @theme_fg_color; }
+
+/* Sustain300e: pestaña «En este iPod» estilo iTunes 11 */
+.ipod-on-device-page {
+    background-color: @view_bg_color;
+}
+.ipod-on-device-nav-scroller {
+    background-color: @window_bg_color;
+}
+.ipod-on-device-nav-header {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    opacity: 0.6;
+}
+.ipod-on-device-toolbar {
+    background-color: @view_bg_color;
+}
+.ipod-on-device-totals {
+    border-top: 1px solid @borders;
+    background-color: @window_bg_color;
+    font-size: 12px;
+}
+
+/* Sustain300e: diálogo Grabar lista en disco estilo Ajustes de grabación de iTunes,
+   adaptado al tema claro/oscuro y pantalla táctil. */
+.burn-dialog {
+    background-color: @window_bg_color;
+    color: @theme_fg_color;
+}
+.burn-dialog-icon {
+    color: @theme_selected_bg_color;
+    padding: 6px;
+    border-radius: 8px;
+    background: alpha(@theme_selected_bg_color, 0.12);
+}
+.burn-dialog-title {
+    font-size: 1.15em;
+    font-weight: 700;
+}
+.burn-dialog checkbutton,
+.burn-dialog entry,
+.burn-dialog dropdown,
+.burn-dialog button {
+    min-height: 36px;
+}
+.burn-lcd-strip {
+    padding: 10px 14px;
+    border: 1px solid alpha(@theme_fg_color, 0.18);
+    border-radius: 6px;
+    background: alpha(@theme_fg_color, 0.04);
+}
+.burn-lcd-title {
+    font-weight: 600;
+    font-size: 0.95em;
+}
+.burn-lcd-status {
+    font-size: 0.88em;
+    color: alpha(@theme_fg_color, 0.72);
+}
+.burn-progress trough {
+    min-height: 8px;
+    border-radius: 4px;
+}
+.burn-progress progress {
+    min-height: 8px;
+    border-radius: 4px;
+}
+
+/* Sustain300e: Preferencias → Compartir estilo iTunes (cabecera, marco de listas, claro/oscuro). */
+.sharing-header-icon {
+    color: @theme_selected_bg_color;
+    padding: 6px;
+    border-radius: 8px;
+    background: alpha(@theme_selected_bg_color, 0.12);
+}
+.sharing-header-title {
+    font-size: 1.1em;
+    font-weight: 700;
+}
+.sharing-playlists-frame {
+    border: 1px solid alpha(@theme_fg_color, 0.18);
+    border-radius: 5px;
+    background: @theme_base_color;
+}
+.sharing-playlists-frame checkbutton {
+    min-height: 40px;
+}
+
+/* Sustain300e: visualizador estilo iTunes 9-11 sobre negro */
+.visualizer-window {
+    background-color: #000000;
+}
+
+.visualizer-close-button {
+    background-color: rgba(16, 16, 20, 0.62);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 13px;
+}
+
+.visualizer-close-button:hover {
+    background-color: rgba(36, 36, 44, 0.82);
+}
+
+.visualizer-track-banner {
+    padding: 6px 8px;
+}
+
+.visualizer-track-artwork {
+    border-radius: 4px;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.72);
+}
+
+.visualizer-track-title {
+    color: #ffffff;
+    font-size: 18px;
+    font-weight: 700;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+}
+
+.visualizer-track-artist {
+    color: rgba(255, 255, 255, 0.86);
+    font-size: 14px;
+    font-weight: 500;
+    text-shadow: 0 1px 5px rgba(0, 0, 0, 0.85);
+}
+
+.visualizer-track-album {
+    color: rgba(255, 255, 255, 0.70);
+    font-size: 13px;
+    text-shadow: 0 1px 5px rgba(0, 0, 0, 0.85);
+}
+
+/* Sustain300e: iTunes DJ (Party Shuffle estilo iTunes 8-10, tema claro/oscuro, táctil) */
+.itunes-dj-columns-header {
+    padding: 6px 14px;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.08);
+    background-color: alpha(@theme_fg_color, 0.025);
+}
+
+.itunes-dj-column-label {
+    font-size: 0.85em;
+    font-weight: 600;
+    color: alpha(@theme_fg_color, 0.62);
+}
+
+.itunes-dj-list,
+.itunes-dj-list > row {
+    padding: 0;
+    background: transparent;
+}
+
+.itunes-dj-row {
+    min-height: 36px;
+    padding: 4px 14px;
+}
+
+.itunes-dj-row-tinted {
+    background-color: alpha(@theme_fg_color, 0.035);
+}
+
+.itunes-dj-row-recent {
+    opacity: 0.48;
+}
+
+.itunes-dj-row-current {
+    background-color: @theme_selected_bg_color;
+    color: @theme_selected_fg_color;
+    font-weight: 700;
+}
+
+.itunes-dj-row-current .itunes-dj-time {
+    color: @theme_selected_fg_color;
+}
+
+.itunes-dj-slot-label,
+.itunes-dj-time {
+    color: alpha(@theme_fg_color, 0.62);
+    font-variant-numeric: tabular-nums;
+}
+
+.itunes-dj-row-action {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 2px;
+    border-radius: 6px;
+}
+
+.itunes-dj-row.itunes-dj-drop-above {
+    box-shadow: inset 0 2px 0 0 @theme_selected_bg_color;
+}
+
+.itunes-dj-row.itunes-dj-drop-below {
+    box-shadow: inset 0 -2px 0 0 @theme_selected_bg_color;
+}
+
+.itunes-dj-controls-bar {
+    padding: 8px 14px;
+    margin-bottom: 28px;
+    border-top: 1px solid alpha(@theme_fg_color, 0.10);
+    background-color: alpha(@theme_fg_color, 0.03);
+}
+
+.itunes-dj-control-label {
+    font-weight: 600;
+    color: alpha(@theme_fg_color, 0.78);
+}
+
+.itunes-dj-refresh-button {
+    padding: 4px 12px;
+    min-height: 36px;
+}
+
+.itunes-dj-empty {
+    padding: 24px;
+}
+
+.itunes-dj-empty-icon {
+    opacity: 0.45;
+}
+
+
+
+/* Sustain300e: discografía al estilo iTunes, con colores del tema del sistema. */
+.artists-browser { background: @theme_base_color; color: @theme_fg_color; }
+.artists-browser .genre-mosaic .album-cover { border-radius: 0; }
+.artists-browser .artist-facet-row { padding: 4px 6px; }
+.artists-browser .artist-group-heading { font-size: 20px; font-weight: bold; }
+.artists-browser .artist-album-block {
+  padding: 12px 0;
+  border-top: 1px solid alpha(@theme_fg_color, 0.12);
+}
+.artists-browser .artist-album-header { min-height: 32px; }
+.artists-browser .genre-mosaic { border: 1px solid alpha(@theme_fg_color, 0.16); }
+
+/* Sustain300e: objetivos tactiles del menu contextual, con colores del tema. */
+.itunes-context-menu modelbutton,
+.itunes-context-menu button {
+    min-height: 28px;
+    padding: 2px 8px;
+}
+
+/* Sustain300e: superficies t?ctiles de Podcasts de al menos 40 px. */
+.podcasts-page button, .podcasts-page entry, .podcast-options button,
+.podcast-options dropdown, .podcast-options spinbutton { min-height: 40px; }
+.podcasts-page checkbutton { min-width: 40px; min-height: 40px; }
+.podcast-table-row { min-height: 40px; }
+
+/* Sustain300e: indicador activo del selector de salida Google Cast. */
+.cast-output-active {
+    color: @accent_color;
 }

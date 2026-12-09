@@ -162,6 +162,7 @@ pub(super) struct LoaderInner {
     repository: Arc<ArtworkRepository>,
     request_tx: mpsc::Sender<WorkerRequest>,
     tiles: RefCell<LruCache<ArtworkSource, DecodedArtwork>>,
+    thumbnails: RefCell<LruCache<ArtworkSource, DecodedArtwork>>,
     details: RefCell<LruCache<ArtworkSource, DecodedArtwork>>,
     pending: RefCell<HashMap<(ArtworkSource, ArtworkVariant), Vec<ArtworkCallback>>>,
     /// Worker results that reached [`deliver_result`], stale ones
@@ -179,6 +180,7 @@ impl LoaderInner {
     ) -> &RefCell<LruCache<ArtworkSource, DecodedArtwork>> {
         match variant {
             ArtworkVariant::Tile => &self.tiles,
+            ArtworkVariant::Thumbnail => &self.thumbnails,
             ArtworkVariant::Detail => &self.details,
         }
     }
@@ -198,6 +200,12 @@ pub(super) struct WorkerResult {
 }
 
 impl ArtworkLoader {
+    // Sustain300e: cuenta cargas ejecutadas por los trabajadores, sin contar aciertos RAM.
+    #[cfg(test)]
+    pub(crate) fn test_delivered_results(&self) -> usize {
+        self.inner.delivered_results.get()
+    }
+
     pub(crate) fn new(metadata_service: Arc<dyn MetadataService>, cache_dir: PathBuf) -> Self {
         let repository = Arc::new(ArtworkRepository::new(metadata_service, cache_dir));
         let (request_tx, request_rx) = mpsc::channel::<WorkerRequest>();
@@ -227,6 +235,7 @@ impl ArtworkLoader {
             repository,
             request_tx,
             tiles: RefCell::new(LruCache::new(MAX_CACHED_TILE_ARTWORKS)),
+            thumbnails: RefCell::new(LruCache::new(128)),
             details: RefCell::new(LruCache::new(MAX_CACHED_DETAIL_ARTWORKS)),
             pending: RefCell::new(HashMap::new()),
             #[cfg(test)]
@@ -274,6 +283,11 @@ impl ArtworkLoader {
     /// textures cannot crowd the grid's tiles out of memory.
     pub(crate) fn cached_detail(&self, source: &ArtworkSource) -> Option<DecodedArtwork> {
         self.cached_variant(source, ArtworkVariant::Detail)
+    }
+
+    // Sustain300e: cache independiente y acotada para las filas de artistas.
+    pub(crate) fn request_thumbnail(&self, source: ArtworkSource, callback: ArtworkCallback) {
+        self.request_variant(source, ArtworkVariant::Thumbnail, callback);
     }
 
     /// Request the decoded *detail* artwork for `source`. Same delivery
@@ -353,10 +367,15 @@ impl ArtworkLoader {
         // workers from repopulating the on-disk cache after its matching
         // row is evicted.
         self.inner.tiles.borrow_mut().remove(source);
+        self.inner.thumbnails.borrow_mut().remove(source);
         self.inner.details.borrow_mut().remove(source);
         self.inner.repository.invalidate(source);
         let generation = self.inner.repository.source_generation(source);
-        for variant in [ArtworkVariant::Tile, ArtworkVariant::Detail] {
+        for variant in [
+            ArtworkVariant::Tile,
+            ArtworkVariant::Detail,
+            ArtworkVariant::Thumbnail,
+        ] {
             let waiting = self
                 .inner
                 .pending
@@ -392,6 +411,7 @@ impl ArtworkLoader {
     /// will be repopulated by the next miss-driven worker load once the tag
     /// write has landed and the file fingerprint has updated.
     pub(crate) fn prime(&self, source: ArtworkSource, artwork: PrimedArtwork) {
+        self.inner.thumbnails.borrow_mut().remove(&source);
         self.inner.tiles.borrow_mut().remove(&source);
         self.inner.details.borrow_mut().remove(&source);
         self.inner.repository.invalidate(&source);
@@ -404,6 +424,14 @@ impl ArtworkLoader {
             ArtworkVariant::Detail,
             &artwork.detail,
         );
+        // Sustain300e: tambien actualiza miniaturas antes de que se escriban las etiquetas.
+        let thumbnail_callbacks = settle(
+            &self.inner,
+            &source,
+            ArtworkVariant::Thumbnail,
+            &artwork.thumbnail,
+        );
+        answer(thumbnail_callbacks, &artwork.thumbnail.shown());
         answer(tile_callbacks, &artwork.tile.shown());
         answer(detail_callbacks, &artwork.detail.shown());
     }
@@ -427,6 +455,7 @@ pub(super) fn worker_loop(
                 Err(_) => return,
             }
         };
+        let _trace = sustain_app_runtime::startup_trace::task("caratulas: cargar y decodificar");
         let load = repository.load(&request.source, request.generation, request.variant);
         // Intentionally block when the main loop already has one completed
         // result per worker waiting. This bounds transient GdkTextures outside

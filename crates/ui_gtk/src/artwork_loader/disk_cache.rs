@@ -24,8 +24,11 @@ use super::decode::{
 // version drops the rows earlier versions may have stored for one.
 // 5: the cover accent is picked by hue family; the version re-extracts
 // the palettes earlier versions stored.
-const CACHE_SCHEMA_VERSION: i64 = 5;
+// 6 (Sustain300e): texto secundario con contraste 4.5; se recalculan las paletas.
+const CACHE_SCHEMA_VERSION: i64 = 6;
 const CACHE_SOURCE_KIND_EMBEDDED_TRACK: &str = "embedded-track";
+// Sustain300e: archivos de imagen en disco (carátulas cacheadas de podcasts).
+const CACHE_SOURCE_KIND_IMAGE_FILE: &str = "image-file";
 const CACHE_MAX_BYTES: i64 = 5_i64 * 1024 * 1024 * 1024;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -38,6 +41,8 @@ pub(crate) enum ArtworkSource {
         /// Absolute path to read on this machine.
         file_path: PathBuf,
     },
+    /// Sustain300e: carátula ya guardada como archivo de imagen en disco (p. ej. caché de podcasts).
+    ImageFile { file_path: PathBuf },
 }
 
 impl ArtworkSource {
@@ -48,18 +53,27 @@ impl ArtworkSource {
         }
     }
 
+    pub(crate) fn image_file(file_path: PathBuf) -> Self {
+        Self::ImageFile { file_path }
+    }
+
     pub(super) fn cache_key(&self) -> (&'static str, Vec<u8>) {
         match self {
             ArtworkSource::EmbeddedTrack { cache_path, .. } => (
                 CACHE_SOURCE_KIND_EMBEDDED_TRACK,
                 cache_path.as_os_str().as_bytes().to_vec(),
             ),
+            ArtworkSource::ImageFile { file_path } => (
+                CACHE_SOURCE_KIND_IMAGE_FILE,
+                file_path.as_os_str().as_bytes().to_vec(),
+            ),
         }
     }
 
     pub(super) fn file_fingerprint(&self) -> Option<ArtworkFileFingerprint> {
         let file_path = match self {
-            ArtworkSource::EmbeddedTrack { file_path, .. } => file_path,
+            ArtworkSource::EmbeddedTrack { file_path, .. }
+            | ArtworkSource::ImageFile { file_path } => file_path,
         };
         let metadata = fs::metadata(file_path).ok()?;
         let file_size = i64::try_from(metadata.len()).ok()?;
@@ -148,7 +162,7 @@ impl ArtworkRepository {
             return ArtworkLoad::Settled(decoded);
         }
 
-        match source {
+        let bytes = match source {
             ArtworkSource::EmbeddedTrack { file_path, .. } => {
                 // Only a successful read may be cached, absence included: a
                 // failed one (permissions, a file mid-replacement) would
@@ -156,18 +170,31 @@ impl ArtworkRepository {
                 let Ok(bytes) = self.metadata_service.read_artwork(file_path) else {
                     return ArtworkLoad::Failed;
                 };
-                // Nor may a failed decode, which is not absence either.
-                let Some(decoded) = decode_artwork_record(bytes, variant) else {
+                bytes
+            }
+            // Sustain300e: leer imagen cacheada en disco con el mismo límite que el resto de carátulas.
+            ArtworkSource::ImageFile { file_path } => {
+                let Ok(file) = fs::File::open(file_path) else {
                     return ArtworkLoad::Failed;
                 };
-                if let (Some(cache), Some(fingerprint)) = (self.disk_cache(), fingerprint) {
-                    cache.store(source, fingerprint, &decoded.cache_entry, || {
-                        self.source_generation(source) == generation
-                    });
-                }
-                ArtworkLoad::Settled(decoded.artwork)
+                let Ok(bytes) = sustain_artwork::read_artwork(file) else {
+                    return ArtworkLoad::Failed;
+                };
+                Some(bytes)
             }
+        };
+        // Nor may a failed decode, which is not absence either.
+        let Some(decoded) = decode_artwork_record(bytes, variant) else {
+            return ArtworkLoad::Failed;
+        };
+        if variant != ArtworkVariant::Thumbnail
+            && let (Some(cache), Some(fingerprint)) = (self.disk_cache(), fingerprint)
+        {
+            cache.store(source, fingerprint, &decoded.cache_entry, || {
+                self.source_generation(source) == generation
+            });
         }
+        ArtworkLoad::Settled(decoded.artwork)
     }
 }
 
@@ -221,6 +248,10 @@ impl CachedArtworkRow {
 
         let (tile_texture, detail_texture) = match variant {
             ArtworkVariant::Tile => (Some(texture_from_png(&requested_png)?), None),
+            ArtworkVariant::Thumbnail => (
+                Some(super::decode::thumbnail_from_png(&requested_png)?),
+                None,
+            ),
             ArtworkVariant::Detail => (None, Some(texture_from_png(&requested_png)?)),
         };
         Some(DecodedArtwork {
@@ -313,7 +344,7 @@ impl ArtworkDiskCache {
     ) -> Option<DecodedArtwork> {
         let (source_kind, source_key) = source.cache_key();
         let query = match variant {
-            ArtworkVariant::Tile => {
+            ArtworkVariant::Tile | ArtworkVariant::Thumbnail => {
                 r#"
                     SELECT original_width,
                            original_height,

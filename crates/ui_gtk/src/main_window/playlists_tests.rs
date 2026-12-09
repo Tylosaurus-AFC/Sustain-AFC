@@ -53,6 +53,8 @@ impl ShownSmartPlaylist {
                 name: "Smart".to_owned(),
                 parent_folder_id: None,
                 rules: SmartPlaylistRuleSet {
+                    frozen_track_ids: None,
+                    checked_only: false,
                     match_kind: SmartPlaylistMatchKind::Any,
                     rules,
                     limit: None,
@@ -287,12 +289,9 @@ fn a_ring_leaves_a_smart_playlist_that_does_not_read_the_time_alone() {
             .expect("rate the track");
 
         shown.view.reevaluation_alarm.ring_now();
-        let context = glib::MainContext::default();
-        let deadline = Instant::now() + Duration::from_millis(300);
-        while Instant::now() < deadline {
-            context.iteration(false);
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        crate::test_support::wait_until("alarma de reevaluación consumida", || {
+            shown.alarm_rings_at().is_none()
+        });
 
         assert_eq!(shown.alarm_rings_at(), None, "the alarm rang");
         assert_eq!(shown.shown(), [rated.id], "and the view stayed as it was");

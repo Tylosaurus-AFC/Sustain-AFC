@@ -32,7 +32,9 @@ use sustain_i18n::{gettext, pgettext};
 
 mod color_fill;
 mod lyrics_overlay;
+mod lyrics_view;
 mod marquee;
+pub(crate) mod mini_player;
 mod model;
 mod progress_hit_area;
 mod waveform_bars;
@@ -58,6 +60,18 @@ const ARTWORK_MISSING_ICON_NAME: &str = "image-missing-symbolic";
 
 #[derive(Clone)]
 pub(crate) struct NowPlayingView {
+    mini: Rc<RefCell<Option<mini_player::MiniPlayer>>>,
+    /// Sustain300e: flechas ▲▼ para alternar entre la canción y la sincronización (como la pantalla de iTunes).
+    lcd_song_arrows: gtk::Box,
+    lcd_sync_arrows: gtk::Box,
+    lcd_prefer_song: Rc<Cell<bool>>,
+    sync_title: gtk::Label,
+    sync_detail: gtk::Label,
+    sync_bar: gtk::ProgressBar,
+    sync_cancel: gtk::Button,
+    sync_auto_dismiss: Rc<RefCell<Option<glib::SourceId>>>,
+    /// Sustain300e: caché por pista de letras sincronizadas LRC para no consultar SQLite cada segundo en GTK.
+    synced_lyrics_present: Rc<Cell<Option<(TrackId, bool)>>>,
     runtime: SharedRuntime,
     parent_window: glib::WeakRef<gtk::ApplicationWindow>,
     area: gtk::Box,
@@ -113,6 +127,7 @@ pub(crate) struct NowPlayingView {
 
 const EMPTY_STACK_NAME: &str = "no-track";
 const LOADED_STACK_NAME: &str = "loaded";
+const SYNC_STACK_NAME: &str = "device-sync";
 const EMPTY_STATE_ICON_SIZE: i32 = 48;
 /// Per-line scroll speeds in pixels per frame. The title and the
 /// artist/album line scroll at deliberately different rates (issue #116)
@@ -216,6 +231,20 @@ impl NowPlayingView {
             MARQUEE_VIEWPORT_WIDTH,
         );
 
+        // Sustain300e: detener el desplazamiento del LCD oculto por el minirreproductor.
+        let hidden_title = title.clone();
+        let hidden_artist = artist_album.clone();
+        area.connect_unmap(move |_| {
+            hidden_title.set_paused(true);
+            hidden_artist.set_paused(true);
+        });
+        let shown_title = title.clone();
+        let shown_artist = artist_album.clone();
+        area.connect_map(move |_| {
+            shown_title.set_paused(false);
+            shown_artist.set_paused(false);
+        });
+
         // Vintage-LCD readout chip that sits inline after the title. This
         // is where the lyrics affordance lives now — moved off the artwork
         // cover, which was cramped and visually noisy. Shown only when the
@@ -271,6 +300,10 @@ impl NowPlayingView {
         loaded_view.set_vexpand(true);
         loaded_view.append(&artwork_box);
         loaded_view.append(&details);
+        let lcd_prefer_song = Rc::new(Cell::new(false));
+        let lcd_song_arrows = lcd_arrows(&lcd_prefer_song, false);
+        lcd_song_arrows.set_visible(false);
+        loaded_view.append(&lcd_song_arrows);
 
         let empty_view = empty_state_view();
 
@@ -281,12 +314,27 @@ impl NowPlayingView {
         stack.set_vhomogeneous(true);
         stack.add_named(&empty_view, Some(EMPTY_STACK_NAME));
         stack.add_named(&loaded_view, Some(LOADED_STACK_NAME));
+        // Sustain300e: mientras se sincroniza un dispositivo (o al terminar), la pantalla central lo dice (como iTunes).
+        let sync_auto_dismiss: Rc<RefCell<Option<glib::SourceId>>> = Rc::new(RefCell::new(None));
+        let lcd_sync_arrows = lcd_arrows(&lcd_prefer_song, true);
+        let (sync_view, sync_title, sync_detail, sync_bar, sync_cancel) =
+            sync_view(&lcd_sync_arrows);
+        stack.add_named(&sync_view, Some(SYNC_STACK_NAME));
         stack.set_visible_child_name(EMPTY_STACK_NAME);
         area.append(&stack);
 
         install_hover_pause(&area, &title, &artist_album);
 
         let view = Self {
+            lcd_song_arrows,
+            lcd_sync_arrows,
+            lcd_prefer_song,
+            sync_title,
+            sync_detail,
+            sync_bar,
+            sync_cancel,
+            sync_auto_dismiss,
+            synced_lyrics_present: Rc::new(Cell::new(None)),
             runtime: runtime.clone(),
             parent_window: parent_window.downgrade(),
             area,
@@ -306,6 +354,7 @@ impl NowPlayingView {
             artwork_spinner,
             lyrics_chip,
             artwork_loader,
+            mini: Rc::default(),
             artwork_path,
             prefetched_artwork_path,
             artwork_generation: Rc::new(Cell::new(0)),
@@ -318,6 +367,7 @@ impl NowPlayingView {
         install_playback_option_controls(&view, command_controller.clone());
         install_artwork_click_handler(&view, command_controller);
         install_lyrics_chip_handler(&view);
+        install_sync_cancel_handler(&view);
         view.refresh(&runtime.borrow().now_playing());
         install_refresh_timer(&view, runtime);
         view
@@ -331,6 +381,11 @@ impl NowPlayingView {
     /// short-circuiting on "same track, same path". Without that reset
     /// the freshly primed cache entry would never be drawn until
     /// something else caused a track-change refresh.
+    /// Sustain300e: mostrar/ocultar la ilustración (botón de la barra inferior).
+    pub(crate) fn set_artwork_visible(&self, visible: bool) {
+        self.artwork_box.set_visible(visible);
+    }
+
     pub(crate) fn notify_artwork_fetch_complete(&self, track_id: TrackId) {
         if self.pending_fetch_track_id.get() == Some(track_id) {
             self.pending_fetch_track_id.set(None);
@@ -345,14 +400,160 @@ impl NowPlayingView {
         }
     }
 
+    /// Sustain300e: refresco ligero del LCD cuando llega un evento de sincronización,
+    /// sin tocar carátulas, waveforms ni consultas SQLite en el hilo de GTK.
+    pub(crate) fn refresh_device_sync(&self) {
+        let (playing, has_display) = {
+            let runtime = self.runtime.borrow();
+            (
+                runtime.now_playing().item.is_some(),
+                runtime.device_sync_display().is_some(),
+            )
+        };
+        if !has_display {
+            self.lcd_prefer_song.set(false);
+            self.cancel_sync_auto_dismiss();
+        }
+        self.lcd_song_arrows.set_visible(has_display && playing);
+        self.lcd_sync_arrows.set_visible(has_display && playing);
+        if !(playing && self.lcd_prefer_song.get()) && self.show_device_sync() {
+            return;
+        }
+        self.stack.set_visible_child_name(if playing {
+            LOADED_STACK_NAME
+        } else {
+            EMPTY_STACK_NAME
+        });
+    }
+
+    fn cancel_sync_auto_dismiss(&self) {
+        if let Some(token) = self.sync_auto_dismiss.borrow_mut().take() {
+            token.remove();
+        }
+    }
+
+    fn arm_sync_auto_dismiss(&self) {
+        if self.sync_auto_dismiss.borrow().is_some() {
+            return;
+        }
+        let view = self.clone();
+        let token = glib::timeout_add_seconds_local_once(15, move || {
+            view.sync_auto_dismiss.borrow_mut().take();
+            view.runtime.borrow_mut().dismiss_device_sync_display();
+            view.refresh_device_sync();
+        });
+        self.sync_auto_dismiss.replace(Some(token));
+    }
+
+    /// Sustain300e: si hay una sincronización en curso o recién terminada, la muestra en el LCD y devuelve `true`.
+    fn show_device_sync(&self) -> bool {
+        let (display, cancelling) = {
+            let runtime = self.runtime.borrow();
+            (
+                runtime.device_sync_display(),
+                runtime.device_sync_cancelling(),
+            )
+        };
+        let Some(display) = display else {
+            self.cancel_sync_auto_dismiss();
+            return false;
+        };
+        match display {
+            sustain_app_runtime::DeviceSyncDisplay::Syncing {
+                label, progress, ..
+            } => {
+                self.cancel_sync_auto_dismiss();
+                let (title, detail, fraction) = sync_running_text(&label, progress, cancelling);
+                self.sync_title.set_text(&title);
+                self.sync_detail.set_text(&detail);
+                self.sync_bar.set_visible(true);
+                match fraction {
+                    Some(fraction) => self.sync_bar.set_fraction(fraction),
+                    None => self.sync_bar.pulse(),
+                }
+                self.sync_cancel.set_sensitive(!cancelling);
+                self.sync_cancel.set_tooltip_text(Some(&gettext("Cancel")));
+            }
+            sustain_app_runtime::DeviceSyncDisplay::Completed {
+                label,
+                is_ipod,
+                cancelled,
+                failed,
+                summary,
+            } => {
+                let (title, detail) =
+                    sync_completed_text(&label, is_ipod, cancelled, failed.as_deref(), &summary);
+                self.sync_title.set_text(&title);
+                self.sync_detail.set_text(&detail);
+                self.sync_bar.set_visible(false);
+                self.sync_cancel.set_sensitive(true);
+                self.sync_cancel.set_tooltip_text(Some(&gettext("Dismiss")));
+                self.arm_sync_auto_dismiss();
+            }
+        }
+        self.stack.set_visible_child_name(SYNC_STACK_NAME);
+        true
+    }
+
+    /// Sustain300e: consulta SQLite una sola vez por pista para saber si hay LRC sincronizado,
+    /// evitando bloquear el hilo de GTK cada segundo mientras sincroniza el iPod.
+    fn has_synced_lyrics_cached(&self, track_id: TrackId) -> bool {
+        if let Some((cached_id, has)) = self.synced_lyrics_present.get()
+            && cached_id == track_id
+        {
+            return has;
+        }
+        let has = self
+            .runtime
+            .borrow()
+            .load_synced_lyrics(track_id)
+            .ok()
+            .flatten()
+            .is_some_and(|lyrics| !lyrics.is_empty());
+        self.synced_lyrics_present.set(Some((track_id, has)));
+        has
+    }
+
     pub(crate) fn widget(&self) -> gtk::Box {
         self.area.clone()
     }
 
-    fn sync_artwork(&self, track: Option<&Track>) {
-        let new_source = track.and_then(|track| self.artwork_source(track));
+    fn sync_artwork(&self, item: Option<&NowPlayingItem>) {
+        let (track_id, new_source) = match item {
+            Some(NowPlayingItem::Library(track)) => (Some(track.id), self.artwork_source(track)),
+            // Sustain300e: la miniatura ya se descargó en el trabajador del resolver.
+            Some(NowPlayingItem::YoutubeMusic(track)) => (
+                None,
+                track
+                    .entry
+                    .thumbnail_url
+                    .as_deref()
+                    .and_then(sustain_app_runtime::youtube_music::youtube_music_artwork_path)
+                    .filter(|path| path.is_file())
+                    .map(ArtworkSource::image_file),
+            ),
+            // Sustain300e: carátula del episodio de podcast (propia o del programa en disco,
+            // con respaldo a la imagen embebida del archivo descargado).
+            Some(NowPlayingItem::Podcast(podcast)) => {
+                let source = podcast
+                    .artwork_path
+                    .as_ref()
+                    .filter(|path| path.is_file())
+                    .map(|path| ArtworkSource::image_file(path.clone()))
+                    .or_else(|| {
+                        podcast
+                            .episode
+                            .downloaded_path
+                            .as_ref()
+                            .map(PathBuf::from)
+                            .filter(|path| path.is_file())
+                            .map(|path| ArtworkSource::embedded_track(path.clone(), path))
+                    });
+                (None, source)
+            }
+            _ => (None, None),
+        };
         let new_path = new_source.as_ref().map(absolute_path_of);
-        let track_id = track.map(|track| track.id);
         let same_track = *self.artwork_path.borrow() == new_path;
         if same_track {
             let Some(source) = new_source else {
@@ -676,18 +877,20 @@ impl NowPlayingView {
         // method only loads the texture (or clears it). Keeping the
         // two concerns separate avoids flicker when a callback lands
         // after a fetch result has primed the cache.
-        let paintable = decoded
+        let texture = decoded
             .tile_texture
             .as_ref()
-            .or(decoded.detail_texture.as_ref())
-            .map(|texture| texture.upcast_ref::<gdk::Paintable>());
+            .or(decoded.detail_texture.as_ref());
+        let paintable = texture.map(|texture| texture.upcast_ref::<gdk::Paintable>());
         if self.artwork_image.paintable().as_ref() != paintable {
             self.artwork_image.set_paintable(paintable);
         }
+        crate::visualizer::set_artwork(texture.cloned());
         self.apply_dominant_color(decoded.palette);
     }
 
     fn apply_dominant_color(&self, palette: Option<ArtworkPalette>) {
+        crate::visualizer::set_palette(palette);
         self.artwork_fill
             .set_color(palette.map(ArtworkPalette::background_rgba));
         self.hit_area
@@ -756,14 +959,46 @@ impl NowPlayingView {
         }
     }
 
+    // Sustain300e: comparte las señales y el decodificador de carátulas existentes.
+    pub(crate) fn install_mini(
+        &self,
+        app: &gtk::Application,
+        parent: &gtk::ApplicationWindow,
+        volume: &gtk::Scale,
+        commands: &SharedCommandController,
+    ) {
+        *self.mini.borrow_mut() = Some(mini_player::MiniPlayer::new(
+            app,
+            parent,
+            self.runtime.clone(),
+            volume,
+            &self.artwork_image,
+            commands,
+        ));
+    }
+
     pub(crate) fn refresh(&self, now_playing: &NowPlaying) {
+        if let Some(mini) = self.mini.borrow().as_ref() {
+            mini.refresh(now_playing);
+        }
         let library_track = now_playing
             .item
             .as_ref()
             .and_then(NowPlayingItem::library_track);
-        self.sync_artwork(library_track);
+        self.sync_artwork(now_playing.item.as_ref());
         self.sync_waveform(library_track.map(|track| track.id));
 
+        let playing = now_playing.item.is_some();
+        let syncing = self.runtime.borrow().device_sync_display().is_some();
+        if !syncing {
+            self.lcd_prefer_song.set(false);
+        }
+        // Con música sonando durante una sincronización, las flechas alternan entre las dos pantallas.
+        self.lcd_song_arrows.set_visible(syncing && playing);
+        self.lcd_sync_arrows.set_visible(syncing && playing);
+        if !(playing && self.lcd_prefer_song.get()) && self.show_device_sync() {
+            return;
+        }
         let Some(item) = &now_playing.item else {
             self.stack.set_visible_child_name(EMPTY_STACK_NAME);
             self.title.set_text("");
@@ -779,7 +1014,11 @@ impl NowPlayingView {
         };
 
         self.stack.set_visible_child_name(LOADED_STACK_NAME);
-        self.update_lyrics_chip(library_track.is_some_and(Track::has_lyrics));
+        // Sustain300e: el LRC puede existir aunque no haya letra plana (cacheado por pista para no consultar SQLite cada segundo).
+        self.update_lyrics_chip(
+            library_track
+                .is_some_and(|track| track.has_lyrics() || self.has_synced_lyrics_cached(track.id)),
+        );
 
         let metadata = item.metadata();
         let duration = metadata.duration.unwrap_or_default();
@@ -809,7 +1048,9 @@ fn synced_lyrics_text(lyrics: &sustain_app_runtime::SyncedLyrics) -> String {
 
 fn absolute_path_of(source: &ArtworkSource) -> PathBuf {
     match source {
-        ArtworkSource::EmbeddedTrack { file_path, .. } => file_path.clone(),
+        ArtworkSource::EmbeddedTrack { file_path, .. } | ArtworkSource::ImageFile { file_path } => {
+            file_path.clone()
+        }
     }
 }
 
@@ -869,7 +1110,7 @@ fn install_artwork_click_handler(
 fn install_lyrics_chip_handler(view: &NowPlayingView) {
     let view = view.clone();
     view.lyrics_chip.clone().connect_clicked(move |_| {
-        let _ = view.open_artwork_lyrics_overlay(LyricsOverlayFace::Lyrics);
+        lyrics_view::open(&view.lyrics_chip, view.runtime.clone());
     });
 }
 
@@ -884,6 +1125,7 @@ fn install_refresh_timer(view: &NowPlayingView, runtime: SharedRuntime) {
     // (e.g. by detaching the now-playing panel) does not silently break
     // play-count tracking.
     glib::timeout_add_seconds_local(1, move || {
+        sustain_app_runtime::startup_trace::event("temporizador de reproduccion (1 s)");
         let now_playing = {
             let mut runtime = runtime.borrow_mut();
             let _ = runtime.on_playback_tick();
@@ -1019,6 +1261,214 @@ fn time_label() -> gtk::Label {
     label
 }
 
+/// Sustain300e: textos y avance del LCD mientras se sincroniza un dispositivo (como iTunes).
+fn sync_running_text(
+    label: &str,
+    progress: Option<sustain_app_runtime::SyncProgress>,
+    cancelling: bool,
+) -> (String, String, Option<f64>) {
+    if let Some(sustain_app_runtime::SyncProgress {
+        stage: sustain_app_runtime::SyncStage::BackingUp,
+        ..
+    }) = progress
+    {
+        let title = sustain_i18n::tr_format!(
+            gettext("Backing up \u{201c}{label}\u{201d}\u{2026}"),
+            label = label
+        );
+        let detail = if cancelling {
+            gettext("Cancelling...")
+        } else {
+            gettext("Backing up…")
+        };
+        return (title, detail, None);
+    }
+    let (step, detail, fraction) = sync_step_text(progress);
+    let title = sustain_i18n::tr_format!(
+        gettext("Syncing \u{201c}{label}\u{201d} (Step {step} of 4)"),
+        label = label,
+        step = step.to_string()
+    );
+    let detail = if cancelling {
+        gettext("Cancelling...")
+    } else {
+        detail
+    };
+    (title, detail, fraction)
+}
+
+/// Sustain300e: textos del LCD al terminar la sincronización (como iTunes: aviso de expulsión).
+fn sync_completed_text(
+    label: &str,
+    is_ipod: bool,
+    cancelled: bool,
+    failed: Option<&str>,
+    summary: &str,
+) -> (String, String) {
+    if let Some(error) = failed {
+        return (gettext("Device sync failed"), error.to_owned());
+    }
+    if cancelled {
+        return (gettext("Sync cancelled"), summary.to_owned());
+    }
+    let title = if is_ipod {
+        gettext("iPod sync is complete.")
+    } else {
+        sustain_i18n::tr_format!(
+            gettext("Sync of \u{201c}{label}\u{201d} is complete."),
+            label = label
+        )
+    };
+    (title, gettext("Eject before disconnecting."))
+}
+
+/// Sustain300e: los cuatro pasos de la sincronización, como iTunes ("Paso 2 de 4") y el detalle.
+fn sync_step_text(
+    progress: Option<sustain_app_runtime::SyncProgress>,
+) -> (u8, String, Option<f64>) {
+    use sustain_app_runtime::SyncStage;
+    let Some(progress) = progress else {
+        return (1, gettext("Preparing to sync..."), None);
+    };
+    let fraction = (progress.total > 0).then(|| progress.completed as f64 / progress.total as f64);
+    let count = |template: &str| {
+        sustain_i18n::tr_format!(
+            gettext(template),
+            completed = progress.completed.to_string(),
+            total = progress.total.to_string()
+        )
+    };
+    match progress.stage {
+        SyncStage::BackingUp => (1, gettext("Backing up…"), None),
+        SyncStage::CheckingChanges => (1, gettext("Checking for changes…"), None),
+        SyncStage::Preparing => (1, count("Preparing {completed} of {total}"), fraction),
+        SyncStage::Copying => (2, count("Copying {completed} of {total}"), fraction),
+        SyncStage::Removing => (3, count("Removing {completed} of {total}"), fraction),
+        SyncStage::WritingPlaylists => (4, gettext("Updating playlists"), None),
+        SyncStage::WritingDatabase => (4, gettext("Updating the device library"), None),
+    }
+}
+
+/// Sustain300e: la vista de sincronización del LCD: texto y barra centrados, botón ⓧ y flechas a la derecha (como iTunes).
+fn sync_view(
+    lcd_sync_arrows: &gtk::Box,
+) -> (
+    gtk::CenterBox,
+    gtk::Label,
+    gtk::Label,
+    gtk::ProgressBar,
+    gtk::Button,
+) {
+    let view = gtk::CenterBox::new();
+    view.add_css_class("lcd-sync");
+    view.set_hexpand(true);
+    view.set_vexpand(true);
+
+    let cancel = gtk::Button::from_icon_name("window-close-symbolic");
+    cancel.add_css_class("flat");
+    cancel.add_css_class("circular");
+    cancel.add_css_class("lcd-sync-cancel");
+    cancel.set_valign(gtk::Align::Center);
+    cancel.set_tooltip_text(Some(&gettext("Cancel")));
+
+    let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    text.set_hexpand(true);
+    text.set_valign(gtk::Align::Center);
+    let title = gtk::Label::new(None);
+    title.add_css_class("lcd-sync-title");
+    title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    let detail = gtk::Label::new(None);
+    detail.add_css_class("lcd-sync-detail");
+    detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let bar = gtk::ProgressBar::new();
+    bar.add_css_class("lcd-sync-bar");
+    bar.set_pulse_step(0.1);
+    bar.set_margin_top(4);
+    text.append(&title);
+    text.append(&detail);
+    text.append(&bar);
+
+    let end_controls = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    end_controls.set_valign(gtk::Align::Fill);
+    end_controls.append(&cancel);
+    end_controls.append(lcd_sync_arrows);
+
+    // Espaciador a la izquierda del mismo ancho que el botón ⓧ para centrar el texto y la barra.
+    let leading_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    leading_spacer.set_size_request(28, 1);
+
+    view.set_start_widget(Some(&leading_spacer));
+    view.set_center_widget(Some(&text));
+    view.set_end_widget(Some(&end_controls));
+    (view, title, detail, bar, cancel)
+}
+
+/// Sustain300e: conecta el botón ⓧ del LCD (cancela si está sincronizando; descarta el aviso si ya terminó).
+fn install_sync_cancel_handler(view: &NowPlayingView) {
+    let view_for_click = view.clone();
+    view.sync_cancel.connect_clicked(move |button| {
+        let is_completed = matches!(
+            view_for_click.runtime.borrow().device_sync_display(),
+            Some(sustain_app_runtime::DeviceSyncDisplay::Completed { .. })
+        );
+        if is_completed {
+            view_for_click.cancel_sync_auto_dismiss();
+            view_for_click
+                .runtime
+                .borrow_mut()
+                .dismiss_device_sync_display();
+            view_for_click.refresh_device_sync();
+        } else {
+            button.set_sensitive(false);
+            view_for_click
+                .runtime
+                .borrow()
+                .request_device_sync_cancellation();
+            view_for_click.refresh_device_sync();
+        }
+    });
+}
+
+/// Sustain300e: ▲▼ a la derecha de la pantalla central. `to_song`: en la pantalla de sincronización, llevan a la
+/// canción; en la de la canción, a la sincronización. El cambio se ve en el siguiente refresco (cada segundo) o al
+/// instante con `activate`.
+fn lcd_arrows(prefer_song: &Rc<Cell<bool>>, to_song: bool) -> gtk::Box {
+    // Espacio – ▲ – espacio – ▼ – espacio, los tres espacios iguales, en toda la altura de la pantalla.
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    column.add_css_class("lcd-arrows");
+    column.set_valign(gtk::Align::Fill);
+    column.set_vexpand(true);
+    let gap = || {
+        let space = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        space.set_vexpand(true);
+        space
+    };
+    column.append(&gap());
+    for icon in ["pan-up-symbolic", "pan-down-symbolic"] {
+        let button = gtk::Button::from_icon_name(icon);
+        button.add_css_class("flat");
+        button.set_tooltip_text(Some(&gettext("Switch display")));
+        let prefer = prefer_song.clone();
+        button.connect_clicked(move |button| {
+            prefer.set(to_song);
+            // Refresco inmediato: el temporizador de la pantalla vuelve a decidir qué mostrar.
+            if let Some(stack) = button
+                .ancestor(gtk::Stack::static_type())
+                .and_downcast::<gtk::Stack>()
+            {
+                stack.set_visible_child_name(if to_song {
+                    LOADED_STACK_NAME
+                } else {
+                    SYNC_STACK_NAME
+                });
+            }
+        });
+        column.append(&button);
+        column.append(&gap());
+    }
+    column
+}
+
 #[cfg(test)]
 mod tests {
     use super::{REPEAT_ICON, REPEAT_ONE_ICON, RepeatMode, sync_repeat_icon, synced_lyrics_text};
@@ -1057,5 +1507,95 @@ mod tests {
                 .expect("parse synced lyrics");
 
         assert_eq!(synced_lyrics_text(&lyrics), "Hello\nWorld");
+    }
+
+    #[test]
+    fn lcd_sync_messages_match_itunes_states() {
+        use sustain_app_runtime::{SyncProgress, SyncStage};
+
+        let (title, detail, fraction) = super::sync_running_text(
+            "iPod",
+            Some(SyncProgress {
+                stage: SyncStage::BackingUp,
+                completed: 0,
+                total: 0,
+            }),
+            false,
+        );
+        assert!(title.contains("iPod"));
+        assert_eq!(detail, "Backing up…");
+        assert_eq!(fraction, None);
+
+        let (title, detail, fraction) = super::sync_running_text(
+            "iPod",
+            Some(SyncProgress {
+                stage: SyncStage::Copying,
+                completed: 2,
+                total: 4,
+            }),
+            false,
+        );
+        assert!(title.contains("Step 2 of 4"));
+        assert_eq!(detail, "Copying 2 of 4");
+        assert_eq!(fraction, Some(0.5));
+
+        let (_, cancelling_detail, _) = super::sync_running_text("iPod", None, true);
+        assert_eq!(cancelling_detail, "Cancelling...");
+
+        let (title, detail) = super::sync_completed_text("iPod", true, false, None, "Synced");
+        assert_eq!(title, "iPod sync is complete.");
+        assert_eq!(detail, "Eject before disconnecting.");
+
+        let (title, detail) = super::sync_completed_text("USB Stick", false, false, None, "Synced");
+        assert!(title.contains("USB Stick"));
+        assert_eq!(detail, "Eject before disconnecting.");
+
+        let (title, detail) = super::sync_completed_text("iPod", true, true, None, "Sync stopped.");
+        assert_eq!(title, "Sync cancelled");
+        assert_eq!(detail, "Sync stopped.");
+
+        let (title, detail) =
+            super::sync_completed_text("iPod", true, false, Some("disk full"), "Failed");
+        assert_eq!(title, "Device sync failed");
+        assert_eq!(detail, "disk full");
+    }
+
+    /// Sustain300e: al reproducir un episodio de podcast, Reproduciendo y el
+    /// minirreproductor (enlazado a `artwork_image.paintable`) muestran su carátula.
+    #[test]
+    fn podcast_artwork_loads_from_disk_cache_in_now_playing() {
+        crate::test_support::with_gtk(|| {
+            let dir = std::env::temp_dir().join(format!(
+                "sustain-now-playing-podcast-cover-{}",
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&dir).expect("carpeta temporal");
+            let cover_path = dir.join("episode-cover.png");
+            let png: &[u8] = &[
+                137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0,
+                1, 8, 2, 0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 120, 156, 99, 80,
+                112, 104, 0, 0, 1, 100, 0, 225, 199, 19, 201, 246, 0, 0, 0, 0, 73, 69, 78, 68, 174,
+                66, 96, 130,
+            ];
+            std::fs::write(&cover_path, png).expect("escribir png");
+
+            let loader = crate::test_support::artwork_loader();
+            let source = super::ArtworkSource::image_file(cover_path.clone());
+            let loaded = std::rc::Rc::new(std::cell::Cell::new(false));
+            let loaded_flag = loaded.clone();
+            loader.request(
+                source.clone(),
+                Box::new(move |decoded| {
+                    if decoded.tile_texture.is_some() {
+                        loaded_flag.set(true);
+                    }
+                }),
+            );
+            crate::test_support::wait_until("podcast artwork decoded", || loaded.get());
+            let decoded = loader.cached(&source).expect("cached podcast cover");
+            assert!(decoded.tile_texture.is_some());
+            assert!(decoded.has_cover());
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 }

@@ -129,6 +129,17 @@ fn build_row_factory(
         row.add_css_class("album-track-row");
         row.set_hexpand(true);
 
+        // Sustain300e: permite arrastrar canciones desde la vista de Álbumes (también con táctil).
+        let drag_source = gtk::DragSource::new();
+        drag_source.set_actions(gdk::DragAction::COPY);
+        let list_item_for_drag = list_item.downgrade();
+        drag_source.connect_prepare(move |_source, _x, _y| {
+            let track_id = row_track_id(list_item_for_drag.upgrade()?.item())?;
+            let payload = crate::sidebar::tracks_drag_payload(&[track_id]);
+            Some(gdk::ContentProvider::for_value(&payload.to_value()))
+        });
+        row.add_controller(drag_source);
+
         // First cell: track number, replaced by speaker (playing) or
         // warning (missing) icon when one of those states applies. The
         // icon and the number live in the same Box; visibility is toggled
@@ -172,6 +183,10 @@ fn build_row_factory(
         duration.set_xalign(1.0);
         duration.add_css_class("album-detail-palette-muted");
         row.append(&duration);
+        // Sustain300e: estrellas compartidas con los bloques de artistas.
+        let rating = gtk::Label::new(None);
+        rating.add_css_class("album-detail-palette-muted");
+        row.append(&rating);
 
         context_for_setup.register_row(list_item, &row);
 
@@ -203,7 +218,18 @@ fn build_row_factory(
 
         number.set_text(&track_number_text(&track));
         title.set_text(&track.title);
+        title.set_tooltip_text(Some(&track.title));
         duration.set_text(&duration_text(track.duration_seconds));
+        if let Some(rating) = row
+            .last_child()
+            .and_then(|w| w.downcast::<gtk::Label>().ok())
+        {
+            rating.set_text(&format!(
+                "{}{}",
+                "\u{2605}".repeat(track.rating.stars() as usize),
+                "\u{2606}".repeat(5 - track.rating.stars() as usize)
+            ));
+        }
 
         sync_missing_class(&title, track.is_missing);
         drop(track);
@@ -260,12 +286,8 @@ impl AlbumTrackContextMenu {
     }
 
     fn install_controller(&self, widget: &impl IsA<gtk::Widget>) {
-        let gesture = gtk::GestureClick::new();
-        gesture.set_button(gdk::BUTTON_SECONDARY);
-        gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
-
         let context = self.clone();
-        gesture.connect_released(move |gesture, _n_press, x, y| {
+        crate::track_context::connect_context_gestures(widget, move |gesture, x, y| {
             let Some(widget) = gesture.widget() else {
                 return;
             };
@@ -285,7 +307,6 @@ impl AlbumTrackContextMenu {
                 y,
             );
         });
-        widget.add_controller(gesture);
     }
 
     fn register_row(&self, list_item: &gtk::ListItem, row: &gtk::Box) {

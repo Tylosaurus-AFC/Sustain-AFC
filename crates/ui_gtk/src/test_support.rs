@@ -22,6 +22,59 @@
 use std::sync::OnceLock;
 use std::sync::mpsc::{self, Sender};
 
+// Sustain300e: el límite detecta bloqueos; la condición, no el tiempo, decide cuándo seguir.
+pub(crate) fn wait_until(description: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let context = gtk::glib::MainContext::default();
+    loop {
+        // Acotar el drenaje permite comprobar el límite incluso con fuentes continuas.
+        for _ in 0..256 {
+            if !context.iteration(false) {
+                break;
+            }
+        }
+        if ready() {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "GTK no completó: {description}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+// Sustain300e: un idle vacío no implica layout terminado. Exige tres fotogramas
+// distintos con la misma geometría válida, incluyendo asignación y ajustes de scroll.
+pub(crate) fn wait_for_layout<T: Eq>(
+    widget: &impl gtk::prelude::IsA<gtk::Widget>,
+    mut geometry: impl FnMut() -> Option<T>,
+) {
+    use gtk::prelude::*;
+    let mut previous = None;
+    let mut last_frame = None;
+    let mut stable = 0;
+    wait_until("layout estable durante tres fotogramas", || {
+        widget.queue_draw();
+        let Some(clock) = widget.frame_clock() else {
+            return false;
+        };
+        let frame = clock.frame_counter();
+        if last_frame == Some(frame) {
+            return false;
+        }
+        last_frame = Some(frame);
+        let current = geometry();
+        stable = if current.is_some() && current == previous {
+            stable + 1
+        } else {
+            0
+        };
+        previous = current;
+        stable >= 2
+    });
+}
+
 /// A unit of widget work to run on the GTK thread, paired with the
 /// channel used to report its panic outcome back to the caller.
 struct Job {
@@ -280,6 +333,7 @@ pub(crate) fn track(id: i64, title: &str) -> sustain_app_runtime::Track {
         statistics: sustain_app_runtime::PlayStatistics::default(),
         file_size_bytes: None,
         has_embedded_artwork: None,
+        checked: true,
         file_modified_at: None,
     }
 }

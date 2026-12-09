@@ -93,6 +93,11 @@ impl StatusBar {
         self.start_cluster.append(&button);
     }
 
+    /// Sustain300e: añade un botón más al grupo inferior izquierdo.
+    pub(crate) fn install_control(&self, widget: gtk::Widget) {
+        self.start_cluster.append(&widget);
+    }
+
     pub(crate) fn update_summary(&self, summary: TrackSummary) {
         self.summary.set_text(&library_status_text(
             summary.track_count,
@@ -137,6 +142,14 @@ fn read_lane_input(runtime: &ApplicationRuntime) -> NotificationLaneInput {
     let notification = notifications
         .current_ephemeral()
         .or_else(|| notifications.current_persistent())
+        // Sustain300e: la sincronización se muestra arriba, en la pantalla central (como iTunes).
+        .filter(|n| {
+            !(n.category == sustain_app_runtime::NotificationCategory::DeviceSync
+                && matches!(
+                    n.kind,
+                    sustain_app_runtime::NotificationKind::Persistent { .. }
+                ))
+        })
         .cloned();
     NotificationLaneInput {
         notification,

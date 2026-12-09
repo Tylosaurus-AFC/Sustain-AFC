@@ -17,11 +17,15 @@ use super::{
 
 mod artwork;
 mod details;
+mod equalizer;
 mod file_page;
 mod form;
 mod format;
 mod lyrics;
 mod multi;
+mod options;
+mod replace_file;
+mod tag_chooser;
 
 use artwork::{ArtworkPage, set_frame_texture};
 use details::DetailsPage;
@@ -29,13 +33,19 @@ use file_page::FilePage;
 use lyrics::LyricsPage;
 pub(crate) use multi::open_multi_track_info_dialog;
 
-const DIALOG_WIDTH: i32 = 540;
-const COVER_THUMB_SIZE: i32 = 96;
-const ARTWORK_PREVIEW_SIZE: i32 = 320;
+const DIALOG_WIDTH: i32 = 760;
+const COVER_THUMB_SIZE: i32 = 200;
+// Sustain300e: 240 (antes 320) para que los botones de la pestaña Portada
+// quepan en las páginas de 400 px de alto (pantalla de 768 px).
+const ARTWORK_PREVIEW_SIZE: i32 = 240;
 const DIALOG_SIDE_MARGIN: i32 = 18;
 const HEADER_GAP_BELOW: i32 = 14;
 const NUMBER_ENTRY_WIDTH_CHARS: i32 = 5;
 const PAIR_ENTRY_WIDTH_CHARS: i32 = 4;
+/// Alto máximo de las páginas para que el diálogo quepa en 1366×768
+/// (menos la barra superior, la cabecera y los botones).
+const MAX_PAGES_HEIGHT: i32 = 400;
+
 /// Stack name of the Artwork tab, where Ctrl+V pastes the artwork.
 const DETAILS_PAGE: &str = "details";
 const ARTWORK_PAGE: &str = "artwork";
@@ -76,7 +86,7 @@ pub(crate) fn open_track_info_dialog(
     outer.set_margin_bottom(16);
 
     let header = build_header(&initial.track);
-    outer.append(&header.widget);
+    // Sustain300e: portada y cabecera pertenecen exclusivamente al Resumen.
 
     let stack = gtk::Stack::new();
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
@@ -93,7 +103,6 @@ pub(crate) fn open_track_info_dialog(
         &initial.track.statistics,
         runtime.borrow().distinct_genres(),
     );
-    stack.add_titled(&details.widget, Some(DETAILS_PAGE), &gettext("Details"));
 
     let artwork = ArtworkPage::new(
         parent,
@@ -106,17 +115,55 @@ pub(crate) fn open_track_info_dialog(
         initial.artwork_source.clone(),
         initial.has_embedded_artwork,
     );
-    stack.add_titled(&artwork.widget, Some(ARTWORK_PAGE), &gettext("Artwork"));
+
+    let equalizer = equalizer::EqualizerPage::new(runtime, command_controller, initial.track.id);
+    let options = options::OptionsPage::new(runtime, command_controller, initial.track.id);
+    options.widget.append(&equalizer.widget);
 
     let lyrics = LyricsPage::new(&initial.track.metadata);
-    stack.add_titled(&lyrics.widget, Some("lyrics"), &gettext("Lyrics"));
 
     let file_page = FilePage::new(&initial.track, initial.absolute_path.as_deref());
-    stack.add_titled(
-        &file_page.widget,
-        Some("file"),
-        &pgettext("Get Info page", "File"),
+    // Sustain300e: "Reemplazar archivo…" debajo de los datos del archivo.
+    let file_tab = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    file_tab.append(&header.widget);
+    file_tab.append(&file_page.widget);
+    let file_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    file_actions.append(&replace_file::replace_file_button(
+        &window,
+        command_controller,
+        Rc::new({
+            let cursor = cursor.clone();
+            move || cursor.borrow().current_track.clone()
+        }),
+    ));
+    let tag_button = tag_chooser::tag_search_button(
+        &window,
+        command_controller,
+        Rc::new({
+            let cursor = cursor.clone();
+            move || cursor.borrow().current_track.clone()
+        }),
     );
+    tag_button.set_margin_top(12);
+    file_actions.append(&tag_button);
+    file_tab.append(&file_actions);
+    // Sustain300e: orden clásico de las siete pestañas de iTunes.
+    stack.add_titled(&file_tab, Some("summary"), &gettext("Summary"));
+    stack.add_titled(&details.widget, Some(DETAILS_PAGE), &gettext("Info"));
+    stack.add_titled(&options.video_widget, Some("video"), &gettext("Video"));
+    stack.add_titled(
+        &details.sorting_widget,
+        Some("sorting"),
+        &gettext("Sorting"),
+    );
+    stack.add_titled(&options.widget, Some("options"), &gettext("Options"));
+    stack.add_titled(&lyrics.widget, Some("lyrics"), &gettext("Lyrics"));
+    stack.add_titled(
+        &artwork.widget,
+        Some(ARTWORK_PAGE),
+        &pgettext("Get Info tab", "Artwork"),
+    );
+    stack.set_visible_child_name("summary");
 
     let switcher = gtk::StackSwitcher::new();
     switcher.set_stack(Some(&stack));
@@ -125,7 +172,15 @@ pub(crate) fn open_track_info_dialog(
     switcher.set_margin_start(DIALOG_SIDE_MARGIN);
     switcher.set_margin_end(DIALOG_SIDE_MARGIN);
     outer.append(&switcher);
-    outer.append(&stack);
+    // Sustain300e: en la pantalla de 768 px la pestaña Detalles era más alta
+    // que la pantalla; las páginas se desplazan dentro de un alto máximo.
+    let pages_scroll = gtk::ScrolledWindow::new();
+    pages_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    pages_scroll.set_propagate_natural_height(true);
+    pages_scroll.set_max_content_height(MAX_PAGES_HEIGHT);
+    pages_scroll.set_vexpand(true);
+    pages_scroll.set_child(Some(&stack));
+    outer.append(&pages_scroll);
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     buttons.set_halign(gtk::Align::Fill);
@@ -168,6 +223,8 @@ pub(crate) fn open_track_info_dialog(
         details,
         artwork,
         lyrics,
+        equalizer,
+        options,
         file: file_page,
     });
     refresh_navigation_buttons(runtime, &cursor, &previous, &next);
@@ -298,6 +355,8 @@ struct DialogPages {
     details: DetailsPage,
     artwork: ArtworkPage,
     lyrics: LyricsPage,
+    equalizer: equalizer::EqualizerPage,
+    options: options::OptionsPage,
     file: FilePage,
 }
 
@@ -352,6 +411,8 @@ fn reload_dialog(
         loaded.has_embedded_artwork,
     );
     pages.lyrics.reload(&loaded.track.metadata);
+    pages.equalizer.reload(loaded.track.id);
+    pages.options.reload(loaded.track.id);
     pages
         .file
         .reload(&loaded.track, loaded.absolute_path.as_deref());
@@ -392,6 +453,8 @@ fn commit_current(
         all_succeeded &= command_controller.dispatch(command).is_ok();
     }
     all_succeeded &= pages.artwork.commit();
+    all_succeeded &= pages.equalizer.commit();
+    all_succeeded &= pages.options.commit();
     all_succeeded
 }
 
@@ -675,6 +738,7 @@ mod tests {
             },
             file_size_bytes: None,
             has_embedded_artwork: None,
+            checked: true,
             file_modified_at: None,
         }
     }

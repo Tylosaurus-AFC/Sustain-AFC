@@ -98,7 +98,19 @@ impl ApplicationRuntime {
                         .save_settings(settings.clone())
                         .map_err(|_| ApplicationRuntimeError::SettingsSaveFailed)?;
                 }
+                let sound_check_changed =
+                    self.settings.playback.sound_check != settings.playback.sound_check;
+                let sharing_changed = self.settings.sharing != settings.sharing
+                    || self.settings.library.path != settings.library.path;
                 self.settings = settings;
+                self.lastfm_options_changed();
+                if sharing_changed {
+                    self.restart_sharing();
+                }
+                if sound_check_changed {
+                    self.refresh_equalizer()?;
+                }
+                self.prepare_next_transition()?;
                 // Before the workers learn the root: told it, an idle sweep
                 // polls the store, which must already hold the availability
                 // under it.
@@ -162,11 +174,24 @@ impl ApplicationRuntime {
             ApplicationCommand::ReplaceTrackAudioFromYoutube { track_id, url } => {
                 self.request_youtube_audio_replacement(track_id, url)?;
             }
+            ApplicationCommand::ReplaceTrackAudioFromFile { track_id, path } => {
+                self.request_local_audio_replacement(track_id, path)?;
+            }
             ApplicationCommand::ConsolidateDuplicateTracks(request) => {
                 self.consolidate_duplicate_tracks(request)?;
             }
             ApplicationCommand::ConsolidateVerifiedDuplicates(merges) => {
                 self.consolidate_verified_duplicates(merges)?;
+            }
+            ApplicationCommand::SetTracksChecked { track_ids, checked } => {
+                self.set_tracks_checked(&track_ids, checked)?
+            }
+            ApplicationCommand::SetDeviceCheckedOnly {
+                device_id,
+                checked_only,
+            } => self.set_device_checked_only(device_id, checked_only)?,
+            ApplicationCommand::SetAlbumRating { track_id, rating } => {
+                self.set_album_rating(track_id, rating)?;
             }
             ApplicationCommand::SetRating { track_id, rating } => {
                 self.set_rating(track_id, rating)?;

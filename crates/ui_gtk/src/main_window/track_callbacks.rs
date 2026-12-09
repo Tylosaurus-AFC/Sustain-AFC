@@ -15,6 +15,29 @@ use crate::{
 
 use super::*;
 
+// Sustain300e: las casillas solo cambian SQLite, sin espejo de etiquetas.
+pub(crate) fn checked_changed_callback(
+    controller: &SharedCommandController,
+) -> crate::track_table::CheckedChangedCallback {
+    let controller = controller.clone();
+    Rc::new(move |track_ids, checked| {
+        controller.dispatch_succeeded(ApplicationCommand::SetTracksChecked { track_ids, checked })
+    })
+}
+
+fn checked_selection_callback(
+    controller: &SharedCommandController,
+    checked: bool,
+) -> TrackActionCallback {
+    let controller = controller.clone();
+    Rc::new(move |invocation| {
+        let _ = controller.dispatch(ApplicationCommand::SetTracksChecked {
+            track_ids: invocation.selected_track_ids,
+            checked,
+        });
+    })
+}
+
 /// Opens inline edit sessions for the library track tables. A session is
 /// bound to the row's `TrackId` when it opens. It is seeded with the
 /// field's authoritative value from the runtime (so Title is seeded with
@@ -22,7 +45,7 @@ use super::*;
 /// funnels through the exact same `UpdateMetadata` write path the File Info
 /// dialog uses — SQLite stays authoritative and the file tags are mirrored —
 /// and the views follow the change the runtime commits.
-pub(super) fn begin_inline_edit_callback(
+pub(crate) fn begin_inline_edit_callback(
     runtime: &SharedRuntime,
     command_controller: &SharedCommandController,
 ) -> BeginEditCallback {
@@ -77,7 +100,7 @@ fn track_metadata(runtime: &SharedRuntime, track_id: TrackId) -> Option<TrackMet
         .map(|track| track.metadata.clone())
 }
 
-pub(super) fn rating_changed_callback(
+pub(crate) fn rating_changed_callback(
     command_controller: &SharedCommandController,
 ) -> RatingChangedCallback {
     let command_controller = command_controller.clone();
@@ -110,6 +133,7 @@ pub(super) fn rating_changed_callback(
 pub(super) struct LibraryViewUpdateContext<'a> {
     pub(super) runtime: &'a SharedRuntime,
     pub(super) songs_table: &'a TrackTable,
+    pub(super) songs_refresh: &'a SongsViewRefresh,
     pub(super) albums_view: &'a AlbumsView,
     pub(super) duplicates_view: &'a DuplicatesView,
     pub(super) statistics_view: &'a StatisticsView,
@@ -122,6 +146,7 @@ pub(super) struct LibraryViewUpdateContext<'a> {
     pub(super) now_playing: &'a NowPlayingView,
     pub(super) current_track_metadata_changed: Rc<dyn Fn()>,
     pub(super) queue_view_holder: Rc<RefCell<Option<QueueView>>>,
+    pub(super) itunes_dj_holder: Rc<RefCell<Option<crate::itunes_dj::ItunesDjView>>>,
 }
 
 pub(super) fn library_view_update_callback(
@@ -129,6 +154,7 @@ pub(super) fn library_view_update_callback(
 ) -> LibraryViewUpdateCallback {
     let runtime = ctx.runtime.clone();
     let songs_table = ctx.songs_table.clone();
+    let songs_refresh = ctx.songs_refresh.clone();
     let albums_view = ctx.albums_view.clone();
     let duplicates_view = ctx.duplicates_view.clone();
     let statistics_view = ctx.statistics_view.clone();
@@ -141,12 +167,14 @@ pub(super) fn library_view_update_callback(
     let now_playing = ctx.now_playing.clone();
     let current_track_metadata_changed = ctx.current_track_metadata_changed;
     let queue_view_holder = ctx.queue_view_holder;
+    let itunes_dj_holder = ctx.itunes_dj_holder;
 
     Rc::new(move |update: &LibraryViewUpdate| {
         let touched = TouchedTracks::of(&runtime.borrow(), &update.track_ids);
 
         songs_table.remove_rows(&touched.departed);
         songs_table.update_rows(&touched.rows);
+        albums_view.update_flow_rows(&touched.rows);
         let joined = {
             let runtime = runtime.borrow();
             let normalized = normalize_query(&current_search_text.borrow());
@@ -165,9 +193,10 @@ pub(super) fn library_view_update_callback(
                 .collect::<Vec<_>>()
         };
         songs_table.append_rows(joined);
+        songs_refresh.browser_library_changed();
 
         match &update.albums {
-            AlbumsUpdate::Unaffected => {}
+            AlbumsUpdate::Unaffected => albums_view.refresh_browser(),
             // In place, never `replace_tracks`: a background completion
             // (lyrics, tags, BPM, key) must not collapse the expanded
             // album or scroll the grid back to the top.
@@ -221,6 +250,9 @@ pub(super) fn library_view_update_callback(
         if let Some(queue_view) = queue_view_holder.borrow().as_ref() {
             queue_view.library_changed(&update.track_ids.iter().copied().collect());
         }
+        if let Some(itunes_dj) = itunes_dj_holder.borrow().as_ref() {
+            itunes_dj.on_library_changed();
+        }
     })
 }
 
@@ -241,7 +273,11 @@ impl TouchedTracks {
         for track_id in track_ids {
             match runtime.library_track(*track_id) {
                 Some(track) => {
-                    rows.insert(*track_id, TrackTableRow::from_track(track, honor_sort_tags));
+                    rows.insert(
+                        *track_id,
+                        TrackTableRow::from_track(track, honor_sort_tags)
+                            .with_album_rating(runtime.album_rating(&track.metadata)),
+                    );
                 }
                 None => {
                     departed.insert(*track_id);
@@ -271,8 +307,11 @@ pub(super) fn track_context_actions(
     playback_changed: PlaybackChangedCallback,
     artwork_changed_holder: ArtworkChangedHolder,
     artwork_loader: &ArtworkLoader,
+    itunes_dj_holder: Rc<RefCell<Option<crate::itunes_dj::ItunesDjView>>>,
 ) -> TrackContextActionSet {
     TrackContextActionSet::new(vec![
+        TrackContextAction::checked(true, checked_selection_callback(command_controller, true)),
+        TrackContextAction::checked(false, checked_selection_callback(command_controller, false)),
         TrackContextAction::play_next(
             play_next_callback(command_controller),
             playback_has_current_track_visibility(runtime),
@@ -281,6 +320,29 @@ pub(super) fn track_context_actions(
             add_to_queue_callback(command_controller),
             playback_has_current_track_visibility(runtime),
         ),
+        TrackContextAction::play_in_itunes_dj(play_in_itunes_dj_callback(
+            runtime,
+            command_controller,
+            playback_changed.clone(),
+            itunes_dj_holder.clone(),
+        )),
+        TrackContextAction::play_next_in_itunes_dj(enqueue_in_itunes_dj_callback(
+            runtime,
+            playback_changed.clone(),
+            itunes_dj_holder.clone(),
+            true,
+        )),
+        TrackContextAction::add_to_itunes_dj(enqueue_in_itunes_dj_callback(
+            runtime,
+            playback_changed.clone(),
+            itunes_dj_holder,
+            false,
+        )),
+        TrackContextAction::start_genius(start_genius_callback(
+            window,
+            runtime,
+            command_controller,
+        )),
         TrackContextAction::get_info(get_info_callback(GetInfoCallbackContext {
             parent_window: window,
             runtime,
@@ -294,6 +356,14 @@ pub(super) fn track_context_actions(
             track_has_album_visibility(runtime),
         ),
         TrackContextAction::look_up_on_discogs(look_up_on_discogs_callback(runtime, window)),
+        TrackContextAction::create_version(
+            true,
+            crate::create_version::callback(runtime, sustain_app_runtime::VersionFormat::Aac),
+        ),
+        TrackContextAction::create_version(
+            false,
+            crate::create_version::callback(runtime, sustain_app_runtime::VersionFormat::Mp3),
+        ),
         TrackContextAction::copy_files(copy_files_callback(runtime, window)),
         TrackContextAction::show_in_folder(show_in_folder_callback(runtime, window)),
         TrackContextAction::consolidate_duplicates(consolidate_duplicates_callback(
@@ -325,8 +395,11 @@ pub(super) fn playlist_track_context_actions(
     artwork_changed_holder: ArtworkChangedHolder,
     artwork_loader: &ArtworkLoader,
     sidebar: &PlaylistSidebar,
+    itunes_dj_holder: Rc<RefCell<Option<crate::itunes_dj::ItunesDjView>>>,
 ) -> TrackContextActionSet {
     TrackContextActionSet::new(vec![
+        TrackContextAction::checked(true, checked_selection_callback(command_controller, true)),
+        TrackContextAction::checked(false, checked_selection_callback(command_controller, false)),
         TrackContextAction::play_next(
             play_next_callback(command_controller),
             playback_has_current_track_visibility(runtime),
@@ -335,6 +408,29 @@ pub(super) fn playlist_track_context_actions(
             add_to_queue_callback(command_controller),
             playback_has_current_track_visibility(runtime),
         ),
+        TrackContextAction::play_in_itunes_dj(play_in_itunes_dj_callback(
+            runtime,
+            command_controller,
+            playback_changed.clone(),
+            itunes_dj_holder.clone(),
+        )),
+        TrackContextAction::play_next_in_itunes_dj(enqueue_in_itunes_dj_callback(
+            runtime,
+            playback_changed.clone(),
+            itunes_dj_holder.clone(),
+            true,
+        )),
+        TrackContextAction::add_to_itunes_dj(enqueue_in_itunes_dj_callback(
+            runtime,
+            playback_changed.clone(),
+            itunes_dj_holder,
+            false,
+        )),
+        TrackContextAction::start_genius(start_genius_callback(
+            window,
+            runtime,
+            command_controller,
+        )),
         TrackContextAction::get_info(get_info_callback(GetInfoCallbackContext {
             parent_window: window,
             runtime,
@@ -348,6 +444,14 @@ pub(super) fn playlist_track_context_actions(
             track_has_album_visibility(runtime),
         ),
         TrackContextAction::look_up_on_discogs(look_up_on_discogs_callback(runtime, window)),
+        TrackContextAction::create_version(
+            true,
+            crate::create_version::callback(runtime, sustain_app_runtime::VersionFormat::Aac),
+        ),
+        TrackContextAction::create_version(
+            false,
+            crate::create_version::callback(runtime, sustain_app_runtime::VersionFormat::Mp3),
+        ),
         TrackContextAction::copy_files(copy_files_callback(runtime, window)),
         TrackContextAction::show_in_folder(show_in_folder_callback(runtime, window)),
         TrackContextAction::remove_from_playlist(
@@ -525,6 +629,78 @@ fn track_removal_callback(
         // Removing the playing track stops playback.
         if result.succeeded > 0 {
             playback_changed();
+        }
+    })
+}
+
+/// Sustain300e: "Reproducir en iTunes DJ".
+fn play_in_itunes_dj_callback(
+    runtime: &SharedRuntime,
+    command_controller: &SharedCommandController,
+    playback_changed: PlaybackChangedCallback,
+    itunes_dj_holder: Rc<RefCell<Option<crate::itunes_dj::ItunesDjView>>>,
+) -> TrackActionCallback {
+    let runtime = runtime.clone();
+    let command_controller = command_controller.clone();
+    Rc::new(move |invocation: TrackActionInvocation| {
+        let Some(&track_id) = invocation.selected_track_ids.first() else {
+            return;
+        };
+        let result = runtime.borrow_mut().itunes_dj_play_track_now(track_id);
+        if let Err(error) = result {
+            command_controller.report_command_error(&error);
+            return;
+        }
+        playback_changed();
+        if let Some(dj) = itunes_dj_holder.borrow().as_ref() {
+            dj.refresh_if_visible();
+        }
+    })
+}
+
+/// Sustain300e: "Reproducir a continuación en iTunes DJ" y "Agregar a iTunes DJ".
+fn enqueue_in_itunes_dj_callback(
+    runtime: &SharedRuntime,
+    playback_changed: PlaybackChangedCallback,
+    itunes_dj_holder: Rc<RefCell<Option<crate::itunes_dj::ItunesDjView>>>,
+    play_next: bool,
+) -> TrackActionCallback {
+    let runtime = runtime.clone();
+    Rc::new(move |invocation: TrackActionInvocation| {
+        let track_ids = invocation.selected_track_ids;
+        if track_ids.is_empty() {
+            return;
+        }
+        let queued = {
+            let mut rt = runtime.borrow_mut();
+            if play_next {
+                rt.itunes_dj_play_next(track_ids)
+            } else {
+                rt.itunes_dj_add_tracks(track_ids)
+            }
+        };
+        if queued > 0 {
+            crate::itunes_dj::notify_tracks_queued(&runtime, queued, play_next);
+            playback_changed();
+            if let Some(dj) = itunes_dj_holder.borrow().as_ref() {
+                dj.refresh_if_visible();
+            }
+        }
+    })
+}
+
+/// Sustain300e: "Iniciar Genius" abre la lista Genius de la canción elegida.
+fn start_genius_callback(
+    window: &gtk::Window,
+    runtime: &SharedRuntime,
+    command_controller: &SharedCommandController,
+) -> TrackActionCallback {
+    let window = window.clone();
+    let runtime = runtime.clone();
+    let command_controller = command_controller.clone();
+    Rc::new(move |invocation: TrackActionInvocation| {
+        if let Some(&seed) = invocation.selected_track_ids.first() {
+            crate::genius_dialog::open_genius_dialog(&window, &runtime, &command_controller, seed);
         }
     })
 }

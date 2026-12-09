@@ -8,18 +8,21 @@ use sustain_app_runtime::UserSettings;
 use sustain_i18n::gettext;
 
 use super::super::{ApplicationCommand, command_controller::SharedCommandController};
-use super::ViewSettingsChangedCallback;
 use super::switch_row::{build_switch_row, connect_setting_switch};
+use super::{ViewSettingsChangedCallback, section_heading};
 
 pub(super) fn build(
     command_controller: SharedCommandController,
     view_settings_changed: ViewSettingsChangedCallback,
 ) -> gtk::Widget {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 18);
-    content.set_margin_top(24);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    content.set_margin_top(20);
     content.set_margin_end(24);
-    content.set_margin_bottom(24);
+    content.set_margin_bottom(20);
     content.set_margin_start(24);
+
+    // Sustain300e: encabezado "Vistas" como en General de iTunes 11/12.
+    content.append(&section_heading(&gettext("Views")));
 
     let initial = command_controller.runtime().borrow().settings().ui.clone();
 

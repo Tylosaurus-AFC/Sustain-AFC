@@ -24,6 +24,7 @@ fn track() -> Track {
         statistics: PlayStatistics::default(),
         file_size_bytes: Some(100),
         has_embedded_artwork: Some(false),
+        checked: true,
         file_modified_at: None,
     }
 }
@@ -150,4 +151,13 @@ fn tag_metadata_is_the_editable_metadata_and_nothing_else() {
         (TrackFields::TITLE | TrackFields::RATING).intersection(TrackFields::TAG_METADATA),
         TrackFields::TITLE
     );
+}
+
+#[test]
+fn checkbox_changes_are_independent_of_file_tags() {
+    let old = track();
+    let mut new = old.clone();
+    new.checked = false;
+    assert_eq!(TrackFields::between(&old, &new), TrackFields::CHECKED);
+    assert!(!TrackFields::CHECKED.intersects(TrackFields::TAG_METADATA | TrackFields::RATING));
 }

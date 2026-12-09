@@ -18,26 +18,35 @@ use super::super::{
 use super::switch_row::{build_switch_row, connect_setting_switch};
 use super::{
     HELPER_MAX_WIDTH_CHARS, HELPER_MIN_WIDTH_CHARS, PATH_ENTRY_VISIBLE_CHARS,
-    SortTagsChangedCallback,
+    SortTagsChangedCallback, form_row, section_heading, section_separator,
 };
 
 pub(super) fn build(
     parent_window: &gtk::Window,
+    database_path: &std::path::Path,
     command_controller: SharedCommandController,
     scan_requested: LibraryScanRequestedCallback,
     consolidation_requested: LibraryConsolidationRequestedCallback,
     sort_tags_changed: SortTagsChangedCallback,
 ) -> gtk::Widget {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 14);
-    content.set_margin_top(24);
+    content.set_margin_top(20);
     content.set_margin_end(24);
-    content.set_margin_bottom(24);
+    content.set_margin_bottom(20);
     content.set_margin_start(24);
 
-    let label_group = gtk::Box::new(gtk::Orientation::Vertical, 3);
+    // Sustain300e: ubicación y organización de la biblioteca en Avanzado, como iTunes.
+    content.append(&section_heading(&gettext("Library")));
 
-    let library_path_label = gtk::Label::new(Some(&gettext("Library path")));
-    library_path_label.set_xalign(0.0);
+    let database = gtk::Label::new(Some(&database_path.to_string_lossy()));
+    database.set_xalign(0.0);
+    database.set_selectable(false); // Sustain300e: sin foco ni seleccion al abrir
+    database.set_wrap(true);
+    database.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    database.set_max_width_chars(HELPER_MAX_WIDTH_CHARS.min(40));
+    database.set_width_chars(HELPER_MIN_WIDTH_CHARS);
+    database.set_hexpand(true);
+    database.set_margin_top(6);
 
     let library_path_help = gtk::Label::new(Some(&gettext(
         "Files in this folder are scanned into your Sustain library.",
@@ -47,10 +56,7 @@ pub(super) fn build(
     library_path_help.set_wrap(true);
     library_path_help.set_natural_wrap_mode(gtk::NaturalWrapMode::Word);
     library_path_help.set_width_chars(HELPER_MIN_WIDTH_CHARS);
-    library_path_help.set_max_width_chars(HELPER_MAX_WIDTH_CHARS);
-
-    label_group.append(&library_path_label);
-    label_group.append(&library_path_help);
+    library_path_help.set_max_width_chars(HELPER_MAX_WIDTH_CHARS.min(40));
 
     let path_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
 
@@ -319,10 +325,98 @@ pub(super) fn build(
         honors_sort_tags,
     );
 
-    content.append(&label_group);
-    content.append(&path_row);
+    let path_col = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    path_col.set_hexpand(true);
+    path_col.append(&path_row);
+    path_col.append(&library_path_help);
+    content.append(&form_row(&gettext("Library path"), &path_col));
+
     content.append(&keep_organized_row.container);
     content.append(&sort_tags_row.container);
+    content.append(&section_separator());
+    content.append(&excluded_folders_preferences(
+        parent_window,
+        command_controller.clone(),
+    ));
+    // Sustain300e: Intro guarda la carpeta y reinstala su vigilancia.
+    let incoming_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    incoming_row.set_hexpand(true);
+    let incoming = gtk::Entry::new();
+    incoming.set_hexpand(true);
+    incoming.set_width_chars(24);
+    incoming.set_max_width_chars(36);
+    incoming.set_text(
+        &command_controller
+            .runtime()
+            .borrow()
+            .settings()
+            .incoming_directory
+            .clone()
+            .unwrap_or_else(sustain_app_runtime::incoming::incoming_dir)
+            .to_string_lossy(),
+    );
+    let commit_incoming: Rc<dyn Fn(&gtk::Entry)> = Rc::new({
+        let controller = command_controller.clone();
+        move |entry| {
+            let path = PathBuf::from(entry.text().trim());
+            if !path.is_absolute() {
+                entry.add_css_class("error");
+                return;
+            }
+            let mut settings = controller.runtime().borrow().settings().clone();
+            settings.incoming_directory = Some(path);
+            if controller.dispatch_succeeded(ApplicationCommand::UpdateSettings(settings)) {
+                entry.remove_css_class("error");
+                crate::incoming_dialog::refresh_watch();
+            }
+        }
+    });
+    incoming.connect_activate({
+        let commit = commit_incoming.clone();
+        move |entry| commit(entry)
+    });
+    let incoming_apply = gtk::Button::with_label(&gettext("Apply"));
+    incoming_apply.connect_clicked({
+        let entry = incoming.clone();
+        let commit = commit_incoming.clone();
+        move |_| commit(&entry)
+    });
+    let incoming_browse = gtk::Button::new();
+    incoming_browse.add_css_class("flat");
+    incoming_browse.add_css_class("settings-button");
+    incoming_browse.set_child(Some(&gtk::Image::from_icon_name("folder-open-symbolic")));
+    incoming_browse.set_tooltip_text(Some(&gettext("Choose folder")));
+    incoming_browse.connect_clicked({
+        let entry = incoming.downgrade();
+        let commit = commit_incoming.clone();
+        move |button| {
+            let parent = button.root().and_downcast::<gtk::Window>();
+            let entry = entry.clone();
+            let commit = commit.clone();
+            gtk::FileDialog::builder()
+                .title(gettext("Incoming songs folder"))
+                .build()
+                .select_folder(parent.as_ref(), None::<&gio::Cancellable>, move |result| {
+                    if let Ok(folder) = result
+                        && let (Some(path), Some(entry)) = (folder.path(), entry.upgrade())
+                    {
+                        entry.set_text(&path.to_string_lossy());
+                        commit(&entry);
+                    }
+                });
+        }
+    });
+    incoming_row.append(&incoming);
+    incoming_row.append(&incoming_browse);
+    incoming_row.append(&incoming_apply);
+    content.append(&form_row(&gettext("Incoming songs folder"), &incoming_row));
+    // Sustain300e: la carpeta de podcasts es una preferencia global.
+    content.append(&crate::podcasts::download_folder_preferences(
+        command_controller,
+    ));
+    content.append(&section_separator());
+    // Sustain300e: distinguir la base en uso de la carpeta de archivos musicales.
+    content.append(&form_row(&gettext("Current library database"), &database));
 
     content.upcast()
 }
@@ -474,6 +568,136 @@ fn request_library_scan_from_entry(
     scan_requested(PathBuf::from(path_text))
 }
 
+// Sustain300e: lista persistente; los cambios se aplican al siguiente recorrido.
+fn excluded_folders_preferences(
+    parent: &gtk::Window,
+    controller: SharedCommandController,
+) -> gtk::Widget {
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.set_hexpand(true);
+    let help = gtk::Label::new(Some(&gettext(
+        "Ignored by scanning and the file watcher. Relative paths start at the library folder.",
+    )));
+    help.set_xalign(0.0);
+    help.set_wrap(true);
+    help.set_width_chars(HELPER_MIN_WIDTH_CHARS);
+    help.set_max_width_chars(HELPER_MAX_WIDTH_CHARS.min(40));
+    help.add_css_class("preference-helper");
+    content.append(&help);
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::Single);
+    let refresh: Rc<dyn Fn()> = Rc::new({
+        let list = list.downgrade();
+        let controller = controller.clone();
+        move || {
+            let Some(list) = list.upgrade() else {
+                return;
+            };
+            while let Some(child) = list.first_child() {
+                list.remove(&child);
+            }
+            for path in &controller
+                .runtime()
+                .borrow()
+                .settings()
+                .library
+                .excluded_folders
+            {
+                let label = gtk::Label::new(Some(&path.to_string_lossy()));
+                label.set_xalign(0.0);
+                label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+                label.set_max_width_chars(PATH_ENTRY_VISIBLE_CHARS);
+                label.set_tooltip_text(Some(&path.to_string_lossy()));
+                label.set_margin_top(6);
+                label.set_margin_bottom(6);
+                list.append(&label);
+            }
+        }
+    });
+    refresh();
+    let scroll = gtk::ScrolledWindow::builder()
+        .min_content_height(75)
+        .max_content_height(110)
+        .propagate_natural_height(true)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&list)
+        .build();
+    content.append(&scroll);
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let add = gtk::Button::from_icon_name("list-add-symbolic");
+    add.set_tooltip_text(Some(&gettext("Add excluded folder")));
+    let remove = gtk::Button::from_icon_name("list-remove-symbolic");
+    remove.set_tooltip_text(Some(&gettext("Remove excluded folder")));
+    remove.set_sensitive(false);
+    list.connect_row_selected({
+        let remove = remove.clone();
+        move |_, row| remove.set_sensitive(row.is_some())
+    });
+    remove.connect_clicked({
+        let list = list.downgrade();
+        let controller = controller.clone();
+        let refresh = refresh.clone();
+        move |_| {
+            let Some(list) = list.upgrade() else {
+                return;
+            };
+            let Some(row) = list.selected_row() else {
+                return;
+            };
+            let mut settings = controller.runtime().borrow().settings().clone();
+            settings
+                .library
+                .excluded_folders
+                .remove(row.index() as usize);
+            if controller.dispatch_succeeded(ApplicationCommand::UpdateSettings(settings)) {
+                refresh();
+                crate::incoming_dialog::refresh_watch();
+            }
+        }
+    });
+    add.connect_clicked({
+        let parent = parent.downgrade();
+        move |_| {
+            let Some(parent) = parent.upgrade() else {
+                return;
+            };
+            let dialog = gtk::FileDialog::builder()
+                .title(gettext("Add excluded folder"))
+                .build();
+            let controller = controller.clone();
+            let refresh = refresh.clone();
+            dialog.select_folder(Some(&parent), gio::Cancellable::NONE, move |result| {
+                let Ok(folder) = result else {
+                    return;
+                };
+                let Some(path) = folder.path() else {
+                    return;
+                };
+                let mut settings = controller.runtime().borrow().settings().clone();
+                let path = settings
+                    .library
+                    .path
+                    .as_ref()
+                    .and_then(|root| path.strip_prefix(root).ok())
+                    .filter(|path| !path.as_os_str().is_empty())
+                    .map_or_else(|| path.clone(), PathBuf::from);
+                if settings.library.excluded_folders.contains(&path) {
+                    return;
+                }
+                settings.library.excluded_folders.push(path);
+                if controller.dispatch_succeeded(ApplicationCommand::UpdateSettings(settings)) {
+                    refresh();
+                    crate::incoming_dialog::refresh_watch();
+                }
+            });
+        }
+    });
+    buttons.append(&add);
+    buttons.append(&remove);
+    content.append(&buttons);
+    form_row(&gettext("Excluded folders"), &content).upcast()
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
@@ -521,6 +745,7 @@ mod tests {
         let window = gtk::Window::new();
         let page = build(
             &window,
+            std::path::Path::new("/prueba/library.sqlite"),
             command_controller,
             Rc::new(|_| Ok(())),
             Rc::new(|| Ok(())),
@@ -624,6 +849,7 @@ mod tests {
             let window = gtk::Window::new();
             let page = build(
                 &window,
+                std::path::Path::new("/prueba/library.sqlite"),
                 command_controller,
                 Rc::new(|_| Ok(())),
                 Rc::new(|| Ok(())),

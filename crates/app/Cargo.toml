@@ -6,8 +6,8 @@ rust-version.workspace = true
 description = "Music library and player"
 license.workspace = true
 publish.workspace = true
-homepage = "https://github.com/open-sustain/sustain"
-repository = "https://github.com/open-sustain/sustain"
+homepage = "https://github.com/Tylosaurus-AFC/Sustain-AFC"
+repository = "https://github.com/Tylosaurus-AFC/Sustain-AFC"
 authors = ["AnnoyingTechnology"]
 
 [[bin]]
@@ -25,7 +25,7 @@ default = ["optical"]
 optical = ["sustain-cd-import/optical"]
 
 [dependencies]
-directories = "6.0.0"
+sustain-domain = { path = "../domain" }
 rustix = { version = "1", features = ["fs"] }
 sustain-app-runtime = { path = "../app_runtime" }
 # Composition root for the CD-import backend. The `optical` feature above
@@ -47,7 +47,7 @@ workspace = true
 
 [package.metadata.deb]
 name = "sustain"
-maintainer = "Sustain contributors <https://github.com/open-sustain/sustain>"
+maintainer = "Sustain contributors <https://github.com/Tylosaurus-AFC/Sustain-AFC>"
 section = "sound"
 priority = "optional"
 depends = "$auto, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, libdiscid0, librsvg2-common"

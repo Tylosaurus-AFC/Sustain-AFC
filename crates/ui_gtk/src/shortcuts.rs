@@ -67,6 +67,35 @@ pub(crate) struct GlobalShortcutContext {
 pub(crate) fn install_global_shortcuts(context: GlobalShortcutContext) {
     let mut focus_aware_actions = Vec::new();
 
+    // Sustain300e: la acción comparte ventana entre menú y atajo.
+    let equalizer = gio::SimpleAction::new("equalizer", None);
+    let parent = context.window.downgrade();
+    let runtime = context.runtime.clone();
+    let commands = context.command_controller.clone();
+    let current = Rc::new(std::cell::RefCell::new(
+        gtk::glib::WeakRef::<gtk::Window>::new(),
+    ));
+    equalizer.connect_activate(move |_, _| {
+        if let Some(window) = current.borrow().upgrade() {
+            window.present();
+            return;
+        }
+        if let Some(parent) = parent.upgrade() {
+            let window = crate::equalizer::open(parent.upcast_ref(), &runtime, &commands);
+            *current.borrow_mut() = window.downgrade();
+        }
+    });
+    context.app.add_action(&equalizer);
+    context
+        .app
+        .set_accels_for_action("app.equalizer", &["<Alt><Control>e"]);
+    install_sleep_timer(&context);
+    crate::visualizer::install(
+        &context.app,
+        &context.window,
+        &context.runtime,
+        &context.command_controller,
+    );
     install_new_playlist(&context);
     install_new_smart_playlist(&context);
     install_focus_search(&context);
@@ -86,6 +115,8 @@ pub(crate) fn install_global_shortcuts(context: GlobalShortcutContext) {
 
 #[derive(Clone, Copy)]
 struct ShortcutDescription {
+    // Sustain300e: las acciones de ventana también aparecen en la ayuda.
+    scope: &'static str,
     /// The detailed action name, without its `app.` prefix: the name the
     /// accelerator is registered on and the overlay row looks it up by.
     action: &'static str,
@@ -101,6 +132,7 @@ const fn shortcut(
     title: fn() -> String,
 ) -> ShortcutDescription {
     ShortcutDescription {
+        scope: "app",
         action,
         accelerator,
         title,
@@ -153,6 +185,10 @@ const LIBRARY_SHORTCUTS: &[ShortcutDescription] = &[
     NEW_PLAYLIST,
     NEW_SMART_PLAYLIST,
     FOCUS_SEARCH,
+    ShortcutDescription {
+        scope: "win",
+        ..shortcut("column-browser", "<Primary>b", || gettext("Column Browser"))
+    },
     SELECT_ALL,
     GET_INFO,
     SHOW_IN_FOLDER,
@@ -411,9 +447,10 @@ fn install_select_all(
 }
 
 fn install_close_window(context: &GlobalShortcutContext) {
-    let window = context.window.downgrade();
+    // Sustain300e: Ctrl+W cierra la ventana activa, también el minirreproductor.
+    let app = context.app.downgrade();
     install_action(&context.app, CLOSE_WINDOW, move || {
-        if let Some(window) = window.upgrade() {
+        if let Some(window) = app.upgrade().and_then(|app| app.active_window()) {
             window.close();
         }
     });
@@ -534,7 +571,7 @@ pub(crate) fn register_preferences_accelerator(app: &gtk::Application) {
 }
 
 fn detailed_action_name(shortcut: ShortcutDescription) -> String {
-    format!("app.{}", shortcut.action)
+    format!("{}.{}", shortcut.scope, shortcut.action)
 }
 
 fn install_focus_aware_action_state(
@@ -542,8 +579,51 @@ fn install_focus_aware_action_state(
     actions: Vec<gio::SimpleAction>,
 ) {
     set_focus_aware_actions_enabled(window, &actions);
-    window.connect_focus_widget_notify(move |window| {
-        set_focus_aware_actions_enabled(window, &actions);
+    let actions = Rc::new(actions);
+    window.connect_focus_widget_notify({
+        let actions = actions.clone();
+        move |window| set_focus_aware_actions_enabled(window, &actions)
+    });
+    // Sustain300e: las ventanas secundarias (renombrar el iPod, Genius, listas de streaming…) también son de la
+    // aplicación y los atajos les llegan: con texto enfocado en cualquiera de ellas, Espacio escribe un espacio.
+    let Some(app) = window.application() else {
+        return;
+    };
+    let main = window.downgrade();
+    let update = Rc::new(move |app: &gtk::Application| {
+        let text = app
+            .active_window()
+            .and_then(|active| gtk::prelude::RootExt::focus(&active))
+            .is_some_and(widget_or_ancestor_accepts_text);
+        let main_text = main
+            .upgrade()
+            .is_some_and(|main| main.is_visible() && focus_accepts_text(&main));
+        for action in actions.iter() {
+            action.set_enabled(!(text || main_text));
+        }
+    });
+    // Sustain300e: el buscador oculto no bloquea los controles del minirreproductor.
+    window.connect_visible_notify({
+        let update = update.clone();
+        let app = app.downgrade();
+        move |_| {
+            if let Some(app) = app.upgrade() {
+                update(&app);
+            }
+        }
+    });
+    app.connect_active_window_notify({
+        let update = update.clone();
+        move |app| update(app)
+    });
+    app.connect_window_added(move |app, added| {
+        let app = app.downgrade();
+        let update = update.clone();
+        added.connect_focus_widget_notify(move |_| {
+            if let Some(app) = app.upgrade() {
+                update(&app);
+            }
+        });
     });
 }
 
@@ -719,6 +799,47 @@ pub(crate) fn open_new_smart_playlist_editor(
         Rc::new(move || sidebar_for_saved.refresh()),
         SmartPlaylistEditorMode::Create { name },
     );
+}
+
+/// Sustain300e: temporizador para dormir (iTunes no lo tenía en el Mac, sí el iPod). `app.sleep-timer` con el
+/// número de minutos (0 = apagado); al cumplirse pausa la reproducción. Programar otro reemplaza al anterior.
+fn install_sleep_timer(context: &GlobalShortcutContext) {
+    let action = gio::SimpleAction::new_stateful(
+        "sleep-timer",
+        Some(gtk::glib::VariantTy::INT32),
+        &0i32.to_variant(),
+    );
+    let pending: Rc<std::cell::RefCell<Option<gtk::glib::SourceId>>> = Rc::default();
+    let command_controller = context.command_controller.clone();
+    let playback_changed = context.playback_changed.clone();
+    action.connect_activate(move |action, parameter| {
+        let minutes = parameter
+            .and_then(|value| value.get::<i32>())
+            .unwrap_or(0)
+            .max(0);
+        if let Some(source) = pending.borrow_mut().take() {
+            source.remove();
+        }
+        action.set_state(&minutes.to_variant());
+        if minutes == 0 {
+            return;
+        }
+        let command_controller = command_controller.clone();
+        let playback_changed = playback_changed.clone();
+        let pending_inner = pending.clone();
+        let action_inner = action.clone();
+        let source = gtk::glib::timeout_add_seconds_local_once(minutes as u32 * 60, move || {
+            pending_inner.borrow_mut().take();
+            action_inner.set_state(&0i32.to_variant());
+            dispatch_transport(
+                &command_controller,
+                &playback_changed,
+                PlaybackCommand::Pause,
+            );
+        });
+        *pending.borrow_mut() = Some(source);
+    });
+    context.app.add_action(&action);
 }
 
 #[cfg(test)]

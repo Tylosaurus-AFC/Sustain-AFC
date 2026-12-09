@@ -24,7 +24,8 @@ use crate::storage_layout::{StorageLayout, StoragePart};
 /// GApplication uniqueness check handles routing a second activation
 /// to the running window, and [`instance_lock`] is the
 /// filesystem-level backstop documented there.
-const GTK_APPLICATION_ID: &str = "io.github.open_sustain.sustain";
+// Sustain300e: identidad propia (nombre e icono en la barra, el dock y MPRIS).
+const GTK_APPLICATION_ID: &str = sustain_domain::identity::APP_ID;
 
 fn main() {
     // Parse Sustain-owned flags before initialization so `--profile` can
@@ -42,7 +43,13 @@ fn main() {
             process::exit(2);
         }
     };
-    let cli = parsed_args.cli;
+    let mut cli = parsed_args.cli;
+    if cli.no_touch_files
+        || std::env::var_os("SUSTAIN_NO_TOCAR_ARCHIVOS").is_some_and(|value| value == "1")
+    {
+        sustain_metadata::set_files_read_only(true);
+        eprintln!("Sustain: modo \"no tocar archivos\" activo.");
+    }
     let mut startup_profile = sustain_profiler::StartupProfiler::start_if(cli.profile);
     sustain_profiler::profile_startup!(startup_profile, "main() entered");
 
@@ -57,6 +64,19 @@ fn main() {
         eprintln!("Sustain: {error}.");
     }
     sustain_profiler::profile_startup!(startup_profile, "locale bound");
+
+    // Sustain300e: escoger antes de abrir SQLite o adquirir los bloqueos.
+    if !cli.force_backfill {
+        match sustain_ui_gtk::choose_library_at_startup(cli.choose_library) {
+            Ok(Some(path)) => cli.database = Some(path),
+            Ok(None) => (),
+            Err(error) if error.is_empty() => return,
+            Err(error) => {
+                eprintln!("Sustain: {error}");
+                process::exit(1);
+            }
+        }
+    }
 
     // Resolve the config, database, and artwork-cache locations up front
     // (issue #7), then locate each by where it really is and refuse a
@@ -90,6 +110,12 @@ fn main() {
     eprintln!("Sustain: settings {}", layout.settings.display());
     eprintln!("Sustain: database {}", layout.database.display());
     eprintln!("Sustain: artwork  {}", layout.cache_dir.display());
+
+    if cli.local_scope
+        && let Some(parent) = layout.settings.parent()
+    {
+        let _ = sustain_domain::identity::set_auxiliary_data_dir(parent.join("auxiliary"));
+    }
 
     let _instance_lock: InstanceLock = match instance_lock::acquire(&layout) {
         AcquireOutcome::Acquired(lock) => lock,
@@ -169,6 +195,12 @@ fn main() {
         }
     };
 
+    // Sustain300e: proteger etiquetas salvo consentimiento persistido explícitamente.
+    sustain_metadata::set_files_read_only(
+        cli.no_touch_files
+            || std::env::var_os("SUSTAIN_NO_TOCAR_ARCHIVOS").is_some_and(|value| value == "1")
+            || !runtime.settings().safety.write_file_tags,
+    );
     sustain_profiler::profile_startup!(startup_profile, "settings store opened");
     match sustain_library_store::SqliteLibraryStore::open(&layout.database, &layout.cache_dir) {
         Ok(library_store) => {
@@ -243,7 +275,7 @@ fn main() {
         run_force_backfill(&runtime);
     }
 
-    if let Ok(playback_service) = sustain_playback::GStreamerPlaybackService::new() {
+    if let Ok(playback_service) = sustain_playback::SeamlessPlaybackService::new() {
         runtime = runtime.with_playback_service(Box::new(playback_service));
     }
     sustain_profiler::profile_startup!(startup_profile, "playback service initialized");
@@ -258,7 +290,7 @@ fn main() {
     let user_agent = format!(
         "Sustain/{version} ( {homepage} )",
         version = env!("CARGO_PKG_VERSION"),
-        homepage = "https://github.com/open-sustain/sustain",
+        homepage = "https://github.com/Tylosaurus-AFC/Sustain-AFC",
     );
     let http_client = std::sync::Arc::new(sustain_metadata_remote::HttpClient::new(
         sustain_metadata_remote::HttpClientConfig { user_agent },
@@ -283,6 +315,22 @@ fn main() {
         "CD-import backend installed, handing off to ui_gtk::run"
     );
 
+    // Sustain300e: credenciales propias de la configuración elegida; importar otra cuenta es opt-in.
+    if !cli.force_backfill {
+        let legacy = if cli.local_scope {
+            None
+        } else {
+            std::env::var_os("SUSTAIN300E_LASTFM_LEGACY").map(std::path::PathBuf::from)
+        };
+        let credentials = if cli.local_scope {
+            layout.settings.with_file_name("lastfm.json")
+        } else {
+            std::env::var_os("SUSTAIN300E_LASTFM_FILE")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| layout.settings.with_file_name("lastfm.json"))
+        };
+        runtime.start_lastfm(credentials, legacy);
+    }
     // Known GTK/GDK runtime warning on some Wayland/Vulkan setups:
     // `vkAcquireNextImageKHR(): ... VK_SUBOPTIMAL_KHR`.
     // This is emitted below Sustain by GTK's Vulkan renderer when the swapchain

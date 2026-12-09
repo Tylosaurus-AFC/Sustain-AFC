@@ -59,6 +59,7 @@ pub(super) struct AlbumTrackViewModel {
     pub(super) disc_number: Option<u32>,
     pub(super) track_number: Option<u32>,
     pub(super) duration_seconds: u64,
+    pub(super) rating: sustain_app_runtime::Rating,
     pub(super) is_missing: bool,
 }
 
@@ -276,6 +277,7 @@ pub(super) fn album_track(track: &Track) -> AlbumTrackViewModel {
             .duration
             .map(|duration| duration.as_secs())
             .unwrap_or_default(),
+        rating: track.rating,
         is_missing: track.location.is_missing(),
     }
 }
@@ -621,6 +623,7 @@ mod tests {
                 statistics: PlayStatistics::default(),
                 file_size_bytes: None,
                 has_embedded_artwork: None,
+                checked: true,
                 file_modified_at: None,
             }],
             None,
@@ -738,6 +741,7 @@ mod tests {
             disc_number: None,
             track_number: None,
             duration_seconds: 0,
+            rating: Rating::unrated(),
             is_missing: false,
         };
         let unchanged = super::album_track(&track(1, "a.flac", "Album", "Artist", Some(1), None));
@@ -776,6 +780,7 @@ mod tests {
             statistics: PlayStatistics::default(),
             file_size_bytes: None,
             has_embedded_artwork: None,
+            checked: true,
             file_modified_at: None,
         }
     }
@@ -819,6 +824,7 @@ mod tests {
             disc_number,
             track_number,
             duration_seconds: 180,
+            rating: Rating::unrated(),
             is_missing: false,
         }
     }

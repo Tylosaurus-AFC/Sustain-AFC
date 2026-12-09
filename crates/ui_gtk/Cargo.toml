@@ -11,18 +11,32 @@ name = "sustain_ui_gtk"
 path = "src/lib.rs"
 
 [dependencies]
+chrono = "0.4"
+sustain-library-store = { path = "../library_store" }
 async-channel = "2"
 gtk.workspace = true
 hashlink = "0.12.0"
 rustix = { version = "1.1.6", features = ["time"] }
 rusqlite = { version = "0.42.0", features = ["bundled"] }
+sustain-domain = { path = "../domain" }
 sustain-app-runtime = { path = "../app_runtime" }
 sustain-artwork = { path = "../artwork" }
+sustain-genius = { path = "../genius" }
+# Sustain300e: juegos Click Wheel del iPod (ventana Juegos).
+sustain-ipod = { path = "../ipod" }
+sustain-ipod-games = { path = "../ipod_games" }
 sustain-desktop = { path = "../desktop" }
 sustain-i18n = { path = "../i18n" }
 sustain-profiler = { path = "../profiler" }
+# Sustain300e: leer el archivo elegido en "Reemplazar archivo…".
+sustain-metadata = { path = "../metadata" }
+sustain-metadata-remote = { path = "../metadata_remote" }
+# Sustain300e: registro de listas de streaming.
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"
 
 [dev-dependencies]
+gstreamer = "0.24.5"
 sustain-library-store = { path = "../library_store" }
 sustain-playback = { path = "../playback" }
 sustain-settings = { path = "../settings" }

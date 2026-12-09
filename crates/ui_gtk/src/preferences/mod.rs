@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
-use sustain_i18n::{gettext, pgettext};
+use sustain_i18n::gettext;
 
 use super::{
     PREFERENCES_WIDTH, WINDOW_SHADOW_MARGIN, command_controller::SharedCommandController,
@@ -15,12 +15,15 @@ use super::{
 };
 
 mod about_tab;
+mod playback_tab;
 pub(crate) use about_tab::open_documentation;
 mod analysis_tab;
 mod encoding_tab;
+mod lastfm_section;
 mod library_tab;
 mod online_tab;
 mod setting_scale;
+mod sharing_tab;
 mod shuffle_tab;
 mod switch_row;
 mod views_tab;
@@ -44,20 +47,30 @@ struct OpenPreferences {
 #[derive(Clone)]
 struct PreferencesTabs {
     buttons: Vec<(&'static str, gtk::ToggleButton)>,
+    stack: gtk::Stack,
+    scroll: gtk::ScrolledWindow,
 }
 
 impl PreferencesTabs {
-    /// Show the page named `tab`, or Library for a name that is not a
+    /// Show the page named `tab`, or General for a name that is not a
     /// tab. Activating the grouped toggle fires its handler, which sets
     /// the visible stack page.
     fn show(&self, tab: &str) {
-        let button = self
-            .buttons
-            .iter()
-            .find(|(name, _)| *name == tab)
-            .or_else(|| self.buttons.iter().find(|(name, _)| *name == TAB_LIBRARY));
-        if let Some((_, button)) = button {
+        // Sustain300e: estructura de pestañas estilo iTunes 10-12 conservando
+        // los destinos públicos anteriores (General agrupa Vistas e Importación
+        // de CD; Reproducción agrupa Audio y Smart Shuffle; Avanzado agrupa
+        // Biblioteca, Análisis y Acerca de).
+        let category = match tab {
+            TAB_VIEWS | TAB_LIBRARY | TAB_ENCODING => TAB_LIBRARY,
+            TAB_PLAYBACK | TAB_SHUFFLE => TAB_PLAYBACK,
+            TAB_ANALYSIS | TAB_ABOUT | TAB_ADVANCED => TAB_ADVANCED,
+            TAB_SHARING | TAB_ONLINE | TAB_DEVICES => tab,
+            _ => TAB_LIBRARY,
+        };
+        if let Some((_, button)) = self.buttons.iter().find(|(name, _)| *name == category) {
             button.set_active(true);
+            self.stack.set_visible_child_name(category);
+            self.scroll.vadjustment().set_value(0.0);
         }
     }
 }
@@ -86,7 +99,7 @@ pub(crate) struct PreferencesHooks {
 /// intentionally taller than the GTK default chrome — matching the
 /// integrated top bar convention noted in CLAUDE.md and giving the
 /// dominant icon room to breathe.
-const TAB_ICON_SIZE: i32 = 32;
+const TAB_ICON_SIZE: i32 = 28;
 
 /// Wrap-width budget (in average character widths) for muted helper text
 /// and any wrapping label inside the Preferences window. Picked so the
@@ -113,9 +126,14 @@ pub(super) const HELPER_MIN_WIDTH_CHARS: i32 = 10;
 /// wider than the panel.
 pub(super) const PATH_ENTRY_VISIBLE_CHARS: i32 = 36;
 
+const TAB_ADVANCED: &str = "advanced";
+const TAB_DEVICES: &str = "devices";
+
+const TAB_PLAYBACK: &str = "playback";
 const TAB_LIBRARY: &str = "library";
 const TAB_ENCODING: &str = "encoding";
 const TAB_ANALYSIS: &str = "analysis";
+const TAB_SHARING: &str = "sharing";
 const TAB_ONLINE: &str = "online";
 const TAB_SHUFFLE: &str = "shuffle";
 const TAB_VIEWS: &str = "views";
@@ -158,11 +176,15 @@ pub(crate) fn install_preferences_action(
 
 /// Every valid Preferences tab id, so an action target naming an unknown tab
 /// falls back to the Library landing rather than a blank stack page.
-const TABS: [&str; 7] = [
+const TABS: [&str; 11] = [
     TAB_LIBRARY,
+    TAB_PLAYBACK,
+    TAB_DEVICES,
+    TAB_ADVANCED,
     TAB_ENCODING,
     TAB_ANALYSIS,
     TAB_ONLINE,
+    TAB_SHARING,
     TAB_SHUFFLE,
     TAB_VIEWS,
     TAB_ABOUT,
@@ -282,38 +304,64 @@ fn open_preferences_window(
     stack.set_vhomogeneous(false);
     stack.set_transition_type(gtk::StackTransitionType::None);
 
+    // Sustain300e: seis categorías en el orden de iTunes 10-12:
+    // General (Vistas + Importación de CD), Reproducción (Audio + Smart Shuffle),
+    // Compartir, En línea (equivalente a Tienda), Dispositivos y Avanzado
+    // (Biblioteca + Análisis de audio + Acerca de).
+    let views_page = views_tab::build(command_controller.clone(), hooks.view_settings_changed);
+    let encoding_page = encoding_tab::build(command_controller.clone());
+    stack.add_named(
+        &combined_page(vec![views_page, encoding_page]),
+        Some(TAB_LIBRARY),
+    );
+
+    let playback_page = playback_tab::build(command_controller.clone());
+    let shuffle_page = shuffle_tab::build(window.upcast_ref(), command_controller.clone());
+    stack.add_named(
+        &combined_page(vec![playback_page, shuffle_page]),
+        Some(TAB_PLAYBACK),
+    );
+
+    stack.add_named(
+        &sharing_tab::build(command_controller.clone()),
+        Some(TAB_SHARING),
+    );
+    stack.add_named(
+        &combined_page(vec![
+            online_tab::build(command_controller.clone()),
+            lastfm_section::build(command_controller.clone()),
+        ]),
+        Some(TAB_ONLINE),
+    );
+    stack.add_named(&devices_page(), Some(TAB_DEVICES));
+
     let library_page = library_tab::build(
         window.upcast_ref(),
+        &database_path,
         command_controller.clone(),
         hooks.scan_requested,
         hooks.consolidation_requested,
         hooks.sort_tags_changed,
     );
-    stack.add_named(&library_page, Some(TAB_LIBRARY));
-
-    let encoding_page = encoding_tab::build(command_controller.clone());
-    stack.add_named(&encoding_page, Some(TAB_ENCODING));
-
-    let analysis_page = analysis_tab::build(command_controller.clone());
-    stack.add_named(&analysis_page, Some(TAB_ANALYSIS));
-
-    let online_page = online_tab::build(command_controller.clone());
-    stack.add_named(&online_page, Some(TAB_ONLINE));
-
-    let shuffle_page = shuffle_tab::build(window.upcast_ref(), command_controller.clone());
-    stack.add_named(&shuffle_page, Some(TAB_SHUFFLE));
-
-    let views_page = views_tab::build(command_controller, hooks.view_settings_changed);
-    stack.add_named(&views_page, Some(TAB_VIEWS));
-
+    let analysis_page = analysis_tab::build(command_controller);
     let about_page = about_tab::build(&database_path);
-    stack.add_named(&about_page, Some(TAB_ABOUT));
+    stack.add_named(
+        &combined_page(vec![library_page, analysis_page, about_page]),
+        Some(TAB_ADVANCED),
+    );
 
-    let (tab_strip, tabs) = build_tab_strip(&stack, &window);
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(500)
+        .child(&stack)
+        .build();
+
+    let (tab_strip, tabs) = build_tab_strip(&stack, &scroll, &window);
     tabs.show(initial_tab);
 
     panel.append(&tab_strip);
-    panel.append(&stack);
+    panel.append(&scroll);
     frame.append(&panel);
     window.set_child(Some(&frame));
 
@@ -344,49 +392,61 @@ fn open_preferences_window(
     focus_visible_preferences_page(&stack);
 }
 
-/// Builds the headerless drag surface that combines the three icon-above-label
+/// Builds the headerless drag surface that combines the icon-above-label
 /// tab buttons and the close button on the trailing end.
-fn build_tab_strip(stack: &gtk::Stack, window: &gtk::Window) -> (gtk::Widget, PreferencesTabs) {
-    let library_button = build_tab_button("folder-music-symbolic", &gettext("Library"));
-    let encoding_button = build_tab_button("media-optical-symbolic", &gettext("Encoding"));
-    let analysis_button = build_tab_button("applications-science-symbolic", &gettext("Analysis"));
-    let online_button = build_tab_button("network-transmit-receive-symbolic", &gettext("Online"));
-    let shuffle_button = build_tab_button(
-        "media-playlist-shuffle-symbolic",
-        &pgettext("preferences tab", "Shuffle"),
-    );
-    let views_button = build_tab_button("view-list-symbolic", &gettext("Views"));
-    let about_button = build_tab_button("help-about-symbolic", &gettext("About"));
-
-    // Group them all so exactly one is active at a time.
-    encoding_button.set_group(Some(&library_button));
-    analysis_button.set_group(Some(&library_button));
-    online_button.set_group(Some(&library_button));
-    shuffle_button.set_group(Some(&library_button));
-    views_button.set_group(Some(&library_button));
-    about_button.set_group(Some(&library_button));
-
-    wire_tab_button(&library_button, stack, TAB_LIBRARY);
-    wire_tab_button(&encoding_button, stack, TAB_ENCODING);
-    wire_tab_button(&analysis_button, stack, TAB_ANALYSIS);
-    wire_tab_button(&online_button, stack, TAB_ONLINE);
-    wire_tab_button(&shuffle_button, stack, TAB_SHUFFLE);
-    wire_tab_button(&views_button, stack, TAB_VIEWS);
-    wire_tab_button(&about_button, stack, TAB_ABOUT);
-
+fn build_tab_strip(
+    stack: &gtk::Stack,
+    scroll: &gtk::ScrolledWindow,
+    window: &gtk::Window,
+) -> (gtk::Widget, PreferencesTabs) {
+    let definitions = [
+        (
+            TAB_LIBRARY,
+            "preferences-system-symbolic",
+            gettext("General"),
+        ),
+        (
+            TAB_PLAYBACK,
+            "media-playback-start-symbolic",
+            gettext("Playback"),
+        ),
+        (
+            TAB_SHARING,
+            "network-workgroup-symbolic",
+            gettext("Sharing"),
+        ),
+        (
+            TAB_ONLINE,
+            "network-transmit-receive-symbolic",
+            gettext("Online"),
+        ),
+        (
+            TAB_DEVICES,
+            "multimedia-player-symbolic",
+            gettext("Devices"),
+        ),
+        (
+            TAB_ADVANCED,
+            "preferences-other-symbolic",
+            gettext("Advanced"),
+        ),
+    ];
     let tab_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     tab_box.add_css_class("preferences-tab-buttons");
     tab_box.set_halign(gtk::Align::Center);
-    tab_box.append(&library_button);
-    tab_box.append(&encoding_button);
-    tab_box.append(&analysis_button);
-    tab_box.append(&online_button);
-    tab_box.append(&shuffle_button);
-    tab_box.append(&views_button);
-    tab_box.append(&about_button);
+    let mut buttons = Vec::new();
+    for (name, icon, label) in definitions {
+        let button = build_tab_button(icon, &label);
+        if let Some((_, first)) = buttons.first() {
+            button.set_group(Some(first));
+        }
+        wire_tab_button(&button, stack, scroll, name);
+        tab_box.append(&button);
+        buttons.push((name, button));
+    }
 
     let close_icon = gtk::Image::from_icon_name("window-close-symbolic");
-    close_icon.set_pixel_size(14);
+    close_icon.set_pixel_size(16);
 
     let close_button = gtk::Button::new();
     close_button.add_css_class("flat");
@@ -419,17 +479,111 @@ fn build_tab_strip(stack: &gtk::Stack, window: &gtk::Window) -> (gtk::Widget, Pr
     let handle = gtk::WindowHandle::new();
     handle.set_child(Some(&strip));
     let tabs = PreferencesTabs {
-        buttons: vec![
-            (TAB_LIBRARY, library_button),
-            (TAB_ENCODING, encoding_button),
-            (TAB_ANALYSIS, analysis_button),
-            (TAB_ONLINE, online_button),
-            (TAB_SHUFFLE, shuffle_button),
-            (TAB_VIEWS, views_button),
-            (TAB_ABOUT, about_button),
-        ],
+        buttons,
+        stack: stack.clone(),
+        scroll: scroll.clone(),
     };
     (handle.upcast(), tabs)
+}
+
+/// Sustain300e: ancho fijo de la columna de etiquetas (alineadas a la derecha)
+/// y separación con la columna de controles, al estilo de Preferencias de iTunes.
+pub(super) const LABEL_COLUMN_WIDTH: i32 = 210;
+pub(super) const FORM_COLUMN_SPACING: i32 = 20;
+
+/// Sustain300e: fila de formulario de dos columnas estilo iTunes: etiqueta a la
+/// izquierda alineada a la derecha y control a la derecha.
+pub(super) fn form_row(label_text: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, FORM_COLUMN_SPACING);
+    let label = gtk::Label::new(Some(label_text));
+    label.set_xalign(1.0);
+    label.set_valign(gtk::Align::Start);
+    label.set_margin_top(6);
+    label.set_size_request(LABEL_COLUMN_WIDTH, -1);
+    label.set_wrap(true);
+    label.set_width_chars(22);
+    label.set_max_width_chars(22);
+    row.append(&label);
+    row.append(control);
+    row
+}
+
+/// Sustain300e: encabezado discreto de sección dentro de una pestaña de Preferencias.
+pub(super) fn section_heading(title: &str) -> gtk::Label {
+    let label = gtk::Label::new(Some(title));
+    label.add_css_class("preferences-section-heading");
+    label.set_xalign(0.0);
+    label
+}
+
+/// Sustain300e: línea fina horizontal que separa secciones dentro de una página.
+pub(super) fn section_separator() -> gtk::Separator {
+    let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
+    sep.add_css_class("preferences-section-separator");
+    sep
+}
+
+/// Sustain300e: apila varias secciones en una sola página separadas por líneas finas.
+fn combined_page(sections: Vec<gtk::Widget>) -> gtk::Widget {
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    for (index, section) in sections.into_iter().enumerate() {
+        if index > 0 {
+            let sep = section_separator();
+            sep.set_margin_start(24);
+            sep.set_margin_end(24);
+            page.append(&sep);
+        }
+        page.append(&section);
+    }
+    page.upcast()
+}
+
+fn devices_page() -> gtk::Widget {
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    page.set_margin_top(20);
+    page.set_margin_bottom(24);
+    page.set_margin_start(24);
+    page.set_margin_end(24);
+
+    // Sustain300e: cabecera estilo pestaña Dispositivos de iTunes.
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    header.add_css_class("sharing-header");
+    let icon = gtk::Image::from_icon_name("multimedia-player-symbolic");
+    icon.set_pixel_size(32);
+    icon.add_css_class("sharing-header-icon");
+    header.append(&icon);
+
+    let header_text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    header_text.set_valign(gtk::Align::Center);
+    let title = gtk::Label::new(Some(&gettext("iPod Devices")));
+    title.set_xalign(0.0);
+    title.add_css_class("sharing-header-title");
+    let subtitle = gtk::Label::new(Some(&gettext(
+        "Each connected iPod stores its own sync and conversion preferences.",
+    )));
+    subtitle.set_xalign(0.0);
+    subtitle.set_wrap(true);
+    subtitle.set_width_chars(HELPER_MIN_WIDTH_CHARS);
+    subtitle.set_max_width_chars(HELPER_MAX_WIDTH_CHARS);
+    subtitle.add_css_class("preference-helper");
+    header_text.append(&title);
+    header_text.append(&subtitle);
+    header.append(&header_text);
+    page.append(&header);
+
+    page.append(&section_separator());
+
+    let help = gtk::Label::new(Some(&gettext(
+        "Select an iPod in the sidebar to configure music, playlists, conversion quality and manual management. Device settings are saved separately for each iPod.",
+    )));
+    help.add_css_class("preference-helper");
+    help.set_wrap(true);
+    help.set_xalign(0.0);
+    help.set_hexpand(true);
+    help.set_width_chars(HELPER_MIN_WIDTH_CHARS);
+    help.set_max_width_chars(HELPER_MAX_WIDTH_CHARS.min(40));
+    page.append(&form_row(&gettext("iPod settings"), &help));
+    page.upcast()
 }
 
 fn build_tab_button(icon_name: &str, label_text: &str) -> gtk::ToggleButton {
@@ -464,8 +618,14 @@ fn focus_visible_preferences_page(stack: &gtk::Stack) {
     });
 }
 
-fn wire_tab_button(button: &gtk::ToggleButton, stack: &gtk::Stack, page_name: &'static str) {
+fn wire_tab_button(
+    button: &gtk::ToggleButton,
+    stack: &gtk::Stack,
+    scroll: &gtk::ScrolledWindow,
+    page_name: &'static str,
+) {
     let stack = stack.downgrade();
+    let scroll = scroll.downgrade();
     button.connect_toggled(move |btn| {
         // Only the newly-activated radio fires this callback with
         // `is_active() == true`; the previously-active one fires with
@@ -474,6 +634,9 @@ fn wire_tab_button(button: &gtk::ToggleButton, stack: &gtk::Stack, page_name: &'
             && let Some(stack) = stack.upgrade()
         {
             stack.set_visible_child_name(page_name);
+            if let Some(scroll) = scroll.upgrade() {
+                scroll.vadjustment().set_value(0.0);
+            }
         }
     });
 }
@@ -566,9 +729,31 @@ mod tests {
                 .expect("the window holds its pages in a stack");
             assert_eq!(
                 stack.visible_child_name().as_deref(),
-                Some(TAB_ENCODING),
-                "the open window shows the asked-for tab"
+                Some(TAB_LIBRARY),
+                "encoding settings live under General, as in iTunes"
             );
+            // Sustain300e: los destinos antiguos deben activar su categoría principal
+            // según la estructura de iTunes (General, Reproducción, Compartir, En línea,
+            // Dispositivos y Avanzado).
+            for (target, category) in [
+                (TAB_PLAYBACK, TAB_PLAYBACK),
+                (TAB_SHUFFLE, TAB_PLAYBACK),
+                (TAB_VIEWS, TAB_LIBRARY),
+                (TAB_ENCODING, TAB_LIBRARY),
+                (TAB_ANALYSIS, TAB_ADVANCED),
+                (TAB_ABOUT, TAB_ADVANCED),
+                (TAB_ADVANCED, TAB_ADVANCED),
+                (TAB_SHARING, TAB_SHARING),
+                (TAB_ONLINE, TAB_ONLINE),
+                (TAB_DEVICES, TAB_DEVICES),
+            ] {
+                open(target);
+                assert_eq!(stack.visible_child_name().as_deref(), Some(category));
+                let (_, width, _, _) = windows[0].measure(gtk::Orientation::Horizontal, -1);
+                let (_, height, _, _) = windows[0].measure(gtk::Orientation::Vertical, width);
+                assert!(width <= 1000, "{target}: width {width}");
+                assert!(height <= 700, "{target}: height {height}");
+            }
 
             // Once closed, the next request opens a fresh window.
             windows[0].close();
@@ -577,6 +762,53 @@ mod tests {
             assert_eq!(reopened.len(), 1);
             assert_ne!(reopened[0], windows[0]);
             reopened[0].close();
+            parent.destroy();
+        });
+    }
+
+    #[test]
+    fn preferences_tab_strip_matches_itunes_order_and_touch_targets() {
+        crate::test_support::with_gtk(|| {
+            let runtime = Rc::new(RefCell::new(ApplicationRuntime::new()));
+            let command_controller: SharedCommandController =
+                Rc::new(UiCommandController::new(runtime));
+            let hooks = PreferencesHooks {
+                scan_requested: Rc::new(|_| Ok(())),
+                consolidation_requested: Rc::new(|| Ok(())),
+                view_settings_changed: Rc::new(|| {}),
+                sort_tags_changed: Rc::new(|| {}),
+            };
+            let parent = gtk::Window::new();
+            open_preferences_window(
+                &parent,
+                command_controller,
+                PathBuf::from("/nonexistent/library.sqlite3"),
+                hooks,
+                TAB_LIBRARY,
+            );
+            let windows = open_windows_titled("Preferences");
+            assert_eq!(windows.len(), 1);
+            let all = descendants(windows[0].upcast_ref());
+            let tab_labels: Vec<String> = all
+                .iter()
+                .filter_map(|w| w.downcast_ref::<gtk::Label>())
+                .filter(|l| l.has_css_class("preferences-tab-label"))
+                .map(|l| l.text().to_string())
+                .collect();
+            assert_eq!(
+                tab_labels,
+                vec![
+                    "General", "Playback", "Sharing", "Online", "Devices", "Advanced"
+                ]
+            );
+            let tab_buttons: Vec<gtk::ToggleButton> = all
+                .iter()
+                .filter_map(|w| w.downcast_ref::<gtk::ToggleButton>().cloned())
+                .filter(|b| b.has_css_class("preferences-tab-button"))
+                .collect();
+            assert_eq!(tab_buttons.len(), 6);
+            windows[0].close();
+            parent.destroy();
         });
     }
 }

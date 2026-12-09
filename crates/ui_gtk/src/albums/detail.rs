@@ -111,7 +111,7 @@ pub(super) fn install_palette_provider(
     gtk::style_context_add_provider_for_display(
         &display,
         provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 2,
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 2,
     );
 
     let provider = provider.clone();
@@ -127,6 +127,10 @@ fn album_detail_palette_css(palette: ArtworkPalette) -> String {
 
     format!(
         r#"
+        /* Sustain300e: las estrellas heredan el contraste de la portada. */
+        .album-detail-dominant-color .album-rating {{
+            color: {foreground};
+        }}
         .album-detail-dominant-color {{
             background-color: {background};
             border: none;
@@ -205,6 +209,52 @@ mod tests {
     const WARNING_ORANGE: u32 = 0xe661_00ff;
 
     #[test]
+    fn cover_palette_sets_background_and_readable_text_in_both_themes() {
+        crate::test_support::with_gtk(|| {
+            let settings = gtk::Settings::default().expect("ajustes GTK");
+            let previous = settings.is_gtk_application_prefer_dark_theme();
+            for dark in [false, true] {
+                settings.set_gtk_application_prefer_dark_theme(dark);
+                for color in [0x183860ff, 0xe8d8a0ff] {
+                    let cover = gtk::gdk_pixbuf::Pixbuf::new(
+                        gtk::gdk_pixbuf::Colorspace::Rgb,
+                        true,
+                        8,
+                        8,
+                        8,
+                    )
+                    .expect("portada de prueba");
+                    cover.fill(color);
+                    let palette = ArtworkPalette::from_pixbuf(&cover).expect("paleta");
+                    let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                    super::apply_palette_class(&panel, "album-detail-dominant-color");
+                    let title = gtk::Label::new(Some("Album"));
+                    super::apply_palette_class(&title, "album-detail-palette-primary");
+                    panel.append(&title);
+                    let provider = album_detail_palette_provider(palette);
+                    let display = gdk::Display::default().expect("pantalla");
+                    gtk::style_context_add_provider_for_display(
+                        &display,
+                        &provider,
+                        gtk::STYLE_PROVIDER_PRIORITY_USER + 2,
+                    );
+                    let window = gtk::Window::new();
+                    window.set_child(Some(&panel));
+                    assert_eq!(
+                        title.color(),
+                        gdk::RGBA::parse(palette.foreground_css()).expect("color de texto")
+                    );
+                    assert_eq!(panel.color(), title.color());
+                    assert_ne!(title.color(), palette.background_rgba());
+                    gtk::style_context_remove_provider_for_display(&display, &provider);
+                    window.destroy();
+                }
+            }
+            settings.set_gtk_application_prefer_dark_theme(previous);
+        });
+    }
+
+    #[test]
     fn the_missing_file_mark_stays_readable_on_a_cover_of_its_own_colour() {
         crate::test_support::with_gtk(|| {
             let cover =
@@ -219,13 +269,13 @@ mod tests {
             gtk::style_context_add_provider_for_display(
                 &display,
                 &theme,
-                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+                gtk::STYLE_PROVIDER_PRIORITY_USER,
             );
             let provider = album_detail_palette_provider(palette);
             gtk::style_context_add_provider_for_display(
                 &display,
                 &provider,
-                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 2,
+                gtk::STYLE_PROVIDER_PRIORITY_USER + 2,
             );
 
             let table = gtk::Box::new(gtk::Orientation::Vertical, 0);

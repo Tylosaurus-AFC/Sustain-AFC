@@ -113,6 +113,8 @@ pub enum NotificationCategory {
     /// Committed changes to tracks could not be read back from the
     /// library database. Persistent while any such track is retried.
     TrackReconciliation,
+    /// Sustain300e: actualización automática en segundo plano del grafo de Genius.
+    GeniusBackground,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1033,6 +1035,15 @@ pub fn runtime_error_text(error: &ApplicationRuntimeError) -> String {
         ApplicationRuntimeError::LibraryPathUnavailable => {
             gettext("Choose a library folder first.")
         }
+        ApplicationRuntimeError::ReplacementUnreadable => {
+            gettext("The chosen file could not be read as audio; the track was not changed.")
+        }
+        ApplicationRuntimeError::ReplacementDurationMismatch => gettext(
+            "The chosen file's length does not match the track's (it may be another version); the track was not changed.",
+        ),
+        ApplicationRuntimeError::FilesReadOnly => {
+            gettext("\"Don't touch files\" mode is on; no library file was changed.")
+        }
         ApplicationRuntimeError::LibraryPathNotAFolder => {
             gettext("There is no folder at that path; the library folder is unchanged.")
         }
@@ -1094,6 +1105,9 @@ pub fn runtime_error_text(error: &ApplicationRuntimeError) -> String {
         ApplicationRuntimeError::TrackReplacementOutsideLibrary => {
             gettext("Choose a replacement inside the configured library folder.")
         }
+        ApplicationRuntimeError::VersionSourceOutsideLibrary => {
+            gettext("Versions can only be created from files inside the configured library folder.")
+        }
         ApplicationRuntimeError::TrackReplacementUnsupported => {
             gettext("Choose a supported audio file.")
         }
@@ -1138,6 +1152,8 @@ pub fn device_sync_progress_text(progress: sustain_device_sync::SyncProgress) ->
     use sustain_device_sync::SyncStage;
     let (completed, total) = (progress.completed, progress.total);
     match progress.stage {
+        SyncStage::BackingUp => gettext("Backing up…"),
+        SyncStage::CheckingChanges => gettext("Checking for changes…"),
         SyncStage::Preparing => tr_format!(
             gettext("Preparing tracks ({completed}/{total})…"),
             completed = completed,

@@ -11,7 +11,6 @@ name = "sustain_settings"
 path = "src/lib.rs"
 
 [dependencies]
-directories = "6.0.0"
 serde = { version = "1.0.228", features = ["derive"] }
 toml = "1.1.2"
 sustain-domain = { path = "../domain" }

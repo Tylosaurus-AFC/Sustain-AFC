@@ -99,6 +99,7 @@ mod tests {
             statistics: PlayStatistics::default(),
             file_size_bytes,
             has_embedded_artwork: None,
+            checked: true,
             file_modified_at: None,
         }
     }

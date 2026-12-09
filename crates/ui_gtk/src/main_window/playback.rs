@@ -18,7 +18,9 @@ pub(super) fn playback_changed_callback(
     cd_import_panel_holder: Rc<RefCell<Option<CdImportPanel>>>,
     playlists_table_holder: Rc<RefCell<Option<TrackTable>>>,
     queue_view_holder: Rc<RefCell<Option<QueueView>>>,
+    itunes_dj_holder: Rc<RefCell<Option<crate::itunes_dj::ItunesDjView>>>,
     mpris_service: Option<SharedMprisService>,
+    lyrics_cache: Rc<RefCell<super::mpris_bridge::MprisLyricsCache>>,
 ) -> PlaybackChangedCallback {
     let runtime = runtime.clone();
     let now_playing = now_playing.clone();
@@ -26,6 +28,12 @@ pub(super) fn playback_changed_callback(
 
     Rc::new(move || {
         let now_playing_state = runtime.borrow().now_playing();
+        crate::cast_output::sync_button_style(
+            &titlebar.cast_button,
+            &runtime.borrow().active_output(),
+        );
+        let volume = runtime.borrow().playback_volume().as_scalar();
+        titlebar.volume.set_value(volume);
         sync_play_pause_icon(&titlebar.play_pause_icon, &now_playing_state.state);
         // A track loading/clearing changes whether Play resumes a current
         // track or must cold-start the visible view.
@@ -53,9 +61,33 @@ pub(super) fn playback_changed_callback(
         if let Some(queue_view) = queue_view_holder.borrow().as_ref() {
             queue_view.refresh_if_visible();
         }
+        if let Some(itunes_dj) = itunes_dj_holder.borrow().as_ref() {
+            itunes_dj.refresh_if_visible();
+        }
+        crate::genius_sidebar::playback_changed();
         if let Some(service) = mpris_service.as_deref() {
+            let rt = runtime.borrow();
+            super::mpris_bridge::publish_remote_catalog(
+                &rt,
+                service,
+                &mut lyrics_cache.borrow_mut(),
+            );
+            let options = rt.playback_options();
+            service.publish_options(
+                options.shuffle_enabled(),
+                match options.repeat_mode {
+                    sustain_app_runtime::RepeatMode::Off => "None",
+                    sustain_app_runtime::RepeatMode::One => "Track",
+                    sustain_app_runtime::RepeatMode::All => "Playlist",
+                },
+                f64::from(rt.playback_volume().get()) / 100.0,
+            );
             service.publish_playback_state(now_playing_state.state.clone());
-            service.publish_now_playing(now_playing_to_mpris_metadata(&now_playing_state));
+            service.publish_now_playing(now_playing_to_mpris_metadata(
+                &now_playing_state,
+                &rt,
+                &mut lyrics_cache.borrow_mut(),
+            ));
         }
     })
 }
@@ -67,6 +99,7 @@ pub(super) fn current_track_metadata_changed_callback(
     runtime: &SharedRuntime,
     now_playing: &NowPlayingView,
     mpris_service: Option<SharedMprisService>,
+    lyrics_cache: Rc<RefCell<super::mpris_bridge::MprisLyricsCache>>,
 ) -> Rc<dyn Fn()> {
     let runtime = runtime.clone();
     let now_playing = now_playing.clone();
@@ -74,7 +107,12 @@ pub(super) fn current_track_metadata_changed_callback(
         let now_playing_state = runtime.borrow().now_playing();
         now_playing.refresh(&now_playing_state);
         if let Some(service) = mpris_service.as_deref() {
-            service.publish_now_playing(now_playing_to_mpris_metadata(&now_playing_state));
+            lyrics_cache.borrow_mut().invalidate();
+            service.publish_now_playing(now_playing_to_mpris_metadata(
+                &now_playing_state,
+                &runtime.borrow(),
+                &mut lyrics_cache.borrow_mut(),
+            ));
         }
     })
 }
@@ -268,6 +306,7 @@ pub(super) struct VisibleViewQueues {
     pub(super) sidebar: PlaylistSidebar,
     pub(super) current_search_text: Rc<RefCell<String>>,
     pub(super) cd_import_panel: CdImportPanel,
+    pub(super) itunes_dj_holder: Rc<RefCell<Option<crate::itunes_dj::ItunesDjView>>>,
 }
 
 impl VisibleViewQueues {
@@ -358,6 +397,12 @@ pub(super) fn make_toggle_or_start_playback(
             view_queues.cd_import_panel.play_from_first_track();
             return;
         }
+        if is_stopped && view_queues.visible_view().as_deref() == Some(ITUNES_DJ_VIEW) {
+            if let Some(itunes_dj) = view_queues.itunes_dj_holder.borrow().as_ref().cloned() {
+                itunes_dj.play_from_view();
+            }
+            return;
+        }
         let dispatched = if is_stopped {
             match view_queues.play_request(&runtime) {
                 Some((track_id, queue)) => {
@@ -400,32 +445,69 @@ pub(super) fn install_playback_event_callback(
     let runtime_for_callback = runtime.clone();
     let command_controller = command_controller.clone();
     let playback_changed = playback_changed.clone();
-    // The bus watch fires from glib's main context, the same thread that
-    // services GTK events. Dispatching therefore happens at a quiescent
-    // point, so no other borrow of the runtime can be in flight.
+    let state_changed = playback_changed.clone();
     runtime
-        .borrow()
-        .set_playback_event_callback(Box::new(move |event| match event {
-            PlaybackEvent::TrackEnded => {
-                if command_controller.dispatch_succeeded(ApplicationCommand::Playback(
-                    PlaybackCommand::PlayNextTrack,
-                )) {
+        .borrow_mut()
+        .set_shared_playback_event_callback(Rc::new(move |event| {
+            let runtime_for_callback = runtime_for_callback.clone();
+            let command_controller = command_controller.clone();
+            let playback_changed = playback_changed.clone();
+            // Sustain300e: poll puede ejecutarse con el runtime prestado.
+            glib::idle_add_local_once(move || match event {
+                PlaybackEvent::TransitionStarted(id) => {
+                    let _ = runtime_for_callback
+                        .borrow_mut()
+                        .handle_transition_started(id);
                     playback_changed();
                 }
-            }
-            PlaybackEvent::FatalError(error) => {
-                let _ = runtime_for_callback
-                    .borrow_mut()
-                    .handle_playback_backend_error(error);
-                playback_changed();
-            }
-            PlaybackEvent::PauseRequested => {
-                let _ = runtime_for_callback
-                    .borrow_mut()
-                    .handle_playback_pause_request();
-                playback_changed();
-            }
+                // Re-publica el estado (ya Playing, con la posición real) a MPRIS.
+                PlaybackEvent::Started(_) => playback_changed(),
+                PlaybackEvent::TrackEnded => {
+                    if command_controller.dispatch_succeeded(ApplicationCommand::Playback(
+                        PlaybackCommand::PlayNextTrack,
+                    )) {
+                        playback_changed();
+                    }
+                }
+                PlaybackEvent::FatalError(error) => {
+                    let _ = runtime_for_callback
+                        .borrow_mut()
+                        .handle_playback_backend_error(error);
+                    playback_changed();
+                }
+                PlaybackEvent::PauseRequested => {
+                    let _ = runtime_for_callback
+                        .borrow_mut()
+                        .handle_playback_pause_request();
+                    playback_changed();
+                }
+            });
         }));
+    let weak = Rc::downgrade(runtime);
+    let mut previous = None;
+    glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
+        let Some(runtime) = weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        let changed = if let Ok(mut runtime) = runtime.try_borrow_mut() {
+            runtime.poll_playback_events();
+            let state = runtime.playback_state();
+            let key = (std::mem::discriminant(&state), state.playable());
+            let changed = previous != Some(key);
+            previous = Some(key);
+            if changed {
+                let _ = runtime.on_playback_tick();
+            }
+            changed
+        } else {
+            false
+        };
+        // Sustain300e: pausa/seek asíncronos deben actualizar también MPRIS.
+        if changed {
+            state_changed();
+        }
+        glib::ControlFlow::Continue
+    });
 }
 
 #[cfg(test)]

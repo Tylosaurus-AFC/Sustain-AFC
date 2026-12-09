@@ -167,6 +167,84 @@ fn completing_a_sync_clears_the_syncing_device() {
     assert_eq!(runtime.syncing_device(), None);
 }
 
+#[test]
+fn info_music_and_eject_share_exclusion() {
+    let mut runtime = ApplicationRuntime::new();
+    let id = SyncDeviceId::new("test-ipod").expect("id");
+    let ipod = tempfile::tempdir().expect("ipod");
+    assert!(runtime.begin_device_eject());
+    assert!(!runtime.begin_device_eject());
+    assert!(
+        runtime
+            .start_ipod_info_sync(id.clone(), ipod.path().into(), Default::default())
+            .is_err()
+    );
+    runtime.finish_device_eject();
+
+    let (release, wait) = std::sync::mpsc::channel();
+    runtime.ipod_info_worker = Some((
+        id.clone(),
+        std::thread::spawn(move || {
+            wait.recv().expect("release");
+        }),
+    ));
+    assert!(runtime.device_sync_in_progress());
+    assert_eq!(runtime.syncing_device(), Some(&id));
+    assert!(!runtime.begin_device_eject());
+    assert!(
+        runtime
+            .start_ipod_info_sync(id.clone(), ipod.path().into(), Default::default())
+            .is_err()
+    );
+    release.send(()).expect("release");
+    runtime.shutdown_device_sync_scheduler();
+    assert!(!runtime.device_sync_in_progress());
+
+    let (release, wait) = std::sync::mpsc::channel();
+    runtime.device_sync_scheduler.start_test_task(move |_, _| {
+        wait.recv().expect("release");
+        Ok(sustain_device_sync::SyncOutcome::default())
+    });
+    assert!(!runtime.begin_device_eject());
+    assert!(
+        runtime
+            .start_ipod_info_sync(id, ipod.path().into(), Default::default())
+            .is_err()
+    );
+    release.send(()).expect("release");
+    runtime.shutdown_device_sync_scheduler();
+}
+
+#[test]
+fn info_rejects_stale_mount_without_writing_to_host_directory() {
+    let mut runtime = ApplicationRuntime::new();
+    // Sustain300e: con permiso de escritura, para que el rechazo venga del montaje obsoleto.
+    runtime.settings.safety.allow_ipod_writes = true;
+    let directory = tempfile::tempdir().expect("unmounted directory");
+    let receiver = runtime
+        .start_ipod_info_sync(
+            SyncDeviceId::new("disconnected-test-ipod").expect("id"),
+            directory.path().into(),
+            Default::default(),
+        )
+        .expect("worker");
+    assert_eq!(
+        receiver
+            .recv_blocking()
+            .expect("result")
+            .expect_err("disconnected")
+            .kind(),
+        std::io::ErrorKind::NotFound
+    );
+    runtime.shutdown_device_sync_scheduler();
+    assert_eq!(
+        std::fs::read_dir(directory.path())
+            .expect("read directory")
+            .count(),
+        0
+    );
+}
+
 /// A runtime over a [`FaultyStore`](crate::test_store::FaultyStore) that
 /// holds the saved configuration of one device.
 fn runtime_with_saved_device() -> (
@@ -180,6 +258,7 @@ fn runtime_with_saved_device() -> (
     let device_id = SyncDeviceId::new("usb-stick").expect("valid device id");
     store
         .save_sync_device(&SyncDevice {
+            checked_only: false,
             id: device_id.clone(),
             label: "Stick".to_owned(),
             kind: sustain_domain::DeviceKind::UsbDrive,
@@ -3039,6 +3118,51 @@ fn managed_runtime_over(library_root: &Path, store: Arc<SqliteLibraryStore>) -> 
 }
 
 #[test]
+fn library_exchange_import_persists_order_repetitions_and_empty_lists_without_changing_tracks() {
+    // Sustain300e: solamente SQLite de prueba, sin archivos de audio.
+    let store = Arc::new(SqliteLibraryStore::open_in_memory().expect("base de prueba"));
+    let track = organized_test_track(21, "prueba.flac");
+    store.save_track(track.clone()).expect("guardar pista");
+    let mut runtime = managed_runtime_over(Path::new("/prueba"), store.clone());
+    let list = crate::library_exchange::ImportedPlaylist {
+        name: "Importada".into(),
+        tracks: vec![track.id, track.id],
+        missing: vec![],
+    };
+    runtime
+        .import_exchange_playlist(&list)
+        .expect("importar lista");
+    let stored = store.playlists().expect("listas persistidas");
+    assert_eq!(
+        stored[0]
+            .entries
+            .iter()
+            .map(|e| (e.track_id, e.position))
+            .collect::<Vec<_>>(),
+        vec![(track.id, 0), (track.id, 1)]
+    );
+    assert_eq!(store.tracks().expect("pistas"), vec![track]);
+    runtime
+        .import_exchange_playlist(&crate::library_exchange::ImportedPlaylist {
+            name: "Vacía".into(),
+            tracks: vec![],
+            missing: vec![],
+        })
+        .expect("lista vacía");
+    assert_eq!(store.playlists().expect("listas").len(), 2);
+    assert!(
+        runtime
+            .import_exchange_playlist(&crate::library_exchange::ImportedPlaylist {
+                name: "Inválida".into(),
+                tracks: vec![track_id(999)],
+                missing: vec![],
+            })
+            .is_err()
+    );
+    assert_eq!(store.playlists().expect("listas intactas").len(), 2);
+}
+
+#[test]
 fn consolidation_cancelled_before_it_starts_moves_and_journals_nothing() {
     let library_root = unique_test_directory();
     let source_path = library_root.join("Loose/loose.flac");
@@ -4536,10 +4660,28 @@ fn runtime_saves_ui_settings_with_settings_store() {
     let mut runtime =
         ApplicationRuntime::with_settings_store(store).expect("load settings from test store");
     let ui = UiSettings {
+        mini_player_width: Some(420),
+        mini_player_height: Some(120),
+        albums_cover_flow: true,
+        device_convert_kbps: Default::default(),
+        device_manual_manage: Default::default(),
+        device_manual_tracks: Default::default(),
+        device_photos_folder: Default::default(),
+        device_sync_movies: Default::default(),
+        device_sync_unwatched_tv_shows: Default::default(),
+        device_voiceover_enabled: Default::default(),
+        device_voiceover_language: Default::default(),
+        device_disk_use: Default::default(),
+        device_volume_limit: Default::default(),
+        device_sync_options: Default::default(),
+        cover_flow_height: Some(380),
         search_text: "jazz".to_owned(),
         sidebar_selection: UiSidebarSelection::Albums,
         sidebar_collapsed: true,
         sidebar_width: Some(212),
+        column_browser_visible: true,
+        column_browser_height: Some(180),
+        genius_sidebar_visible: true,
         library_section_collapsed: true,
         playlists_section_collapsed: false,
         sidebar_show_duplicates: false,
@@ -4726,6 +4868,7 @@ fn runtime_plays_tracks_through_playback_service() {
         statistics: PlayStatistics::default(),
         file_size_bytes: None,
         has_embedded_artwork: None,
+        checked: true,
         file_modified_at: None,
     };
     assert_eq!(store.save_track(track), Ok(()));
@@ -5156,6 +5299,62 @@ fn repeat_one_replays_a_finished_track_but_lets_the_user_skip() {
     );
 
     std::fs::remove_dir_all(root).expect("remove test library");
+}
+
+// Sustain300e: cambiar de salida conserva la escucha; no crea otro scrobble.
+#[test]
+fn cast_return_to_local_preserves_track_position_pause_and_session() {
+    for paused in [false, true] {
+        let root = unique_test_directory();
+        let mut runtime = three_track_playback_runtime(&root);
+        runtime
+            .handle_command(ApplicationCommand::Playback(PlaybackCommand::PlayTrack {
+                track_id: track_id(1),
+                queue: library_queue(&runtime),
+            }))
+            .expect("play");
+        let position = std::time::Duration::from_secs(37);
+        runtime
+            .handle_command(ApplicationCommand::Playback(PlaybackCommand::Seek(
+                position,
+            )))
+            .expect("seek");
+        if paused {
+            runtime
+                .handle_command(ApplicationCommand::Playback(PlaybackCommand::Pause))
+                .expect("pause");
+        }
+        let previous = runtime.playback_state();
+        let session = runtime
+            .playback_session
+            .as_ref()
+            .expect("session")
+            .session_id();
+        runtime.cast_output_device = Some(crate::CastDevice {
+            id: "test-group".into(),
+            name: "Test group".into(),
+            model: "Cast group".into(),
+            host: std::net::Ipv4Addr::LOCALHOST.into(),
+            port: 32123,
+        });
+        runtime.local_playback_service = Some(Box::new(NullPlaybackService::new()));
+        runtime.select_local_output().expect("local output");
+        assert_eq!(runtime.active_output(), crate::OutputTarget::Local);
+        assert_eq!(runtime.playback_state(), previous);
+        assert_eq!(
+            runtime
+                .playback_session
+                .as_ref()
+                .expect("session")
+                .session_id(),
+            session
+        );
+        assert_eq!(
+            runtime.playback_queue_current_track_id(),
+            Some(track_id(1).into())
+        );
+        std::fs::remove_dir_all(root).expect("remove test library");
+    }
 }
 
 /// #78: a track played from a 1-result search has a single-track queue;
@@ -6590,8 +6789,14 @@ fn track_changes_wake_their_observer_once_per_take() {
     assert_eq!(
         runtime.take_library_changes().tracks,
         TrackChanges::from([
-            (track_id(1), fields_changed(TrackFields::RATING)),
-            (track_id(2), fields_changed(TrackFields::RATING)),
+            (
+                track_id(1),
+                fields_changed(TrackFields::RATING | TrackFields::ALBUM_RATING)
+            ),
+            (
+                track_id(2),
+                fields_changed(TrackFields::RATING | TrackFields::ALBUM_RATING)
+            ),
         ])
     );
 
@@ -7403,6 +7608,8 @@ fn runtime_creates_updates_and_deletes_smart_playlists() {
     assert_eq!(runtime.smart_playlists()[0].name, "Recent");
 
     let new_rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::Any,
         limit: None,
         rules: vec![SmartPlaylistRule::Text {
@@ -7451,6 +7658,7 @@ fn smart_playlist_track_verdicts_distinguish_included_excluded_and_unknowable() 
         statistics: PlayStatistics::default(),
         file_size_bytes: None,
         has_embedded_artwork: None,
+        checked: true,
         file_modified_at: None,
     };
     let non_matching = Track {
@@ -7464,6 +7672,7 @@ fn smart_playlist_track_verdicts_distinguish_included_excluded_and_unknowable() 
         statistics: PlayStatistics::default(),
         file_size_bytes: None,
         has_embedded_artwork: None,
+        checked: true,
         file_modified_at: None,
     };
     store.save_track(matching.clone()).expect("save matching");
@@ -7498,6 +7707,8 @@ fn smart_playlist_track_verdicts_distinguish_included_excluded_and_unknowable() 
     // Re-rule with a limit; even the previously-Included track
     // must now report RequiresFullRebuild.
     let limited_rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::Text {
             field: SmartPlaylistTextField::Artist,
@@ -7580,6 +7791,8 @@ fn smart_playlist_evaluation_uses_injected_clock() {
         parent_folder_id: None,
         position: 0,
         rules: SmartPlaylistRuleSet {
+            frozen_track_ids: None,
+            checked_only: false,
             match_kind: SmartPlaylistMatchKind::All,
             rules: vec![SmartPlaylistRule::DateInLast {
                 field: SmartPlaylistDateField::LastPlayed,
@@ -7613,6 +7826,59 @@ fn smart_playlist_evaluation_uses_injected_clock() {
     );
 }
 
+// Sustain300e: desactivar Actualizar en vivo conserva miembros incluso tras reabrir la base.
+#[test]
+fn frozen_smart_playlist_survives_metadata_changes_and_can_go_live_again() {
+    let store = Arc::new(library_without_starter_set());
+    let mut track = test_track(track_id(1), "test.flac");
+    track.metadata.artist = Some("Portishead".to_owned());
+    store
+        .save_track(track.clone())
+        .expect("datos sintéticos válidos");
+    let mut runtime = ApplicationRuntime::new()
+        .with_library_services(store.clone(), Arc::new(TestMetadataService))
+        .expect("datos sintéticos válidos");
+    let mut rules = SmartPlaylistRuleSet {
+        frozen_track_ids: Some(vec![]),
+        rules: vec![SmartPlaylistRule::Text {
+            field: SmartPlaylistTextField::Artist,
+            operator: SmartPlaylistTextOperator::Is,
+            value: "Portishead".to_owned(),
+        }],
+        ..SmartPlaylistRuleSet::default()
+    };
+    runtime
+        .handle_command(ApplicationCommand::CreateSmartPlaylist {
+            name: "Fija".to_owned(),
+            parent_folder_id: None,
+            rules: rules.clone(),
+        })
+        .expect("datos sintéticos válidos");
+    let id = runtime.smart_playlists()[0].id;
+    store
+        .apply_track_metadata_change(
+            track_id(1),
+            &MetadataChange {
+                artist: FieldChange::Set("Otro".to_owned()),
+                ..MetadataChange::default()
+            },
+        )
+        .expect("editar artista sintético");
+    let mut runtime = ApplicationRuntime::new()
+        .with_library_services(store, Arc::new(TestMetadataService))
+        .expect("datos sintéticos válidos");
+    assert_eq!(runtime.smart_playlist_matching_tracks(id).len(), 1);
+    rules.frozen_track_ids = None;
+    runtime
+        .handle_command(ApplicationCommand::UpdateSmartPlaylist {
+            smart_playlist_id: id,
+            name: "Dinámica".to_owned(),
+            rules,
+        })
+        .expect("datos sintéticos válidos");
+    assert!(runtime.smart_playlist_matching_tracks(id).is_empty());
+}
+
 #[test]
 fn a_smart_playlist_selection_knows_when_time_changes_it() {
     use std::num::NonZeroU32;
@@ -7634,6 +7900,8 @@ fn a_smart_playlist_selection_knows_when_time_changes_it() {
             parent_folder_id: None,
             position: 0,
             rules: SmartPlaylistRuleSet {
+                frozen_track_ids: None,
+                checked_only: false,
                 match_kind: SmartPlaylistMatchKind::All,
                 rules: vec![SmartPlaylistRule::DateInLast {
                     field: SmartPlaylistDateField::LastPlayed,
@@ -7734,6 +8002,8 @@ fn runtime_rejects_smart_playlist_without_rules() {
         .expect("library services initialize");
 
     let empty_rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: Vec::new(),
         limit: None,
@@ -7971,6 +8241,8 @@ fn smart_id(value: i64) -> SmartPlaylistId {
 
 fn test_rule_set() -> SmartPlaylistRuleSet {
     SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::Text {
             field: SmartPlaylistTextField::Artist,
@@ -9769,6 +10041,7 @@ fn test_track(track_id: TrackId, path: &str) -> Track {
         statistics: PlayStatistics::default(),
         file_size_bytes: None,
         has_embedded_artwork: None,
+        checked: true,
         file_modified_at: None,
     }
 }
@@ -9848,9 +10121,7 @@ fn request_run_decides_per_global_setting_and_target() {
     //   * Single(cap) with the matching global toggle on
     //                              -> DeniedBackgroundEnabled
     //   * empty track set / folder -> TargetEmpty
-    //   * scheduler not started    -> SchedulerUnavailable
-    // The Accepted path needs a live scheduler and is covered by
-    // the scheduler's own integration tests.
+    // Sustain300e: el trabajo manual inicia el planificador bajo demanda.
     //
     // `All` is also exercised here: even with every global toggle
     // on the runtime accepts the request and forwards the full
@@ -9866,6 +10137,7 @@ fn request_run_decides_per_global_setting_and_target() {
         statistics: PlayStatistics::default(),
         file_size_bytes: None,
         has_embedded_artwork: None,
+        checked: true,
         file_modified_at: None,
     };
     store.save_track(track.clone()).expect("save");
@@ -9886,14 +10158,13 @@ fn request_run_decides_per_global_setting_and_target() {
         .with_library_services(store, Arc::new(TestMetadataService))
         .expect("library services initialize");
 
-    // Background analysis off, no scheduler started -> the
-    // scheduler is missing, so we surface that uniformly.
+    // Sustain300e: con el mantenimiento aplazado, iniciar bajo demanda.
     assert_eq!(
         runtime.request_playlist_analysis_run(
             PlaylistItem::Playlist(playlist.id),
             AnalysisRunRequest::Single(AnalysisCapability::Bpm),
         ),
-        RunDecision::SchedulerUnavailable
+        RunDecision::Accepted
     );
 
     // Flip background BPM on -> deny path fires before the
@@ -9912,14 +10183,13 @@ fn request_run_decides_per_global_setting_and_target() {
         RunDecision::DeniedBackgroundEnabled
     );
 
-    // Key capability is still off globally -> deny does not
-    // trigger, but the scheduler is still missing.
+    // Sustain300e: Key sigue apagado; el planificador acepta trabajo manual.
     assert_eq!(
         runtime.request_playlist_analysis_run(
             PlaylistItem::Playlist(playlist.id),
             AnalysisRunRequest::Single(AnalysisCapability::Key),
         ),
-        RunDecision::SchedulerUnavailable
+        RunDecision::Accepted
     );
 
     // All-capabilities request ignores every per-capability
@@ -9935,7 +10205,7 @@ fn request_run_decides_per_global_setting_and_target() {
             PlaylistItem::Playlist(playlist.id),
             AnalysisRunRequest::All,
         ),
-        RunDecision::SchedulerUnavailable
+        RunDecision::Accepted
     );
 
     // Unknown playlist id -> TargetEmpty, regardless of which
@@ -10007,18 +10277,13 @@ fn request_run_decides_per_global_setting_and_target() {
         ),
         RunDecision::DeniedBackgroundEnabled
     );
+    runtime.shutdown_analysis_scheduler();
 }
 
 #[test]
 fn request_run_skips_tracks_whose_capability_is_already_cached() {
-    // A re-run of BPM analysis on a track that already has BPM
-    // recorded must NOT queue the track. The scheduler is never
-    // started in this test — if the filter were skipped, the
-    // dispatch would surface SchedulerUnavailable. AlreadyComplete
-    // proves the filter caught the work before the scheduler
-    // would have run. (Online retrieval is deliberately a force
-    // path with no such runtime-level pre-filter — see
-    // `online_run_is_a_force_path_that_does_not_pre_filter`.)
+    // Sustain300e: no iniciar el planificador para trabajo ya completo;
+    // el primer trabajo manual pendiente lo inicia sin esperar dos minutos.
     use sustain_library_store::{AnalysisCapabilities, AnalysisContext};
 
     let store = Arc::new(SqliteLibraryStore::open_in_memory().expect("in-memory SQLite store"));
@@ -10030,6 +10295,7 @@ fn request_run_skips_tracks_whose_capability_is_already_cached() {
         statistics: PlayStatistics::default(),
         file_size_bytes: None,
         has_embedded_artwork: None,
+        checked: true,
         file_modified_at: None,
     };
     store.save_track(track.clone()).expect("save");
@@ -10072,21 +10338,23 @@ fn request_run_skips_tracks_whose_capability_is_already_cached() {
         ),
         RunDecision::AlreadyComplete
     );
-    // Key has never been analyzed -> filter passes, scheduler
-    // check then fires.
+    assert!(runtime.analysis_scheduler.is_none());
+    // Sustain300e: Key pendiente inicia el planificador bajo demanda.
     assert_eq!(
         runtime.request_tracks_analysis_run(
             vec![track.id],
             AnalysisRunRequest::Single(AnalysisCapability::Key),
         ),
-        RunDecision::SchedulerUnavailable
+        RunDecision::Accepted
     );
+    assert!(runtime.analysis_scheduler.is_some());
     // `All` finds at least one missing capability (key, audio)
     // -> filter passes the track through.
     assert_eq!(
         runtime.request_tracks_analysis_run(vec![track.id], AnalysisRunRequest::All),
-        RunDecision::SchedulerUnavailable
+        RunDecision::Accepted
     );
+    runtime.shutdown_analysis_scheduler();
 }
 
 #[test]
@@ -10111,6 +10379,7 @@ fn online_run_is_a_force_path_that_does_not_pre_filter() {
         statistics: PlayStatistics::default(),
         file_size_bytes: None,
         has_embedded_artwork: None,
+        checked: true,
         file_modified_at: None,
     };
     store.save_track(track.clone()).expect("save");
@@ -10248,6 +10517,10 @@ impl LibraryStore for CallCountingLibraryStore {
             file_size_bytes,
             has_embedded_artwork,
         )
+    }
+
+    fn update_tracks_checked(&self, track_ids: &[TrackId], checked: bool) -> StoreResult<()> {
+        self.inner.update_tracks_checked(track_ids, checked)
     }
 
     fn update_track_rating(&self, track_id: TrackId, rating: Rating) -> StoreResult<()> {
@@ -10899,4 +11172,702 @@ fn a_library_root_that_is_not_a_folder_is_refused_and_marks_nothing_missing() {
         .expect("the track row exists");
     assert!(!stored.location.is_missing());
     std::fs::remove_dir_all(root).expect("remove test library");
+}
+
+#[test]
+fn automatic_playback_skips_unchecked_but_explicit_activation_plays_them() {
+    for shuffle in [
+        sustain_domain::ShuffleMode::Off,
+        sustain_domain::ShuffleMode::Pure,
+        sustain_domain::ShuffleMode::Smart,
+    ] {
+        let root = unique_test_directory();
+        std::fs::create_dir_all(&root).expect("directory");
+        let store = Arc::new(SqliteLibraryStore::open_in_memory().expect("store"));
+        for (id, path) in [(1, "a.flac"), (2, "b.flac"), (3, "c.flac")] {
+            std::fs::write(root.join(path), b"audio").expect("audio");
+            let mut track = test_track(track_id(id), path);
+            track.checked = id != 2;
+            store.save_track(track).expect("save");
+        }
+        let mut runtime = ApplicationRuntime::with_settings_store(Box::new(
+            TestSettingsStore::new(UserSettings::with_library_path(Some(root.clone()))),
+        ))
+        .expect("settings")
+        .with_library_services(store.clone(), Arc::new(TestMetadataService))
+        .expect("library")
+        .with_playback_service(Box::new(NullPlaybackService::new()));
+        runtime
+            .handle_command(ApplicationCommand::Playback(
+                PlaybackCommand::SetShuffleMode(shuffle),
+            ))
+            .expect("shuffle");
+        runtime
+            .handle_command(ApplicationCommand::Playback(PlaybackCommand::PlayTrack {
+                track_id: track_id(1),
+                queue: library_queue(&runtime),
+            }))
+            .expect("play");
+        for _ in 0..3 {
+            runtime
+                .handle_command(ApplicationCommand::Playback(PlaybackCommand::PlayNextTrack))
+                .expect("advance");
+            assert!(
+                !matches!(runtime.playback_state(), PlaybackState::Playing { track_id: id, .. } if id == track_id(2).into())
+            );
+        }
+        runtime
+            .handle_command(ApplicationCommand::Playback(PlaybackCommand::PlayTrack {
+                track_id: track_id(2),
+                queue: library_queue(&runtime),
+            }))
+            .expect("explicit unchecked");
+        assert!(
+            matches!(runtime.playback_state(), PlaybackState::Playing { track_id: id, .. } if id == track_id(2).into())
+        );
+        runtime
+            .handle_command(ApplicationCommand::SetTracksChecked {
+                track_ids: vec![track_id(1), track_id(2), track_id(3)],
+                checked: false,
+            })
+            .expect("uncheck all");
+        runtime
+            .handle_command(ApplicationCommand::Playback(
+                PlaybackCommand::CycleRepeatMode,
+            ))
+            .expect("repeat");
+        runtime
+            .handle_command(ApplicationCommand::Playback(PlaybackCommand::PlayNextTrack))
+            .expect("finish all unchecked");
+        assert_eq!(runtime.playback_state(), PlaybackState::Stopped);
+        assert!(
+            store
+                .tracks()
+                .expect("persisted")
+                .iter()
+                .all(|track| !track.checked)
+        );
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+}
+
+// Sustain300e: exclusión de aleatorio independiente de la casilla de sincronización.
+#[test]
+fn song_options_skip_pure_and_smart_shuffle_but_allow_explicit_play() {
+    for shuffle in [
+        sustain_domain::ShuffleMode::Pure,
+        sustain_domain::ShuffleMode::Smart,
+    ] {
+        let root = unique_test_directory();
+        std::fs::create_dir_all(&root).expect("directory");
+        let store = Arc::new(SqliteLibraryStore::open_in_memory().expect("store"));
+        for (id, path) in [(1, "a.flac"), (2, "b.flac"), (3, "c.flac")] {
+            std::fs::write(root.join(path), b"audio").expect("audio");
+            let mut track = test_track(track_id(id), path);
+            track.checked = true;
+            store.save_track(track).expect("save");
+        }
+        store
+            .save_song_options(
+                track_id(2),
+                sustain_domain::SongOptions {
+                    skip_shuffle: true,
+                    ..Default::default()
+                },
+            )
+            .expect("opciones");
+        let mut runtime = ApplicationRuntime::with_settings_store(Box::new(
+            TestSettingsStore::new(UserSettings::with_library_path(Some(root.clone()))),
+        ))
+        .expect("settings")
+        .with_library_services(store.clone(), Arc::new(TestMetadataService))
+        .expect("library")
+        .with_playback_service(Box::new(NullPlaybackService::new()));
+        runtime
+            .handle_command(ApplicationCommand::Playback(
+                PlaybackCommand::SetShuffleMode(shuffle),
+            ))
+            .expect("shuffle");
+        runtime
+            .handle_command(ApplicationCommand::Playback(PlaybackCommand::PlayTrack {
+                track_id: track_id(1),
+                queue: library_queue(&runtime),
+            }))
+            .expect("play");
+        for _ in 0..3 {
+            runtime
+                .handle_command(ApplicationCommand::Playback(PlaybackCommand::PlayNextTrack))
+                .expect("advance");
+            assert!(
+                !matches!(runtime.playback_state(), PlaybackState::Playing { track_id: id, .. } if id == track_id(2).into())
+            );
+        }
+        runtime
+            .handle_command(ApplicationCommand::Playback(PlaybackCommand::PlayTrack {
+                track_id: track_id(2),
+                queue: library_queue(&runtime),
+            }))
+            .expect("explicit unchecked");
+        assert!(
+            matches!(runtime.playback_state(), PlaybackState::Playing { track_id: id, .. } if id == track_id(2).into())
+        );
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+}
+
+// Sustain300e: propias, promedio y notificación de las canciones hermanas.
+#[test]
+fn album_rating_override_clear_and_track_changes() {
+    let root = unique_test_directory();
+    std::fs::create_dir_all(&root).expect("directorio de prueba");
+    let store = Arc::new(SqliteLibraryStore::open_in_memory().expect("base temporal"));
+    for (id, rating) in [(1, 3), (2, 4), (3, 0)] {
+        let path = format!("{id}.flac");
+        std::fs::write(root.join(&path), b"test").expect("audio de prueba");
+        let mut track = test_track(track_id(id), &path);
+        track.metadata.album = Some("Album".into());
+        track.metadata.album_artist = Some("Band".into());
+        track.metadata.artist = Some(format!("Guest {id}"));
+        track.rating = Rating::new(rating).expect("rating");
+        store.save_track(track).expect("guardar");
+    }
+    let service = Arc::new(RecordingMetadataService::new(false));
+    let mut runtime = ApplicationRuntime::with_settings_store(Box::new(TestSettingsStore::new(
+        UserSettings::with_library_path(Some(root.clone())),
+    )))
+    .expect("settings")
+    .with_library_services(store.clone(), service.clone())
+    .expect("servicios");
+    let metadata = runtime.library_tracks()[0].metadata.clone();
+    assert_eq!(
+        runtime.album_rating(&metadata),
+        sustain_domain::AlbumRating {
+            half_stars: 7,
+            explicit: false
+        }
+    );
+    runtime.take_library_changes();
+    runtime
+        .handle_command(ApplicationCommand::SetAlbumRating {
+            track_id: track_id(1),
+            rating: Rating::new(5),
+        })
+        .expect("valorar álbum");
+    assert_eq!(runtime.album_rating(&metadata).half_stars, 10);
+    assert!(runtime.album_rating(&metadata).explicit);
+    assert_eq!(runtime.take_library_changes().tracks.len(), 3);
+    assert!(service.rating_writes().is_empty());
+    assert_eq!(
+        store
+            .track(track_id(1))
+            .expect("leer")
+            .expect("track")
+            .rating
+            .stars(),
+        3
+    );
+    runtime
+        .handle_command(ApplicationCommand::SetAlbumRating {
+            track_id: track_id(2),
+            rating: None,
+        })
+        .expect("quitar valoración");
+    assert_eq!(runtime.album_rating(&metadata).half_stars, 7);
+    runtime
+        .handle_command(ApplicationCommand::SetRating {
+            track_id: track_id(2),
+            rating: Rating::new(5).expect("rating"),
+        })
+        .expect("canción");
+    assert_eq!(runtime.album_rating(&metadata).half_stars, 8);
+    assert!(!runtime.album_rating(&metadata).explicit);
+    assert!(
+        runtime
+            .take_library_changes()
+            .tracks
+            .contains_key(&track_id(1))
+    );
+    // Renombrar un álbum actualiza también el promedio del grupo anterior.
+    let mut moved = runtime.library_tracks()[1].clone();
+    moved.metadata.album = Some("Other".into());
+    runtime.store_library_track(1, moved);
+    assert_eq!(runtime.album_rating(&metadata).half_stars, 6);
+    std::fs::remove_dir_all(root).expect("limpiar prueba");
+}
+
+// Sustain300e: escaneo, importación y revisión vigilada comparten exclusiones.
+#[test]
+fn excluded_folders_and_podcast_downloads_are_never_imported() {
+    use sustain_domain::{PodcastEpisode, PodcastFeed};
+    use sustain_library_store::podcasts::{PodcastStoreCommand, PodcastStoreReply};
+    let root = unique_test_directory();
+    let downloads = root.join("iTunes/iTunes Media/Downloads");
+    let podcasts = root.join("iTunes/iTunes Media/Podcasts");
+    let custom = root.join("custom");
+    for dir in [&downloads, &podcasts, &custom] {
+        std::fs::create_dir_all(dir).expect("datos de prueba");
+    }
+    for path in [
+        downloads.join("episode.tmp/download.mp3"),
+        podcasts.join("episode.mp3"),
+        custom.join("ignored.mp3"),
+        root.join("song.mp3"),
+        root.join("linked-episode.mp3"),
+        root.join("custom-sibling.mp3"),
+    ] {
+        std::fs::create_dir_all(path.parent().expect("datos de prueba")).expect("datos de prueba");
+        std::fs::write(path, b"test audio").expect("datos de prueba");
+    }
+    std::os::unix::fs::symlink(&downloads, root.join("alias")).expect("datos de prueba");
+    std::os::unix::fs::symlink(
+        root.join("linked-episode.mp3"),
+        root.join("episode-alias.mp3"),
+    )
+    .expect("datos de prueba");
+    let store = Arc::new(SqliteLibraryStore::open_in_memory().expect("datos de prueba"));
+    let feed = PodcastFeed {
+        title: "Test".into(),
+        author: String::new(),
+        description: String::new(),
+        artwork_url: None,
+        youtube: false,
+        episodes: vec![PodcastEpisode {
+            guid: "episode".into(),
+            title: "Episode".into(),
+            media_url: "https://example.org/audio.mp3".into(),
+            published: String::new(),
+            downloaded_path: None,
+            duration_seconds: 0,
+            position_seconds: 0,
+            listened: false,
+            id: 0,
+            description: String::new(),
+            checked: true,
+            explicit: None,
+            downloaded_bytes: 0,
+            artwork_url: None,
+            artwork_path: None,
+        }],
+    };
+    let PodcastStoreReply::Saved(id) = store
+        .podcast_command(PodcastStoreCommand::SaveFeed {
+            url: "https://example.org/rss".into(),
+            feed,
+            now: 1,
+        })
+        .expect("datos de prueba")
+    else {
+        panic!("feed");
+    };
+    store
+        .podcast_command(PodcastStoreCommand::Download {
+            id,
+            guid: "episode".into(),
+            path: Some(
+                root.join("linked-episode.mp3")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+        })
+        .expect("datos de prueba");
+    let mut runtime = ApplicationRuntime::new()
+        .with_library_services(store.clone(), Arc::new(TestMetadataService))
+        .expect("datos de prueba");
+    let mut settings = runtime.settings().clone();
+    settings.library.path = Some(root.clone());
+    settings.library.excluded_folders.push("custom".into());
+    runtime
+        .handle_command(ApplicationCommand::UpdateSettings(settings.clone()))
+        .expect("datos de prueba");
+    runtime
+        .handle_command(ApplicationCommand::ScanLibrary {
+            library_path: root.clone(),
+        })
+        .expect("datos de prueba");
+    assert_eq!(runtime.library_tracks().len(), 2);
+    assert_eq!(
+        store.podcast_downloaded_paths().expect("datos de prueba"),
+        vec![root.join("linked-episode.mp3")]
+    );
+    let exclusions = sustain_metadata::ImportExclusions::new(
+        settings.library.resolved_excluded_folders(),
+        store.podcast_downloaded_paths().expect("datos de prueba"),
+    );
+    let found = crate::incoming::analyze_incoming_with_exclusions(
+        &root,
+        &[],
+        Some(&root),
+        &TestMetadataService,
+        &exclusions,
+    );
+    assert_eq!(found.len(), 2);
+    // Arrastrar explícitamente un archivo excluido tampoco lo importa.
+    runtime
+        .handle_command(ApplicationCommand::AddExternalLibraryItems {
+            paths: vec![
+                downloads,
+                custom,
+                root.join("linked-episode.mp3"),
+                root.join("episode-alias.mp3"),
+            ],
+        })
+        .expect("datos de prueba");
+    assert_eq!(runtime.library_tracks().len(), 2);
+    // Una lista vacía permite las carpetas predeterminadas, pero nunca el episodio enlazado.
+    settings.library.excluded_folders.clear();
+    runtime
+        .handle_command(ApplicationCommand::UpdateSettings(settings))
+        .expect("datos de prueba");
+    runtime
+        .handle_command(ApplicationCommand::ScanLibrary {
+            library_path: root.clone(),
+        })
+        .expect("datos de prueba");
+    assert_eq!(runtime.library_tracks().len(), 5);
+    std::fs::remove_dir_all(root).expect("datos de prueba");
+}
+
+#[test]
+fn excluded_tracks_keep_their_ids_and_availability_during_scan() {
+    let root = unique_test_directory();
+    std::fs::create_dir_all(&root).expect("carpeta temporal");
+    std::fs::write(root.join("new.mp3"), b"test").expect("archivo temporal");
+    let store = Arc::new(SqliteLibraryStore::open_in_memory().expect("base temporal"));
+    let mut old = test_track(track_id(100), "excluded/absent.mp3");
+    old.location.availability = sustain_domain::TrackAvailability::Available;
+    store.save_track(old.clone()).expect("pista existente");
+    let mut settings = UserSettings::with_library_path(Some(root.clone()));
+    settings.library.excluded_folders = vec!["excluded".into()];
+    let mut runtime =
+        ApplicationRuntime::with_settings_store(Box::new(TestSettingsStore::new(settings)))
+            .expect("ajustes")
+            .with_library_services(store.clone(), Arc::new(TestMetadataService))
+            .expect("servicios");
+    runtime
+        .handle_command(ApplicationCommand::ScanLibrary {
+            library_path: root.clone(),
+        })
+        .expect("escaneo");
+    assert_eq!(store.track(track_id(100)).expect("consulta"), Some(old));
+    assert!(store.track(track_id(101)).expect("consulta").is_some());
+    assert_eq!(runtime.library_tracks().len(), 2);
+    std::fs::remove_dir_all(root).expect("limpieza");
+}
+
+// Sustain300e: desactivar captura miembros; volver a activar recupera las reglas.
+#[test]
+fn smart_playlist_freezes_persists_and_resumes_live_updates() {
+    let store = Arc::new(library_without_starter_set());
+    let mut runtime = ApplicationRuntime::new()
+        .with_library_services(store.clone(), Arc::new(TestMetadataService))
+        .expect("dato de prueba valido");
+    let make_track = |id, genre: &str| Track {
+        id: track_id(id),
+        location: track_location(&format!("synthetic-{id}.flac")),
+        metadata: TrackMetadata {
+            genre: Some(genre.into()),
+            ..Default::default()
+        },
+        rating: Rating::unrated(),
+        statistics: PlayStatistics::default(),
+        file_size_bytes: None,
+        has_embedded_artwork: None,
+        checked: true,
+        file_modified_at: None,
+    };
+    store.save_track(make_track(1, "Rock")).expect("pista uno");
+    store.save_track(make_track(2, "Pop")).expect("pista dos");
+    runtime.library_tracks = vec![make_track(1, "Rock"), make_track(2, "Pop")];
+    let mut rules = SmartPlaylistRuleSet {
+        frozen_track_ids: Some(vec![]),
+        rules: vec![SmartPlaylistRule::Text {
+            field: SmartPlaylistTextField::Genre,
+            operator: SmartPlaylistTextOperator::Is,
+            value: "Rock".into(),
+        }],
+        ..Default::default()
+    };
+    runtime
+        .handle_command(ApplicationCommand::CreateSmartPlaylist {
+            name: "Frozen".into(),
+            parent_folder_id: None,
+            rules: rules.clone(),
+        })
+        .expect("dato de prueba valido");
+    let id = runtime.smart_playlists()[0].id;
+    assert_eq!(
+        store
+            .smart_playlist(id)
+            .expect("dato de prueba valido")
+            .expect("dato de prueba valido")
+            .rules
+            .frozen_track_ids,
+        Some(vec![track_id(1)])
+    );
+    runtime.library_tracks = vec![make_track(1, "Pop"), make_track(2, "Rock")];
+    assert_eq!(
+        runtime.smart_playlist_matching_tracks(id)[0].id,
+        track_id(1)
+    );
+    rules.frozen_track_ids = None;
+    runtime
+        .handle_command(ApplicationCommand::UpdateSmartPlaylist {
+            smart_playlist_id: id,
+            name: "Live".into(),
+            rules,
+        })
+        .expect("dato de prueba valido");
+    assert_eq!(
+        runtime.smart_playlist_matching_tracks(id)[0].id,
+        track_id(2)
+    );
+}
+
+// Sustain300e: proceso separado porque el modo de solo base es global.
+#[test]
+fn multiple_edits_with_backup_respect_read_only_files() {
+    const CHILD: &str = "SUSTAIN_TEST_MULTI_EDIT_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let status =
+            std::process::Command::new(std::env::current_exe().expect("dato de prueba válido"))
+                .args([
+                    "--exact",
+                    "tests::multiple_edits_with_backup_respect_read_only_files",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .status()
+                .expect("dato de prueba válido");
+        assert!(status.success());
+        return;
+    }
+    sustain_metadata::set_files_read_only(true);
+    let dir = std::env::temp_dir().join(format!(
+        "sustain_read_only_multi_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("dato de prueba válido")
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("dato de prueba válido");
+    let store = Arc::new(
+        SqliteLibraryStore::open(dir.join("test.sqlite"), dir.join("cache"))
+            .expect("dato de prueba válido"),
+    );
+    for id in 1..=2 {
+        std::fs::write(dir.join(format!("{id}.flac")), b"synthetic audio")
+            .expect("dato de prueba válido");
+        store
+            .save_track(test_track(track_id(id), &format!("{id}.flac")))
+            .expect("dato de prueba válido");
+        store
+            .save_song_options(
+                track_id(id),
+                sustain_domain::SongOptions {
+                    volume_percent: -20,
+                    ..Default::default()
+                },
+            )
+            .expect("dato de prueba válido");
+    }
+    let settings = UserSettings::with_library_path(Some(dir.clone()));
+    let mut runtime =
+        ApplicationRuntime::with_settings_store(Box::new(TestSettingsStore::new(settings)))
+            .expect("dato de prueba válido")
+            .with_library_services(store.clone(), Arc::new(TestMetadataService))
+            .expect("dato de prueba válido");
+    let backup = runtime
+        .backup_before_batch_edit()
+        .expect("dato de prueba válido");
+    runtime
+        .start_metadata_writer()
+        .expect("dato de prueba válido");
+    for id in 1..=2 {
+        runtime
+            .handle_command(ApplicationCommand::UpdateMetadata {
+                track_id: track_id(id),
+                change: Box::new(MetadataChange {
+                    artist: FieldChange::Set("Common artist".into()),
+                    artist_sort: FieldChange::Set("Artist, Common".into()),
+                    ..MetadataChange::default()
+                }),
+            })
+            .expect("dato de prueba válido");
+        runtime
+            .handle_command(ApplicationCommand::SetRating {
+                track_id: track_id(id),
+                rating: Rating::new(4).expect("dato de prueba válido"),
+            })
+            .expect("dato de prueba válido");
+        let mut options = runtime
+            .song_options(track_id(id))
+            .expect("dato de prueba válido");
+        options.skip_shuffle = true;
+        options.remember_position = true;
+        runtime
+            .save_song_options(track_id(id), options)
+            .expect("dato de prueba válido");
+    }
+    runtime.shutdown_metadata_writer();
+    let restored =
+        SqliteLibraryStore::open(&backup, dir.join("backup-cache")).expect("dato de prueba válido");
+    for id in 1..=2 {
+        let current = store
+            .track(track_id(id))
+            .expect("dato de prueba válido")
+            .expect("dato de prueba válido");
+        assert_eq!(current.metadata.artist.as_deref(), Some("Common artist"));
+        assert_eq!(
+            current.metadata.artist_sort.as_deref(),
+            Some("Artist, Common")
+        );
+        assert_eq!(current.rating.stars(), 4);
+        assert_eq!(current.statistics, PlayStatistics::default());
+        let options = store
+            .song_options(track_id(id))
+            .expect("dato de prueba válido");
+        assert!(options.skip_shuffle && options.remember_position);
+        assert_eq!(options.volume_percent, -20);
+        assert_eq!(
+            std::fs::read(dir.join(format!("{id}.flac"))).expect("dato de prueba válido"),
+            b"synthetic audio"
+        );
+        assert_eq!(
+            restored
+                .track(track_id(id))
+                .expect("dato de prueba válido")
+                .expect("dato de prueba válido")
+                .rating,
+            Rating::unrated()
+        );
+        assert!(
+            !restored
+                .song_options(track_id(id))
+                .expect("dato de prueba válido")
+                .skip_shuffle
+        );
+    }
+    assert_eq!(
+        store
+            .tag_mirrors_due(i64::MAX, 10)
+            .expect("dato de prueba válido")
+            .len(),
+        2
+    );
+    drop(restored);
+    drop(runtime);
+    drop(store);
+    std::fs::remove_dir_all(dir).expect("dato de prueba válido");
+}
+
+#[test]
+fn agregar_musica_solicita_actualizacion_de_genius_solo_si_hay_nuevas() {
+    let mut runtime = ApplicationRuntime::new();
+    assert!(!runtime.take_genius_update_request());
+
+    runtime.apply_library_import_result(super::LibraryImportResult {
+        tracks: Vec::new(),
+        summary: crate::LibraryImportSummary::default(),
+        failures: Vec::new(),
+    });
+    assert!(!runtime.take_genius_update_request());
+
+    runtime.apply_library_import_result(super::LibraryImportResult {
+        tracks: Vec::new(),
+        summary: crate::LibraryImportSummary {
+            imported_tracks: 1,
+            ..crate::LibraryImportSummary::default()
+        },
+        failures: Vec::new(),
+    });
+    assert!(runtime.take_genius_update_request());
+    assert!(!runtime.take_genius_update_request());
+
+    runtime.apply_library_scan_result(super::LibraryScanResult {
+        tracks: Vec::new(),
+        summary: crate::LibraryScanSummary::default(),
+        failures: Vec::new(),
+    });
+    assert!(!runtime.take_genius_update_request());
+
+    runtime.apply_library_scan_result(super::LibraryScanResult {
+        tracks: Vec::new(),
+        summary: crate::LibraryScanSummary {
+            added_tracks: 2,
+            ..crate::LibraryScanSummary::default()
+        },
+        failures: Vec::new(),
+    });
+    assert!(runtime.take_genius_update_request());
+}
+
+// Sustain300e: opciones separadas de Track, evaluación y miembros del snapshot coherentes.
+#[test]
+fn listas_medios_respetan_opciones_persistentes_y_snapshot() {
+    use sustain_domain::{MediaType, SongOptions};
+    let store = Arc::new(SqliteLibraryStore::open_in_memory().expect("base de prueba"));
+    for (id, media_type, audiobook) in [
+        (1, MediaType::Music, false),
+        (2, MediaType::MusicVideo, false),
+        (3, MediaType::Movie, false),
+        (4, MediaType::Music, true),
+    ] {
+        store
+            .save_track(test_track(track_id(id), &format!("pista-{id}.mp3")))
+            .expect("pista");
+        store
+            .save_song_options(
+                track_id(id),
+                SongOptions {
+                    media_type,
+                    audiobook,
+                    ..Default::default()
+                },
+            )
+            .expect("opciones");
+    }
+    let smart = SmartPlaylist {
+        id: smart_id(1),
+        name: "Medios".into(),
+        parent_folder_id: None,
+        position: 0,
+        rules: SmartPlaylistRuleSet {
+            rules: vec![SmartPlaylistRule::MediaKind {
+                mask: 33,
+                equals: true,
+            }],
+            ..Default::default()
+        },
+    };
+    store.save_smart_playlist(smart.clone()).expect("lista");
+    let runtime = ApplicationRuntime::new()
+        .with_library_services(store.clone(), Arc::new(TestMetadataService))
+        .expect("runtime");
+    let expected = vec![track_id(1), track_id(2)];
+    assert_eq!(
+        runtime
+            .smart_playlist_matching_tracks(smart.id)
+            .iter()
+            .map(|t| t.id)
+            .collect::<Vec<_>>(),
+        expected
+    );
+    assert_eq!(
+        runtime
+            .smart_playlist_selection(smart.id)
+            .tracks
+            .iter()
+            .map(|t| t.id)
+            .collect::<Vec<_>>(),
+        expected
+    );
+    let snapshot = super::device_sync::snapshot_playlist_track_ids(
+        PlaylistItem::SmartPlaylist(smart.id),
+        &runtime.library_tracks,
+        &[],
+        &[smart],
+        runtime.clock.as_ref(),
+        store.as_ref(),
+    );
+    assert_eq!(snapshot, Some(expected));
 }

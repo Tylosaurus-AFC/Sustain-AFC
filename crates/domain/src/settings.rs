@@ -12,6 +12,8 @@ pub const DEFAULT_PLAYBACK_VOLUME_PERCENT: u8 = 80;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LibrarySettings {
+    // Sustain300e: rutas relativas a la biblioteca o absolutas que no se importan.
+    pub excluded_folders: Vec<PathBuf>,
     pub path: Option<PathBuf>,
     pub management_mode: LibraryManagementMode,
     /// Honor the tag-derived "sort as" names (issue #13) when ordering
@@ -27,7 +29,33 @@ impl Default for LibrarySettings {
             path: None,
             management_mode: LibraryManagementMode::default(),
             honor_sort_tags: true,
+            excluded_folders: LibrarySettings::default_excluded_folders(),
         }
+    }
+}
+
+impl LibrarySettings {
+    pub fn default_excluded_folders() -> Vec<PathBuf> {
+        vec![
+            "iTunes/iTunes Media/Downloads".into(),
+            "iTunes/iTunes Media/Podcasts".into(),
+        ]
+    }
+
+    pub fn resolved_excluded_folders(&self) -> Vec<PathBuf> {
+        self.excluded_folders
+            .iter()
+            .filter_map(|path| {
+                if path.as_os_str().is_empty() {
+                    return None;
+                }
+                if path.is_absolute() {
+                    Some(path.clone())
+                } else {
+                    self.path.as_ref().map(|root| root.join(path))
+                }
+            })
+            .collect()
     }
 }
 
@@ -40,6 +68,10 @@ pub enum LibraryManagementMode {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PlaybackSettings {
+    // Sustain300e: fundido opcional de 1 a 12 segundos.
+    pub crossfade: bool,
+    pub crossfade_seconds: u8,
+    pub sound_check: bool,
     pub volume: VolumePercent,
     /// Persisted shuffle preference. Restored at startup into the
     /// runtime's initial `PlaybackQueue::options()` so a user who
@@ -60,6 +92,9 @@ pub struct PlaybackSettings {
 impl Default for PlaybackSettings {
     fn default() -> Self {
         Self {
+            crossfade: false,
+            crossfade_seconds: 6,
+            sound_check: false,
             volume: VolumePercent::from_clamped(DEFAULT_PLAYBACK_VOLUME_PERCENT),
             shuffle_mode: ShuffleMode::Off,
             smart_shuffle_entropy: SmartShuffleEntropy::default(),
@@ -94,8 +129,119 @@ impl SmartShuffleEntropy {
     }
 }
 
+/// Sustain300e: clave de álbum seleccionado para sincronizar en un dispositivo.
+#[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DeviceAlbumSelection {
+    pub album: String,
+    pub artist: String,
+}
+
+/// Sustain300e: modo de selección de películas o series para sincronizar en un iPod.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceVideoSyncMode {
+    #[default]
+    All,
+    Unwatched,
+    Selected,
+}
+
+fn default_sync_music() -> bool {
+    true
+}
+
+fn default_tv_shows_mode() -> DeviceVideoSyncMode {
+    DeviceVideoSyncMode::Unwatched
+}
+
+/// Sustain300e: opciones detalladas por dispositivo para las pestañas del iPod estilo iTunes 11.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct DeviceSyncOptions {
+    #[serde(default = "default_sync_music")]
+    pub sync_music: bool,
+    pub entire_music_library: bool,
+    pub include_music_videos: bool,
+    pub fill_free_space: bool,
+    pub selected_genres: Vec<String>,
+    pub podcasts_selected_only: bool,
+    pub selected_podcast_ids: Vec<i64>,
+    pub movies_mode: DeviceVideoSyncMode,
+    pub selected_movie_ids: Vec<i64>,
+    #[serde(default = "default_tv_shows_mode")]
+    pub tv_shows_mode: DeviceVideoSyncMode,
+    pub selected_tv_shows: Vec<String>,
+    pub photos_selected_only: bool,
+    pub selected_photo_folders: Vec<String>,
+    // Sustain300e: contactos, calendarios y notas locales hacia iPod Classic (carpetas Contacts/Calendars/Notes).
+    pub sync_contacts: bool,
+    pub contacts_folder: Option<String>,
+    pub sync_calendars: bool,
+    pub calendars_folder: Option<String>,
+    pub sync_notes: bool,
+    pub notes_folder: Option<String>,
+    // Sustain300e: al final del struct para serializar el arreglo de tablas después de los escalares en TOML.
+    pub selected_albums: Vec<DeviceAlbumSelection>,
+}
+
+impl Default for DeviceSyncOptions {
+    fn default() -> Self {
+        Self {
+            sync_music: true,
+            entire_music_library: false,
+            include_music_videos: false,
+            fill_free_space: false,
+            selected_genres: Vec::new(),
+            podcasts_selected_only: false,
+            selected_podcast_ids: Vec::new(),
+            movies_mode: DeviceVideoSyncMode::All,
+            selected_movie_ids: Vec::new(),
+            tv_shows_mode: DeviceVideoSyncMode::Unwatched,
+            selected_tv_shows: Vec::new(),
+            photos_selected_only: false,
+            selected_photo_folders: Vec::new(),
+            sync_contacts: false,
+            contacts_folder: None,
+            sync_calendars: false,
+            calendars_folder: None,
+            sync_notes: false,
+            notes_folder: None,
+            selected_albums: Vec::new(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UiSettings {
+    /// Sustain300e: ancho del minirreproductor (Wayland administra la posición).
+    pub mini_player_width: Option<u32>,
+    pub mini_player_height: Option<u32>,
+    /// Sustain300e: modo de carátulas en Álbumes.
+    pub albums_cover_flow: bool,
+    /// Sustain300e: "Convertir canciones de mayor calidad a AAC de N kbps" por dispositivo (id → kbps), como iTunes.
+    pub device_convert_kbps: std::collections::BTreeMap<String, u32>,
+    /// Sustain300e: "Administrar música manualmente" por dispositivo (id → bool), como iTunes.
+    pub device_manual_manage: std::collections::BTreeMap<String, bool>,
+    /// Sustain300e: canciones (track_id) elegidas manualmente por dispositivo (id → lista ordenada sin duplicados).
+    pub device_manual_tracks: std::collections::BTreeMap<String, Vec<i64>>,
+    /// Sustain300e: "Sincronizar fotos desde" en iPod Classic (id → ruta de carpeta), como iTunes.
+    pub device_photos_folder: std::collections::BTreeMap<String, String>,
+    /// Sustain300e: "Sincronizar películas" en iPod Classic (id → bool).
+    pub device_sync_movies: std::collections::BTreeMap<String, bool>,
+    /// Sustain300e: "Sincronizar series (no vistas)" en iPod Classic (id → bool).
+    pub device_sync_unwatched_tv_shows: std::collections::BTreeMap<String, bool>,
+    /// Sustain300e: "Habilitar VoiceOver" en iPod shuffle (id → bool; por omisión activo).
+    pub device_voiceover_enabled: std::collections::BTreeMap<String, bool>,
+    /// Sustain300e: idioma de VoiceOver en iPod shuffle (id → código de idioma, p. ej. `"es_MX"`).
+    pub device_voiceover_language: std::collections::BTreeMap<String, String>,
+    /// Sustain300e: "Habilitar uso como disco" por dispositivo (id → bool).
+    pub device_disk_use: std::collections::BTreeMap<String, bool>,
+    /// Sustain300e: "Limitar volumen máximo" en iPod shuffle (id → porcentaje 10..=100; ausente = sin límite).
+    pub device_volume_limit: std::collections::BTreeMap<String, u8>,
+    /// Sustain300e: opciones de sincronización estilo iTunes 11 por dispositivo (Música, Podcasts, Películas, Fotos).
+    pub device_sync_options: std::collections::BTreeMap<String, DeviceSyncOptions>,
+    /// Sustain300e: altura del escenario, incluido su navegador horizontal.
+    pub cover_flow_height: Option<u32>,
     pub search_text: String,
     /// What the sidebar currently has selected — i.e. which view the
     /// user is looking at. The sidebar is the sole navigation surface,
@@ -112,6 +258,11 @@ pub struct UiSettings {
     /// the sidebar does not zero this out, so re-expanding restores
     /// the same width.
     pub sidebar_width: Option<u32>,
+    // Sustain300e: estado del explorador de columnas de Música.
+    pub column_browser_visible: bool,
+    pub column_browser_height: Option<u32>,
+    /// Sustain300e: panel Genius de canciones parecidas abierto.
+    pub genius_sidebar_visible: bool,
     /// Legacy Library fold state. The GTK sidebar keeps Library always
     /// visible and writes this as `false`; retained so older settings files
     /// still parse without a migration layer.
@@ -146,10 +297,28 @@ pub struct UiWindowSize {
 impl Default for UiSettings {
     fn default() -> Self {
         Self {
+            mini_player_width: None,
+            mini_player_height: None,
+            albums_cover_flow: false,
+            device_convert_kbps: std::collections::BTreeMap::new(),
+            device_manual_manage: std::collections::BTreeMap::new(),
+            device_manual_tracks: std::collections::BTreeMap::new(),
+            device_photos_folder: std::collections::BTreeMap::new(),
+            device_sync_movies: std::collections::BTreeMap::new(),
+            device_sync_unwatched_tv_shows: std::collections::BTreeMap::new(),
+            device_voiceover_enabled: std::collections::BTreeMap::new(),
+            device_voiceover_language: std::collections::BTreeMap::new(),
+            device_disk_use: std::collections::BTreeMap::new(),
+            device_volume_limit: std::collections::BTreeMap::new(),
+            device_sync_options: std::collections::BTreeMap::new(),
+            cover_flow_height: None,
             search_text: String::new(),
             sidebar_selection: UiSidebarSelection::default(),
             sidebar_collapsed: false,
             sidebar_width: None,
+            column_browser_visible: false,
+            column_browser_height: None,
+            genius_sidebar_visible: false,
             library_section_collapsed: false,
             playlists_section_collapsed: false,
             sidebar_show_duplicates: true,
@@ -446,8 +615,45 @@ pub struct EncodingSettings {
     pub cd_read_mode: CdReadMode,
 }
 
+// Sustain300e: opciones públicas; los secretos viven exclusivamente en lastfm.json.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct LastfmSettings {
+    pub enabled: bool,
+    pub now_playing: bool,
+    pub skip_muted: bool,
+}
+
+impl Default for LastfmSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            now_playing: true,
+            skip_muted: true,
+        }
+    }
+}
+
+// Sustain300e: escrituras voluntarias, desactivadas para instalaciones nuevas.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SafetySettings {
+    pub write_file_tags: bool,
+    pub allow_ipod_writes: bool,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct UserSettings {
+    pub safety: SafetySettings,
+    pub lastfm: LastfmSettings,
+    // Sustain300e: indirecto para no agrandar los comandos UpdateSettings.
+    pub sharing: Box<SharingSettings>,
+    /// Sustain300e: carpeta de episodios; None usa el directorio XDG de datos.
+    pub podcast_defaults: crate::PodcastDefaults,
+    /// Sustain300e: carpeta vigilada de canciones nuevas.
+    pub incoming_directory: Option<PathBuf>,
+    pub podcast_download_directory: Option<PathBuf>,
+    pub equalizer: crate::equalizer::EqualizerSettings,
     pub library: LibrarySettings,
     pub playback: PlaybackSettings,
     pub ui: UiSettings,
@@ -455,6 +661,8 @@ pub struct UserSettings {
     pub online: OnlineSettings,
     pub background_jobs: BackgroundJobsSettings,
     pub encoding: EncodingSettings,
+    /// Sustain300e: preferencias de iTunes DJ (origen, historial reciente, próximas y peso por estrellas).
+    pub itunes_dj: ItunesDjSettings,
 }
 
 impl UserSettings {
@@ -464,13 +672,22 @@ impl UserSettings {
                 path: library_path,
                 management_mode: LibraryManagementMode::ReferenceFilesInPlace,
                 honor_sort_tags: true,
+                excluded_folders: LibrarySettings::default_excluded_folders(),
             },
+            sharing: Box::default(),
+            lastfm: LastfmSettings::default(),
+            safety: SafetySettings::default(),
+            podcast_defaults: Default::default(),
+            incoming_directory: None,
+            podcast_download_directory: None,
+            equalizer: Default::default(),
             playback: PlaybackSettings::default(),
             ui: UiSettings::default(),
             analysis: AnalysisSettings::default(),
             online: OnlineSettings::default(),
             background_jobs: BackgroundJobsSettings::default(),
             encoding: EncodingSettings::default(),
+            itunes_dj: ItunesDjSettings::default(),
         }
     }
 
@@ -688,5 +905,79 @@ mod tests {
         assert_eq!(BackgroundResourceUsage::Innocuous.worker_count(0), 1);
         assert_eq!(BackgroundResourceUsage::Balanced.worker_count(0), 1);
         assert_eq!(BackgroundResourceUsage::Aggressive.worker_count(0), 1);
+    }
+}
+
+// Sustain300e: preferencias DAAP; la contraseña vive exclusivamente en libsecret.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SharingSettings {
+    pub enabled: bool,
+    pub name: String,
+    pub selected_only: bool,
+    pub playlists: Vec<i64>,
+    pub password_required: bool,
+}
+impl Default for SharingSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            name: "Music Library".into(),
+            selected_only: false,
+            playlists: Vec::new(),
+            password_required: false,
+        }
+    }
+}
+
+// Sustain300e: ajustes de iTunes DJ (Party Shuffle) estilo iTunes 8-10.
+pub const ITUNES_DJ_UPCOMING_CHOICES: [u8; 3] = [10, 15, 25];
+pub const ITUNES_DJ_RECENT_CHOICES: [u8; 4] = [0, 5, 10, 15];
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ItunesDjSource {
+    #[default]
+    Library,
+    Playlist(crate::PlaylistId),
+    SmartPlaylist(crate::SmartPlaylistId),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ItunesDjSettings {
+    pub source: ItunesDjSource,
+    pub recent_count: u8,
+    pub upcoming_count: u8,
+    pub prefer_higher_rated: bool,
+}
+
+impl Default for ItunesDjSettings {
+    fn default() -> Self {
+        Self {
+            source: ItunesDjSource::Library,
+            recent_count: 5,
+            upcoming_count: 15,
+            prefer_higher_rated: false,
+        }
+    }
+}
+
+impl ItunesDjSettings {
+    pub fn normalized(self) -> Self {
+        let recent_count = if ITUNES_DJ_RECENT_CHOICES.contains(&self.recent_count) {
+            self.recent_count
+        } else {
+            5
+        };
+        let upcoming_count = if ITUNES_DJ_UPCOMING_CHOICES.contains(&self.upcoming_count) {
+            self.upcoming_count
+        } else {
+            15
+        };
+        Self {
+            source: self.source,
+            recent_count,
+            upcoming_count,
+            prefer_higher_rated: self.prefer_higher_rated,
+        }
     }
 }

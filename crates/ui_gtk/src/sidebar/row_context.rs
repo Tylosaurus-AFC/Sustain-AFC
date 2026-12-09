@@ -64,10 +64,8 @@ pub(super) fn attach_row_context_menu(
     list_item: &gtk::ListItem,
     actions: SidebarRowActions,
 ) {
-    let gesture = gtk::GestureClick::new();
-    gesture.set_button(gdk::BUTTON_SECONDARY);
     let list_item = list_item.downgrade();
-    gesture.connect_pressed(move |gesture, _n_press, x, y| {
+    crate::track_context::connect_context_gestures(row, move |gesture, x, y| {
         let (Some(row), Some(shown)) = (gesture.widget(), bound_tree_node(&list_item)) else {
             return;
         };
@@ -79,7 +77,6 @@ pub(super) fn attach_row_context_menu(
         };
         popup_row_context_menu(&row, context, x, y);
     });
-    row.add_controller(gesture);
 }
 
 fn popup_row_context_menu(anchor: &gtk::Widget, context: SidebarRowContext, x: f64, y: f64) {
@@ -91,6 +88,7 @@ fn popup_row_context_menu(anchor: &gtk::Widget, context: SidebarRowContext, x: f
     anchor.insert_action_group(&local_action_group, Some(&action_group));
 
     let popover = playlist_row_context_popover();
+    popover.add_css_class("itunes-context-menu");
     popover.set_has_arrow(false);
     popover.set_parent(anchor);
     popover.set_menu_model(Some(&menu));
@@ -130,6 +128,54 @@ fn row_context_menu_model(
 ) -> gio::Menu {
     let menu = gio::Menu::new();
 
+    // Sustain300e: exportar la lista completa, incluidas las inteligentes evaluadas.
+    if matches!(
+        context.item,
+        PlaylistItem::Playlist(_) | PlaylistItem::SmartPlaylist(_)
+    ) {
+        let item = context.item;
+        add_local_action(action_group, "export-playlist", true, move || {
+            crate::library_exchange::EXPORT_PLAYLIST.with(|slot| {
+                if let Some(callback) = slot.borrow().as_ref() {
+                    callback(item);
+                }
+            });
+        });
+        append_local_action_item(
+            &menu,
+            &gettext("Export\u{2026}"),
+            local_action_group,
+            "export-playlist",
+        );
+        add_local_action(action_group, "burn-playlist", true, move || {
+            crate::burn_cd::BURN_PLAYLIST.with(|slot| {
+                if let Some(callback) = slot.borrow().as_ref() {
+                    callback(item);
+                }
+            });
+        });
+        append_local_action_item(
+            &menu,
+            &gettext("Burn Playlist to Disc…"),
+            local_action_group,
+            "burn-playlist",
+        );
+        // Sustain300e: imprimir portada de CD, lista de canciones o folleto.
+        add_local_action(action_group, "print-playlist", true, move || {
+            crate::print_dialog::PRINT_PLAYLIST.with(|slot| {
+                if let Some(callback) = slot.borrow().as_ref() {
+                    callback(item);
+                }
+            });
+        });
+        append_local_action_item(
+            &menu,
+            &gettext("Print\u{2026}"),
+            local_action_group,
+            "print-playlist",
+        );
+    }
+
     if let PlaylistItem::SmartPlaylist(smart_playlist_id) = context.item {
         let on_edit = context.actions.on_edit_smart_playlist.clone();
         add_local_action(action_group, EDIT_ACTION, true, move || {
@@ -142,6 +188,19 @@ fn row_context_menu_model(
             &gettext("Edit\u{2026}"),
             local_action_group,
             EDIT_ACTION,
+        );
+        add_local_action(action_group, "export-smart-playlist", true, move || {
+            super::EXPORT_SMART_PLAYLIST.with(|slot| {
+                if let Some(callback) = slot.borrow().as_ref() {
+                    callback(smart_playlist_id);
+                }
+            });
+        });
+        append_local_action_item(
+            &menu,
+            &gettext("Export Rules\u{2026}"),
+            local_action_group,
+            "export-smart-playlist",
         );
     }
 
@@ -188,7 +247,40 @@ fn row_context_menu_model(
         menu.append_section(None, &run_section);
     }
 
-    menu
+    // Sustain300e: administrar, exportar, herramientas y eliminar al final.
+    let grouped = gio::Menu::new();
+    let manage = gio::Menu::new();
+    let share = gio::Menu::new();
+    let destructive = gio::Menu::new();
+    for index in 0..menu.n_items() {
+        if let Some(section) = menu.item_link(index, "section") {
+            grouped.append_section(None, &section);
+            continue;
+        }
+        let action = menu
+            .item_attribute_value(index, "action", None)
+            .and_then(|value| value.get::<String>())
+            .unwrap_or_default();
+        let target = if action.ends_with(".delete") {
+            &destructive
+        } else if action.ends_with(".rename") || action.ends_with(".edit-smart-playlist") {
+            &manage
+        } else {
+            &share
+        };
+        target.append_item(&gio::MenuItem::from_model(&menu, index));
+    }
+    let result = gio::Menu::new();
+    for section in [&manage, &share] {
+        if section.n_items() > 0 {
+            result.append_section(None, section);
+        }
+    }
+    for index in 0..grouped.n_items() {
+        result.append_item(&gio::MenuItem::from_model(&grouped, index));
+    }
+    result.append_section(None, &destructive);
+    result
 }
 
 /// Build the "Analyze" submenu model: BPM / Key / Audio / All.
@@ -577,9 +669,20 @@ mod tests {
                 anchor.upcast_ref(),
             );
 
-            assert_eq!(menu.n_items(), 3);
-            assert_menu_item_action(&menu, 0, "Rename", "playlist-row-context.rename");
-            assert_menu_item_action(&menu, 1, "Delete Playlist", "playlist-row-context.delete");
+            assert_eq!(menu.n_items(), 4);
+            let share = menu.item_link(1, "section").expect("exportar e imprimir");
+            let manage = menu.item_link(0, "section").expect("administrar");
+            let delete = menu.item_link(3, "section").expect("eliminar al final");
+            assert_menu_item_action(&share, 0, "Export…", "playlist-row-context.export-playlist");
+            assert_menu_item_action(
+                &share,
+                1,
+                "Burn Playlist to Disc…",
+                "playlist-row-context.burn-playlist",
+            );
+            assert_menu_item_action(&share, 2, "Print…", "playlist-row-context.print-playlist");
+            assert_menu_item_action(&manage, 0, "Rename", "playlist-row-context.rename");
+            assert_menu_item_action(&delete, 0, "Delete Playlist", "playlist-row-context.delete");
 
             let run_section = menu
                 .item_link(2, "section")
@@ -640,8 +743,10 @@ mod tests {
             );
 
             assert_eq!(menu.n_items(), 2);
-            assert_menu_item_action(&menu, 0, "Rename", "playlist-row-context.rename");
-            assert_menu_item_action(&menu, 1, "Delete Folder…", "playlist-row-context.delete");
+            let manage = menu.item_link(0, "section").expect("administrar carpeta");
+            let delete = menu.item_link(1, "section").expect("eliminar carpeta");
+            assert_menu_item_action(&manage, 0, "Rename", "playlist-row-context.rename");
+            assert_menu_item_action(&delete, 0, "Delete Folder…", "playlist-row-context.delete");
         });
     }
 

@@ -29,6 +29,7 @@ fn track(id: i64) -> Track {
         statistics: PlayStatistics::default(),
         file_size_bytes: Some(100),
         has_embedded_artwork: Some(false),
+        checked: true,
         file_modified_at: None,
     }
 }

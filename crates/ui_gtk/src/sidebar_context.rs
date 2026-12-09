@@ -30,6 +30,14 @@ pub(crate) enum SidebarContextAction {
     Playlist,
     SmartPlaylist,
     PlaylistFolder,
+    /// Sustain300e: lista vinculada a YouTube Music / Spotify / Apple Music.
+    StreamingPlaylist,
+    /// Sustain300e: volver a sincronizar las listas vinculadas.
+    UpdateStreamingPlaylists,
+    /// Sustain300e: importar listas inteligentes del JSON en español.
+    ImportSmartPlaylistJson,
+    /// Sustain300e: revisar ahora la carpeta de entrada de canciones nuevas.
+    ReviewDownloads,
 }
 
 impl SidebarContextAction {
@@ -38,6 +46,10 @@ impl SidebarContextAction {
             Self::Playlist => gettext("New Playlist"),
             Self::SmartPlaylist => gettext("New Smart Playlist\u{2026}"),
             Self::PlaylistFolder => gettext("New Playlist Folder"),
+            Self::StreamingPlaylist => gettext("Streaming Playlist\u{2026}"),
+            Self::UpdateStreamingPlaylists => gettext("Update Streaming Playlists"),
+            Self::ImportSmartPlaylistJson => gettext("Import Smart Playlist (JSON)\u{2026}"),
+            Self::ReviewDownloads => gettext("Review Downloaded Songs\u{2026}"),
         }
     }
 
@@ -46,6 +58,10 @@ impl SidebarContextAction {
             Self::Playlist => "app.new-playlist",
             Self::SmartPlaylist => "app.new-smart-playlist",
             Self::PlaylistFolder => "sidebar-context.new-playlist-folder",
+            Self::StreamingPlaylist => "sidebar-context.streaming-playlist",
+            Self::UpdateStreamingPlaylists => "sidebar-context.update-streaming-playlists",
+            Self::ImportSmartPlaylistJson => "sidebar-context.import-smart-playlist-json",
+            Self::ReviewDownloads => "sidebar-context.review-downloads",
         }
     }
 }
@@ -54,6 +70,10 @@ const SIDEBAR_CONTEXT_ACTIONS: &[SidebarContextAction] = &[
     SidebarContextAction::Playlist,
     SidebarContextAction::SmartPlaylist,
     SidebarContextAction::PlaylistFolder,
+    SidebarContextAction::StreamingPlaylist,
+    SidebarContextAction::UpdateStreamingPlaylists,
+    SidebarContextAction::ImportSmartPlaylistJson,
+    SidebarContextAction::ReviewDownloads,
 ];
 
 pub(crate) type SidebarActionCallback = Rc<dyn Fn(SidebarContextAction)>;
@@ -69,9 +89,6 @@ impl SidebarContextMenu {
     }
 
     pub(crate) fn install_on(&self, anchor: &gtk::Widget) {
-        let gesture = gtk::GestureClick::new();
-        gesture.set_button(gdk::BUTTON_SECONDARY);
-
         // GtkPopoverMenu resolves model-backed actions from its attach widget
         // and that widget's ancestors. Application actions are inherited from
         // the window; this sidebar-specific action lives on the anchor.
@@ -79,32 +96,65 @@ impl SidebarContextMenu {
             SIDEBAR_CONTEXT_ACTION_GROUP,
             Some(&sidebar_context_action_group(self.on_action.clone())),
         );
-        let anchor_widget = anchor.clone();
-        gesture.connect_pressed(move |gesture, _n_press, x, y| {
+        crate::track_context::connect_context_gestures(anchor, move |gesture, x, y| {
+            let Some(anchor) = gesture.widget() else {
+                return;
+            };
+            // Sustain300e: las filas conservan su propio menu; este es para el fondo.
+            let mut hit = anchor.pick(x, y, gtk::PickFlags::DEFAULT);
+            while let Some(widget) = hit {
+                if widget.has_css_class("playlist-sidebar-row") {
+                    return;
+                }
+                if widget == anchor {
+                    break;
+                }
+                hit = widget.parent();
+            }
             gesture.set_state(gtk::EventSequenceState::Claimed);
-            popup_menu(&anchor_widget, x, y);
+            popup_menu(&anchor, x, y);
         });
-        anchor.add_controller(gesture);
     }
 }
 
 fn sidebar_context_action_group(on_action: SidebarActionCallback) -> gio::SimpleActionGroup {
     let actions = gio::SimpleActionGroup::new();
-    let action = gio::SimpleAction::new("new-playlist-folder", None);
-    action.connect_activate(move |_action, _parameter| {
-        on_action(SidebarContextAction::PlaylistFolder)
-    });
-    actions.add_action(&action);
+    for (name, kind) in [
+        ("new-playlist-folder", SidebarContextAction::PlaylistFolder),
+        (
+            "streaming-playlist",
+            SidebarContextAction::StreamingPlaylist,
+        ),
+        (
+            "update-streaming-playlists",
+            SidebarContextAction::UpdateStreamingPlaylists,
+        ),
+        (
+            "import-smart-playlist-json",
+            SidebarContextAction::ImportSmartPlaylistJson,
+        ),
+        ("review-downloads", SidebarContextAction::ReviewDownloads),
+    ] {
+        let action = gio::SimpleAction::new(name, None);
+        let on_action = on_action.clone();
+        action.connect_activate(move |_action, _parameter| on_action(kind));
+        actions.add_action(&action);
+    }
     actions
 }
 
 fn popup_menu(anchor: &gtk::Widget, x: f64, y: f64) {
     let menu = gio::Menu::new();
-    for action in SIDEBAR_CONTEXT_ACTIONS.iter().copied() {
-        menu.append(Some(&action.label()), Some(action.detailed_action()));
+    for actions in SIDEBAR_CONTEXT_ACTIONS.chunks(3) {
+        let section = gio::Menu::new();
+        for action in actions.iter().copied() {
+            section.append(Some(&action.label()), Some(action.detailed_action()));
+        }
+        menu.append_section(None, &section);
     }
 
     let popover = gtk::PopoverMenu::from_model(None::<&gio::Menu>);
+    popover.add_css_class("itunes-context-menu");
     popover.set_has_arrow(false);
     popover.set_parent(anchor);
     // Install the model after attaching so its tracker inherits application

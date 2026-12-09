@@ -25,8 +25,14 @@ pub(super) fn build_switch_row(label_text: &str, helper_text: &str, initial: boo
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
 
     let label = gtk::Label::new(Some(label_text));
-    label.set_xalign(0.0);
-    label.set_hexpand(true);
+    // Sustain300e: columna de etiquetas estable, controles alineados como iTunes.
+    label.set_xalign(1.0);
+    label.set_size_request(210, -1);
+    label.set_wrap(true);
+    label.set_width_chars(22);
+    label.set_max_width_chars(22);
+    header.set_spacing(20);
+    header.set_size_request(-1, 40);
 
     let switch = gtk::Switch::new();
     switch.set_valign(gtk::Align::Center);
@@ -38,6 +44,7 @@ pub(super) fn build_switch_row(label_text: &str, helper_text: &str, initial: boo
     let helper = gtk::Label::new(Some(helper_text));
     helper.add_css_class("preference-helper");
     helper.set_xalign(0.0);
+    helper.set_margin_start(230);
     helper.set_wrap(true);
     helper.set_natural_wrap_mode(gtk::NaturalWrapMode::Word);
     // `width_chars` + `max_width_chars` together bound the natural-width
@@ -46,7 +53,7 @@ pub(super) fn build_switch_row(label_text: &str, helper_text: &str, initial: boo
     // single-line width — which would propagate up through the Stack
     // (hhomogeneous = true) and widen the whole window.
     helper.set_width_chars(HELPER_MIN_WIDTH_CHARS);
-    helper.set_max_width_chars(HELPER_MAX_WIDTH_CHARS);
+    helper.set_max_width_chars(HELPER_MAX_WIDTH_CHARS.min(40));
 
     container.append(&header);
     container.append(&helper);

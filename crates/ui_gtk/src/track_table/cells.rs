@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 AnnoyingTechnology
 
-use std::{cell::Cell, collections::HashSet, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashSet,
+    rc::Rc,
+};
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
@@ -30,13 +34,9 @@ pub(super) fn install_context_menu(
     menu: TrackRowContextMenu,
     selection: gtk::MultiSelection,
 ) {
-    let gesture = gtk::GestureClick::new();
-    gesture.set_button(gdk::BUTTON_SECONDARY);
-    gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
-
     let menu_for_click = menu.clone();
     let selection_for_click = selection.clone();
-    gesture.connect_released(move |gesture, _n_press, x, y| {
+    crate::track_context::connect_context_gestures(table, move |gesture, x, y| {
         let Some(table) = gesture.widget().and_downcast::<gtk::ColumnView>() else {
             return;
         };
@@ -57,7 +57,6 @@ pub(super) fn install_context_menu(
         }
         popup_for_selection(&menu_for_click, &selection_for_click, &table, &cell, x, y);
     });
-    table.add_controller(gesture);
 
     let keys = gtk::ShortcutController::new();
     keys.add_shortcut(gtk::Shortcut::new(
@@ -204,9 +203,116 @@ impl TextBindings {
     }
 }
 
+// Sustain300e: las casillas se actualizan con las mismas notificaciones que las demás celdas.
+struct CheckedBinding {
+    list_item: glib::WeakRef<gtk::ListItem>,
+    button: glib::WeakRef<gtk::CheckButton>,
+}
+impl CellBinding for CheckedBinding {
+    type Live = (gtk::ListItem, gtk::CheckButton);
+    fn upgrade(&self) -> Option<Self::Live> {
+        Some((self.list_item.upgrade()?, self.button.upgrade()?))
+    }
+}
+#[derive(Clone, Default)]
+pub(super) struct CheckedBindings(BindingRegistry<CheckedBinding>);
+impl CheckedBindings {
+    pub(super) fn refresh(&self, scope: RefreshScope<'_>) {
+        self.0.for_each_live(|_, (item, button)| {
+            if scope.includes(&item) {
+                reband_cell_of(&button, &item);
+                button.set_active(row_checked(item.item()));
+            }
+        });
+    }
+}
+fn row_checked(item: Option<glib::Object>) -> bool {
+    item.and_downcast::<glib::BoxedAnyObject>()
+        .is_some_and(|item| item.borrow::<TrackTableRow>().checked)
+}
+pub(super) fn build_checked_cell_factory(
+    bindings: CheckedBindings,
+    changed: Rc<RefCell<Option<super::CheckedChangedCallback>>>,
+    selection: gtk::MultiSelection,
+) -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(move |_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let cell = new_track_cell(item);
+        let button = gtk::CheckButton::new();
+        button.set_halign(gtk::Align::Center);
+        button.set_valign(gtk::Align::Center);
+        button.set_tooltip_text(Some(&sustain_i18n::gettext("Checked")));
+        // La activación por teclado pasa por toggled; bind/refresh no son ediciones.
+        let item_weak = item.downgrade();
+        let changed_for_toggle = changed.clone();
+        button.connect_toggled(move |button| {
+            let Some(item) = item_weak.upgrade() else {
+                return;
+            };
+            if button.is_active() == row_checked(item.item()) {
+                return;
+            }
+            if let Some(id) = row_track_id(item.item()) {
+                let callback = changed_for_toggle.borrow().clone();
+                if !callback.is_some_and(|callback| callback(vec![id], button.is_active())) {
+                    button.set_active(row_checked(item.item()));
+                }
+            }
+        });
+        let click = gtk::GestureClick::new();
+        click.set_button(gdk::BUTTON_PRIMARY);
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let item_weak = item.downgrade();
+        let changed = changed.clone();
+        let selection = selection.clone();
+        click.connect_pressed(move |gesture, _, _, _| {
+            if !gesture
+                .current_event_state()
+                .contains(gdk::ModifierType::CONTROL_MASK)
+            {
+                return;
+            }
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            let Some(item) = item_weak.upgrade() else {
+                return;
+            };
+            let checked = !row_checked(item.item());
+            let ids = super::ordered_track_ids(&selection);
+            let callback = changed.borrow().clone();
+            if let Some(callback) = callback {
+                callback(ids, checked);
+            }
+        });
+        button.add_controller(click);
+        cell.append(&button);
+        item.set_child(Some(&cell));
+        bindings.0.push(CheckedBinding {
+            list_item: item.downgrade(),
+            button: button.downgrade(),
+        });
+    });
+    factory.connect_bind(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let Some(cell) = item.child().and_downcast::<TableCell>() else {
+            return;
+        };
+        apply_row_band(&cell, item);
+        if let Some(button) = cell.first_child().and_downcast::<gtk::CheckButton>() {
+            button.set_active(row_checked(item.item()));
+        }
+    });
+    factory
+}
+
 struct RatingBinding {
     list_item: glib::WeakRef<gtk::ListItem>,
     stars: glib::WeakRef<RatingStars>,
+    album: bool,
 }
 
 impl CellBinding for RatingBinding {
@@ -223,9 +329,9 @@ pub(super) struct RatingBindings(BindingRegistry<RatingBinding>);
 impl RatingBindings {
     /// Re-derive the rating cells in `scope` from their row payload.
     pub(super) fn refresh(&self, scope: RefreshScope<'_>) {
-        self.0.for_each_live(|_, (list_item, stars)| {
+        self.0.for_each_live(|binding, (list_item, stars)| {
             if scope.includes(&list_item) {
-                refresh_rating_cell(&list_item, &stars);
+                refresh_rating_cell(&list_item, &stars, binding.album);
             }
         });
     }
@@ -342,6 +448,11 @@ pub(super) fn build_text_cell_factory(
         };
 
         cell.set_text(&column.text(&row));
+        cell.set_badge(
+            (column == TrackTableColumn::TrackName)
+                .then(|| row.content_advisory.badge())
+                .flatten(),
+        );
     });
 
     factory
@@ -350,6 +461,7 @@ pub(super) fn build_text_cell_factory(
 pub(super) fn build_rating_cell_factory(
     bindings: RatingBindings,
     rating_changed: Option<RatingChangedCallback>,
+    album: bool,
 ) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     let rating_changed_for_setup = rating_changed;
@@ -374,7 +486,7 @@ pub(super) fn build_rating_cell_factory(
                 else {
                     return;
                 };
-                if rating_changed(track_id, rating) {
+                if rating_changed(track_id, rating) && !album {
                     stars.set_rating(rating);
                 }
             });
@@ -385,10 +497,11 @@ pub(super) fn build_rating_cell_factory(
         bindings_for_setup.0.push(RatingBinding {
             list_item: list_item.downgrade(),
             stars: stars.downgrade(),
+            album,
         });
     });
 
-    factory.connect_bind(|_factory, item| {
+    factory.connect_bind(move |_factory, item| {
         let Some(list_item) = item.downcast_ref::<gtk::ListItem>() else {
             return;
         };
@@ -397,7 +510,7 @@ pub(super) fn build_rating_cell_factory(
         };
         apply_row_band(&cell, list_item);
         if let Some(stars) = cell.first_child().and_downcast::<RatingStars>() {
-            stars.set_rating(row_rating(list_item.item()));
+            refresh_rating_cell(list_item, &stars, album);
         }
     });
 
@@ -406,7 +519,8 @@ pub(super) fn build_rating_cell_factory(
 
 pub(super) fn build_filler_column(bindings: FillerBindings) -> gtk::ColumnViewColumn {
     let table_column = gtk::ColumnViewColumn::new(None, Some(build_filler_factory(bindings)));
-    table_column.set_expand(true);
+    table_column.set_expand(false);
+    table_column.set_fixed_width(0);
     table_column.set_resizable(false);
     table_column.set_visible(true);
     table_column
@@ -544,12 +658,18 @@ fn refresh_text_cell(list_item: &gtk::ListItem, cell: &TableCell, column: TrackT
         .and_then(|item| item.downcast::<glib::BoxedAnyObject>().ok())
     else {
         cell.set_text("");
+        cell.set_badge(None);
         return;
     };
     let Ok(row) = row_object.try_borrow::<TrackTableRow>() else {
         return;
     };
     cell.set_text(&column.text(&row));
+    cell.set_badge(
+        (column == TrackTableColumn::TrackName)
+            .then(|| row.content_advisory.badge())
+            .flatten(),
+    );
     drop(row);
     apply_row_band(cell, list_item);
 }
@@ -563,8 +683,17 @@ fn row_rating(item: Option<glib::Object>) -> Rating {
         .unwrap_or_else(Rating::unrated)
 }
 
-fn refresh_rating_cell(list_item: &gtk::ListItem, stars: &RatingStars) {
-    stars.set_rating(row_rating(list_item.item()));
+fn refresh_rating_cell(list_item: &gtk::ListItem, stars: &RatingStars, album: bool) {
+    if album {
+        let rating = list_item
+            .item()
+            .and_downcast::<glib::BoxedAnyObject>()
+            .map(|row| row.borrow::<TrackTableRow>().album_rating)
+            .unwrap_or_default();
+        stars.set_album_rating(rating);
+    } else {
+        stars.set_rating(row_rating(list_item.item()));
+    }
     reband_cell_of(stars, list_item);
 }
 

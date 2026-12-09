@@ -121,7 +121,10 @@ fn publish_initial_library_rows(publication: InitialLibraryRowsPublication) {
             .filter(|track| {
                 normalized_search.is_empty() || runtime.search_matches(track.id, &normalized_search)
             })
-            .map(|track| TrackTableRow::from_track(track, honor_sort_tags))
+            .map(|track| {
+                TrackTableRow::from_track(track, honor_sort_tags)
+                    .with_album_rating(runtime.album_rating(&track.metadata))
+            })
             .collect();
         (runtime.library_tracks().len(), rows)
     };
@@ -150,7 +153,6 @@ fn publish_initial_library_rows(publication: InitialLibraryRowsPublication) {
         {
             let mut runtime = runtime.borrow_mut();
             runtime.finish_library_hydration_publication();
-            crate::start_background_schedulers(&mut runtime);
         }
         sidebar.refresh();
         // Songs holds its rows; a view opened while the library loaded
@@ -335,6 +337,7 @@ pub(super) fn install_library_changes_observer(
 pub(super) fn install_track_updated_consumer(
     receiver: TrackUpdatedReceiver,
     runtime: SharedRuntime,
+    current_metadata_changed: Rc<dyn Fn()>,
 ) {
     glib::MainContext::default().spawn_local(async move {
         while let Ok(first) = receiver.recv().await {
@@ -346,12 +349,32 @@ pub(super) fn install_track_updated_consumer(
             // it changed its analysis.
             let mut pending: HashMap<TrackId, bool> =
                 HashMap::from([(first.track_id, first.analysis)]);
+            // Sustain300e: el LRC puede cambiar sin modificar TrackMetadata.
+            // Conservar los avisos de metadatos aunque se agrupen con análisis.
+            let mut metadata_updated = std::collections::HashSet::new();
+            if !first.analysis {
+                metadata_updated.insert(first.track_id);
+            }
             while let Ok(next) = receiver.try_recv() {
                 *pending.entry(next.track_id).or_default() |= next.analysis;
+                if !next.analysis {
+                    metadata_updated.insert(next.track_id);
+                }
             }
-            let mut runtime = runtime.borrow_mut();
-            for (track_id, analysis) in pending {
-                runtime.apply_track_updated(TrackUpdated { track_id, analysis });
+            let refresh_current = {
+                let mut runtime = runtime.borrow_mut();
+                for (track_id, analysis) in pending {
+                    runtime.apply_track_updated(TrackUpdated { track_id, analysis });
+                }
+                runtime
+                    .now_playing()
+                    .item
+                    .as_ref()
+                    .and_then(|item| item.library_track())
+                    .is_some_and(|track| metadata_updated.contains(&track.id))
+            };
+            if refresh_current {
+                current_metadata_changed();
             }
         }
     });
@@ -391,12 +414,36 @@ pub(super) fn install_device_sync_event_consumer(
     runtime: SharedRuntime,
     sidebar: PlaylistSidebar,
     device_panel: DeviceSyncPanel,
+    now_playing: NowPlayingView,
 ) {
     glib::MainContext::default().spawn_local(async move {
-        while let Ok(event) = receiver.recv().await {
-            let starts_or_ends = !matches!(event, DeviceSyncEvent::Progress { .. });
-            let ends = matches!(event, DeviceSyncEvent::Finished { .. });
-            runtime.borrow_mut().apply_device_sync_event(event);
+        while let Ok(first) = receiver.recv().await {
+            // Sustain300e: coalescer ráfagas de eventos Progress para no despertar ni repintar
+            // el hilo de GTK cientos de veces por segundo durante la preparación/copia.
+            let mut batch = vec![first];
+            while let Ok(next) = receiver.try_recv() {
+                if matches!(batch.last(), Some(DeviceSyncEvent::Progress { .. }))
+                    && matches!(next, DeviceSyncEvent::Progress { .. })
+                {
+                    if let Some(slot) = batch.last_mut() {
+                        *slot = next;
+                    }
+                } else {
+                    batch.push(next);
+                }
+            }
+            let mut starts_or_ends = false;
+            let mut ends = false;
+            for event in batch {
+                if !matches!(event, DeviceSyncEvent::Progress { .. }) {
+                    starts_or_ends = true;
+                }
+                if matches!(event, DeviceSyncEvent::Finished { .. }) {
+                    ends = true;
+                }
+                runtime.borrow_mut().apply_device_sync_event(event);
+            }
+            now_playing.refresh_device_sync();
             if starts_or_ends {
                 sidebar.refresh_transfer_badges();
             }
@@ -439,16 +486,6 @@ pub(super) fn install_mtp_discovery_consumer(
     });
 }
 
-/// Delay before the one-shot launch rebuild fires. A second is plenty
-/// to clear the cold-start window (the 225 ms first-idle budget plus
-/// margin) so the rebuild's main-thread prep — cloning the track list
-/// and loading cached acoustics before the build hands off to a
-/// background worker — never counts against startup. The user never
-/// perceives the delay: the index is only consulted once Smart Shuffle
-/// actually picks a track.
-pub(super) const SMART_SHUFFLE_LAUNCH_REBUILD_DELAY: std::time::Duration =
-    std::time::Duration::from_secs(1);
-
 /// Request a single Smart Shuffle index rebuild shortly after launch.
 /// Launch is one of the events that legitimately changes the index
 /// since it was last persisted — the library may have been edited while
@@ -456,11 +493,11 @@ pub(super) const SMART_SHUFFLE_LAUNCH_REBUILD_DELAY: std::time::Duration =
 /// session — so the index is refreshed once on start. The rebuild runs
 /// on the background worker and the scheduler coalesces re-entrant
 /// requests, so an unchanged library simply rebuilds an identical index
-/// in milliseconds. Deferred past [`SMART_SHUFFLE_LAUNCH_REBUILD_DELAY`]
+/// in milliseconds. Sustain300e: aplazado con el mantenimiento de arranque.
 /// so it cannot regress the cold-start budget.
 pub(super) fn install_smart_shuffle_launch_rebuild(runtime: &SharedRuntime) {
     let runtime = runtime.clone();
-    glib::timeout_add_local_once(SMART_SHUFFLE_LAUNCH_REBUILD_DELAY, move || {
+    crate::startup_maintenance::defer("cache Smart Shuffle", move || {
         runtime.borrow_mut().request_smart_shuffle_rebuild();
     });
 }
@@ -597,4 +634,86 @@ fn artwork_source_for_track(
     Some(crate::artwork_loader::ArtworkSource::embedded_track(
         cache_path, absolute,
     ))
+}
+
+#[cfg(test)]
+mod pruebas_letras_tardias {
+    use super::*;
+
+    #[test]
+    fn lrc_tardio_sin_cambio_en_letra_plana_republica_la_pista_actual() {
+        crate::test_support::with_gtk(|| {
+            let root =
+                std::env::temp_dir().join(format!("sustain-mpris-lrc-{}", std::process::id()));
+            let mut track = crate::test_support::track(1, "Prueba LRC");
+            track.metadata.lyrics = Some("Letra existente".into());
+            let id = track.id;
+            let runtime = crate::test_support::playable_runtime_with_tracks(&root, vec![track]);
+            runtime
+                .borrow_mut()
+                .handle_command(ApplicationCommand::Playback(PlaybackCommand::PlayTrack {
+                    track_id: id,
+                    queue: sustain_app_runtime::PlaybackQueueRequest {
+                        source: sustain_app_runtime::PlaybackQueueSource::Library,
+                        ordered_track_ids: vec![id],
+                    },
+                }))
+                .expect("reproducción ficticia");
+            let cache = Rc::new(RefCell::new(
+                super::super::mpris_bridge::MprisLyricsCache::default(),
+            ));
+            let initial = super::super::mpris_bridge::now_playing_to_mpris_metadata(
+                &runtime.borrow().now_playing(),
+                &runtime.borrow(),
+                &mut cache.borrow_mut(),
+            );
+            assert_eq!(initial.lyrics_lrc, None);
+            let lyrics = sustain_app_runtime::SyncedLyrics::parse_lrc("[00:01.007]Letra existente")
+                .expect("LRC válido");
+            runtime
+                .borrow()
+                .library_store_arc()
+                .expect("SQLite en memoria")
+                .record_synced_lyrics(id, &lyrics, "prueba")
+                .expect("guardar LRC");
+            let (sender, receiver) = async_channel::unbounded();
+            let result = Rc::new(RefCell::new(None));
+            install_track_updated_consumer(receiver, runtime.clone(), {
+                let runtime = runtime.clone();
+                let result = result.clone();
+                Rc::new(move || {
+                    cache.borrow_mut().invalidate();
+                    *result.borrow_mut() =
+                        Some(super::super::mpris_bridge::now_playing_to_mpris_metadata(
+                            &runtime.borrow().now_playing(),
+                            &runtime.borrow(),
+                            &mut cache.borrow_mut(),
+                        ));
+                })
+            });
+            // Una ráfaga puede agrupar el aviso de letras con uno de análisis.
+            sender
+                .try_send(TrackUpdated {
+                    track_id: id,
+                    analysis: false,
+                })
+                .expect("aviso de letras");
+            sender
+                .try_send(TrackUpdated {
+                    track_id: id,
+                    analysis: true,
+                })
+                .expect("aviso de análisis");
+            crate::test_support::wait_until("LRC tardío publicado", || result.borrow().is_some());
+            let metadata = result.borrow();
+            let metadata = metadata.as_ref().expect("metadatos publicados");
+            assert_eq!(metadata.lyrics_plain.as_deref(), Some("Letra existente"));
+            assert_eq!(
+                metadata.lyrics_lrc.as_deref(),
+                Some("[00:01.007]Letra existente\n")
+            );
+            drop(sender);
+            std::fs::remove_dir_all(&root).expect("limpiar archivos ficticios");
+        });
+    }
 }

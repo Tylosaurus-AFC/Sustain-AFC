@@ -59,6 +59,7 @@ pub(crate) enum RowSetUpdate {
     /// ([`TrackTable::reconcile_rows`]).
     Reconcile,
 }
+pub(crate) type CheckedChangedCallback = Rc<dyn Fn(Vec<TrackId>, bool) -> bool>;
 pub(crate) type RatingChangedCallback = Rc<dyn Fn(TrackId, Rating) -> bool>;
 pub(crate) type LayoutChangedCallback = Rc<dyn Fn(TrackColumnLayout)>;
 
@@ -94,7 +95,12 @@ pub(crate) enum RowDropPosition {
 struct ManagedColumn {
     column_id: &'static str,
     kind: TrackTableColumn,
+    preferred_width: Rc<Cell<i32>>,
     column: gtk::ColumnViewColumn,
+    /// Sustain300e: oculta temporalmente por falta de espacio (panel Parecidas); no se guarda como oculta.
+    auto_hidden: Rc<Cell<bool>>,
+    /// Sustain300e: el usuario fijó el ancho arrastrando el borde; el reparto automático lo respeta.
+    user_sized: Rc<Cell<bool>>,
 }
 
 #[derive(Clone)]
@@ -107,6 +113,9 @@ pub(crate) struct TrackTable {
     status_bindings: StatusBindings,
     text_bindings: TextBindings,
     rating_bindings: RatingBindings,
+    checked_bindings: cells::CheckedBindings,
+    checked_changed: Rc<RefCell<Option<CheckedChangedCallback>>>,
+    album_rating_changed: Rc<RefCell<Option<RatingChangedCallback>>>,
     filler_bindings: FillerBindings,
     inline_edit: Option<InlineEditController>,
     status_column: gtk::ColumnViewColumn,
@@ -129,6 +138,18 @@ pub(crate) struct TrackTable {
 const LAYOUT_SAVE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(250);
 
 impl TrackTable {
+    // Sustain300e: entrada del explorador en el menú de la vista (cabeceras).
+    pub(crate) fn add_column_browser_menu(&self) {
+        let section = gio::Menu::new();
+        section.append(Some(&gettext("Column Browser")), Some("win.column-browser"));
+        for column in self.managed_columns.iter() {
+            if let Some(menu) = column.column.header_menu().and_downcast::<gio::Menu>() {
+                menu.append_section(None, &section);
+                break;
+            }
+        }
+    }
+
     pub(crate) fn widget(&self) -> gtk::Widget {
         self.painter.clone().upcast()
     }
@@ -220,9 +241,30 @@ impl TrackTable {
     fn refresh_cells(&self, scope: RefreshScope<'_>) {
         self.text_bindings.refresh(scope);
         self.rating_bindings.refresh(scope);
+        self.checked_bindings.refresh(scope);
         self.status_bindings
             .refresh(scope, self.playing_track_id.get());
         self.filler_bindings.refresh(scope);
+    }
+
+    pub(crate) fn set_album_rating_controller(
+        &self,
+        controller: &crate::command_controller::SharedCommandController,
+    ) {
+        let controller = controller.clone();
+        self.album_rating_changed
+            .replace(Some(Rc::new(move |track_id, rating| {
+                controller.dispatch_succeeded(
+                    sustain_app_runtime::ApplicationCommand::SetAlbumRating {
+                        track_id,
+                        rating: (rating.stars() > 0).then_some(rating),
+                    },
+                )
+            })));
+    }
+
+    pub(crate) fn set_checked_changed(&self, callback: CheckedChangedCallback) {
+        self.checked_changed.replace(Some(callback));
     }
 
     pub(crate) fn summary(&self) -> TrackSummary {
@@ -613,6 +655,13 @@ impl TrackTable {
     /// Used by global keyboard shortcuts (Get Info, Show in Folder) that
     /// must operate on whichever view the user is looking at; the caller
     /// picks the right table based on the visible content stack.
+    /// Sustain300e: notifica cuando cambia la selección de filas en la tabla.
+    pub(crate) fn on_selection_changed(&self, callback: impl Fn() + 'static) {
+        self.selection.connect_selection_changed(move |_, _, _| {
+            callback();
+        });
+    }
+
     pub(crate) fn selected_track_ids(&self) -> Vec<TrackId> {
         let bitset = self.selection.selection();
         let Some((iter, first)) = gtk::BitsetIter::init_first(&bitset) else {
@@ -716,7 +765,7 @@ impl TrackTable {
                 .map(|managed| TrackColumnEntry {
                     column_id: managed.column_id.to_owned(),
                     visible: managed.kind.default_visible(),
-                    width_px: managed.kind.default_width().max(0) as u32,
+                    width_px: 0, // Sustain300e: 0 = ancho automático
                 })
                 .collect(),
             sort: None,
@@ -743,16 +792,39 @@ impl TrackTable {
         // Position 0 is the status column; managed columns start at 1, and the
         // filler column is pushed to the end by the cascade of insert calls.
         let mut insert_at: u32 = 1;
+        // Sustain300e: una disposición guardada antes de que existiera la casilla ✓ no la nombra; como en iTunes,
+        // va primero (no al final, fuera de la vista).
+        if !layout
+            .entries
+            .iter()
+            .any(|entry| entry.column_id.as_str() == "checked")
+            && let Some(managed) = self
+                .managed_columns
+                .iter()
+                .find(|managed| managed.column_id == "checked")
+        {
+            self.table.insert_column(insert_at, &managed.column);
+            insert_at += 1;
+            applied.insert(managed.column_id);
+        }
         for entry in &layout.entries {
             if let Some(managed) = self
                 .managed_columns
                 .iter()
                 .find(|managed| managed.column_id == entry.column_id.as_str())
             {
+                managed.auto_hidden.set(false);
                 managed.column.set_visible(entry.visible);
-                managed
-                    .column
-                    .set_fixed_width(i32::try_from(entry.width_px).unwrap_or(i32::MAX));
+                // Sustain300e: 0 = ancho automático; otro valor = ancho que fijó el usuario.
+                let user = entry.width_px > 0;
+                let width = if user {
+                    i32::try_from(entry.width_px).unwrap_or(i32::MAX)
+                } else {
+                    managed.kind.default_width()
+                };
+                managed.preferred_width.set(width);
+                managed.user_sized.set(user);
+                managed.column.set_fixed_width(width);
                 self.table.insert_column(insert_at, &managed.column);
                 insert_at += 1;
                 applied.insert(managed.column_id);
@@ -1047,8 +1119,13 @@ fn read_current_layout(
         };
         entries.push(TrackColumnEntry {
             column_id: managed.column_id.to_owned(),
-            visible: managed.column.is_visible(),
-            width_px: managed.column.fixed_width().max(0) as u32,
+            visible: managed.column.is_visible() || managed.auto_hidden.get(),
+            // Sustain300e: solo se guarda el ancho que fijó el usuario; 0 = automático.
+            width_px: if managed.user_sized.get() {
+                managed.preferred_width.get().max(0) as u32
+            } else {
+                0
+            },
         });
     }
     let sort = read_current_sort(table, managed_columns);
@@ -1132,6 +1209,10 @@ pub(crate) fn build_track_table(
     let status_bindings = StatusBindings::default();
     let text_bindings = TextBindings::default();
     let rating_bindings = RatingBindings::default();
+    let checked_bindings = cells::CheckedBindings::default();
+    let checked_changed = Rc::new(RefCell::new(None));
+    let album_rating_changed: Rc<RefCell<Option<RatingChangedCallback>>> =
+        Rc::new(RefCell::new(None));
     let filler_bindings = FillerBindings::default();
     // One controller per table coordinates the edit click on its editable
     // cells and the single open edit session. `None` on tables that did
@@ -1145,6 +1226,8 @@ pub(crate) fn build_track_table(
     let scroller = gtk::ScrolledWindow::new();
     scroller.add_css_class(STATUS_BAR_INSET);
     scroller.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+    // Sustain300e: barras fijas (no flotantes), como iTunes: la horizontal se ve en cuanto las columnas no caben.
+    scroller.set_overlay_scrolling(false);
     scroller.set_vexpand(true);
     scroller.set_hexpand(true);
 
@@ -1177,14 +1260,31 @@ pub(crate) fn build_track_table(
     let mut managed_columns: Vec<ManagedColumn> = Vec::with_capacity(TRACK_TABLE_COLUMNS.len());
 
     for column in TRACK_TABLE_COLUMNS.iter().copied() {
-        let table_column = build_table_column(
-            column,
-            &header_menu,
-            text_bindings.clone(),
-            rating_bindings.clone(),
-            rating_changed.clone(),
-            inline_edit.clone(),
-        );
+        let factory = match column {
+            TrackTableColumn::Checked => cells::build_checked_cell_factory(
+                checked_bindings.clone(),
+                checked_changed.clone(),
+                selection.clone(),
+            ),
+            TrackTableColumn::Rating => {
+                build_rating_cell_factory(rating_bindings.clone(), rating_changed.clone(), false)
+            }
+            TrackTableColumn::AlbumRating => {
+                let changed = album_rating_changed.clone();
+                build_rating_cell_factory(
+                    rating_bindings.clone(),
+                    Some(Rc::new(move |id, rating| {
+                        changed
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|changed| changed(id, rating))
+                    })),
+                    true,
+                )
+            }
+            _ => build_text_cell_factory(column, text_bindings.clone(), inline_edit.clone()),
+        };
+        let table_column = build_table_column(column, &header_menu, factory);
         let action = gio::SimpleAction::new_stateful(
             column.action_name(),
             None,
@@ -1207,7 +1307,10 @@ pub(crate) fn build_track_table(
         managed_columns.push(ManagedColumn {
             column_id: column.action_name(),
             kind: column,
+            preferred_width: Rc::new(Cell::new(column.default_width())),
             column: table_column,
+            auto_hidden: Rc::new(Cell::new(false)),
+            user_sized: Rc::new(Cell::new(false)),
         });
     }
     table.append_column(&build_filler_column(filler_bindings.clone()));
@@ -1218,6 +1321,13 @@ pub(crate) fn build_track_table(
     let applying_layout: Rc<Cell<bool>> = Rc::new(Cell::new(false));
     let layout_changed: Rc<RefCell<Option<LayoutChangedCallback>>> = Rc::new(RefCell::new(None));
     let pending_save: Rc<RefCell<Option<glib::SourceId>>> = Rc::new(RefCell::new(None));
+
+    install_adaptive_widths(
+        &scroller,
+        &status_column,
+        &managed_columns,
+        &applying_layout,
+    );
 
     install_layout_change_listeners(
         &table,
@@ -1250,6 +1360,24 @@ pub(crate) fn build_track_table(
         });
     }
     table.set_model(Some(&selection));
+    // Sustain300e: el panel "Parecidas a esta" usa la canción seleccionada si no suena nada.
+    {
+        let selection_for_panel = selection.clone();
+        selection.connect_selection_changed(move |_, _, _| {
+            let bitset = selection_for_panel.selection();
+            let first = (bitset.size() > 0).then(|| bitset.nth(0)).and_then(|pos| {
+                selection_for_panel
+                    .item(pos)
+                    .and_then(|item| item.downcast::<glib::BoxedAnyObject>().ok())
+                    .and_then(|obj| {
+                        obj.try_borrow::<TrackTableRow>()
+                            .ok()
+                            .and_then(|row| row.track_id)
+                    })
+            });
+            crate::genius_sidebar::selection_changed(first);
+        });
+    }
 
     scroller.set_child(Some(&table));
 
@@ -1278,6 +1406,9 @@ pub(crate) fn build_track_table(
         status_bindings,
         text_bindings,
         rating_bindings,
+        checked_bindings,
+        checked_changed,
+        album_rating_changed,
         filler_bindings,
         inline_edit,
         status_column,
@@ -1297,6 +1428,182 @@ pub(crate) fn build_track_table(
         });
     }
     track_table
+}
+
+// Sustain300e: el ajuste visual nunca sobrescribe los anchos elegidos por el usuario.
+fn install_adaptive_widths(
+    scroller: &gtk::ScrolledWindow,
+    status: &gtk::ColumnViewColumn,
+    columns: &Rc<Vec<ManagedColumn>>,
+    applying: &Rc<Cell<bool>>,
+) {
+    let columns = columns.clone();
+    let status = status.clone();
+    let applying = applying.clone();
+    let weak_scroller = scroller.downgrade();
+    let adaptive_columns = Rc::downgrade(&columns);
+    let adjust: Rc<dyn Fn()> = Rc::new(move || {
+        let Some(scroller) = weak_scroller.upgrade() else {
+            return;
+        };
+        if scroller.width() <= 0 {
+            return;
+        }
+        let Some(columns) = adaptive_columns.upgrade() else {
+            return;
+        };
+        // Sustain300e: el tema puede dar al encabezado un minimo mayor que fixed-width.
+        let fixed_titles: HashSet<String> = columns
+            .iter()
+            .filter(|c| !c.kind.expands())
+            .filter_map(|c| c.column.title().map(|s| s.to_string()))
+            .collect();
+        fn compact_header(widget: &gtk::Widget, fixed: &HashSet<String>, titles: &mut Vec<String>) {
+            if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+                let is_fixed = fixed.contains(label.text().as_str());
+                label.set_ellipsize(if is_fixed {
+                    gtk::pango::EllipsizeMode::None
+                } else {
+                    gtk::pango::EllipsizeMode::End
+                });
+                label.set_width_chars(if is_fixed { -1 } else { 1 });
+                if is_fixed {
+                    titles.push(label.text().to_string());
+                }
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                compact_header(&current, fixed, titles);
+                child = current.next_sibling();
+            }
+        }
+        let mut header_widths = HashMap::new();
+        if let Some(header) = scroller.child().and_then(|table| table.first_child()) {
+            let mut child = header.first_child();
+            while let Some(button) = child {
+                let mut titles = Vec::new();
+                compact_header(&button, &fixed_titles, &mut titles);
+                let minimum = button.measure(gtk::Orientation::Horizontal, -1).0;
+                for title in titles {
+                    header_widths.insert(title, minimum);
+                }
+                child = button.next_sibling();
+            }
+        }
+        let wanted: Vec<_> = columns
+            .iter()
+            .filter(|c| c.column.is_visible() || c.auto_hidden.get())
+            .collect();
+        let requests: Vec<_> = wanted
+            .iter()
+            .map(|c| {
+                if c.user_sized.get() {
+                    // Sustain300e: ancho elegido por el usuario: fijo; las elásticas absorben el resto.
+                    let width = c.preferred_width.get().max(c.kind.minimum_width());
+                    return (width, width, false);
+                }
+                (
+                    if c.kind.expands() {
+                        c.kind.text_weight()
+                    } else {
+                        // Reserva real para el titulo completo y la flecha de orden.
+                        let title = scroller.create_pango_layout(c.column.title().as_deref());
+                        let header = c
+                            .column
+                            .title()
+                            .and_then(|s| header_widths.get(s.as_str()).copied())
+                            .unwrap_or(title.pixel_size().0 + 30);
+                        let date = scroller.create_pango_layout(Some("00/00/0000 00:00"));
+                        let natural = if c.kind == TrackTableColumn::LastPlayed {
+                            c.kind.default_width().max(date.pixel_size().0 + 12)
+                        } else {
+                            c.kind.default_width()
+                        };
+                        natural.max(header)
+                    },
+                    c.kind.minimum_width(),
+                    c.kind.expands(),
+                )
+            })
+            .collect();
+        // Reserva para estado, relleno de GTK y barra vertical no superpuesta.
+        let available = scroller.hadjustment().page_size() as i32
+            - if status.is_visible() {
+                status.fixed_width()
+            } else {
+                0
+            }
+            - 24;
+        // Sustain300e: con el panel Parecidas abierto, si los mínimos no caben se ocultan columnas de menor prioridad.
+        let hidden = if crate::genius_sidebar::is_visible(false) {
+            let sizes: Vec<_> = wanted
+                .iter()
+                .zip(&requests)
+                .map(|(c, r)| (c.kind, r.0, r.1, r.2))
+                .collect();
+            columns::columns_to_hide(available, &sizes)
+        } else {
+            Vec::new()
+        };
+        let _guard = ApplyLayoutGuard::enter(applying.clone());
+        for c in &wanted {
+            let hide = hidden.contains(&c.kind);
+            c.auto_hidden.set(hide);
+            if c.column.is_visible() == hide {
+                c.column.set_visible(!hide);
+            }
+        }
+        let visible: Vec<_> = wanted
+            .iter()
+            .zip(&requests)
+            .filter(|(c, _)| !hidden.contains(&c.kind))
+            .collect();
+        let requests: Vec<_> = visible.iter().map(|(_, r)| **r).collect();
+        // Sustain300e: los anchos del usuario se respetan siempre; si no caben, la tabla se desplaza
+        // horizontalmente (como iTunes) en lugar de encoger columnas.
+        let needed: i32 = requests.iter().map(|r| if r.2 { r.1 } else { r.0 }).sum();
+        let any_user = visible.iter().any(|(c, _)| c.user_sized.get());
+        let available = if any_user {
+            available.max(needed)
+        } else {
+            available
+        };
+        let widths = columns::share_text_widths(available, &requests);
+        for ((column, _), width) in visible.iter().zip(widths) {
+            if column.column.fixed_width() != width {
+                column.column.set_fixed_width(width);
+            }
+        }
+    });
+    let queued = Rc::new(Cell::new(false));
+    let schedule: Rc<dyn Fn()> = Rc::new(move || {
+        if queued.replace(true) {
+            return;
+        }
+        let adjust = adjust.clone();
+        let queued = queued.clone();
+        glib::idle_add_local_once(move || {
+            queued.set(false);
+            adjust();
+        });
+    });
+    // Sustain300e: recalcula también al cambiar el ancho del área (mostrar/ocultar el panel lateral).
+    let on_resize = schedule.clone();
+    scroller.connect_notify_local(Some("width"), move |_, _| on_resize());
+    let on_map = schedule.clone();
+    scroller.connect_map(move |_| on_map());
+    let on_allocate = schedule.clone();
+    scroller
+        .hadjustment()
+        .connect_page_size_notify(move |_| on_allocate());
+    for column in columns.iter() {
+        let on_width = schedule.clone();
+        column
+            .column
+            .connect_fixed_width_notify(move |_| on_width());
+        let on_visible = schedule.clone();
+        column.column.connect_visible_notify(move |_| on_visible());
+    }
 }
 
 fn install_layout_change_listeners(
@@ -1343,9 +1650,24 @@ fn install_layout_change_listeners(
 
     for managed in managed_columns.iter() {
         let schedule_for_width = schedule.clone();
+        // Sustain300e: una columna no se hace más angosta que su encabezado
+        // (si no, el título se monta sobre la columna de al lado).
+        let minimum = managed.kind.minimum_width();
+        let preferred = managed.preferred_width.clone();
+        let user_sized = managed.user_sized.clone();
+        let applying = applying_layout.clone();
         managed
             .column
-            .connect_notify_local(Some("fixed-width"), move |_column, _spec| {
+            .connect_notify_local(Some("fixed-width"), move |column, _spec| {
+                if applying.get() {
+                    return;
+                }
+                if column.fixed_width() >= 0 && column.fixed_width() < minimum {
+                    column.set_fixed_width(minimum);
+                    return;
+                }
+                preferred.set(column.fixed_width());
+                user_sized.set(true);
                 schedule_for_width();
             });
         let schedule_for_visible = schedule.clone();
@@ -1377,19 +1699,12 @@ fn install_layout_change_listeners(
 fn build_table_column(
     column: TrackTableColumn,
     header_menu: &gio::Menu,
-    text_bindings: TextBindings,
-    rating_bindings: RatingBindings,
-    rating_changed: Option<RatingChangedCallback>,
-    inline_edit: Option<InlineEditController>,
+    factory: gtk::SignalListItemFactory,
 ) -> gtk::ColumnViewColumn {
-    let factory = if column == TrackTableColumn::Rating {
-        build_rating_cell_factory(rating_bindings, rating_changed)
-    } else {
-        build_text_cell_factory(column, text_bindings, inline_edit)
-    };
-    let table_column = gtk::ColumnViewColumn::new(Some(&column.title()), Some(factory));
+    let table_column = gtk::ColumnViewColumn::new(Some(&column.header_title()), Some(factory));
     table_column.set_resizable(true);
-    table_column.set_expand(column.expands());
+    // Sustain300e: el reparto ponderado se hace en share_text_widths, no por partes iguales en GTK.
+    table_column.set_expand(false);
     table_column.set_fixed_width(column.default_width());
     table_column.set_visible(column.default_visible());
     table_column.set_header_menu(Some(header_menu));
@@ -1473,6 +1788,42 @@ mod tests {
     use super::*;
     use crate::table_cell::TableCell;
     use crate::track_context::{TrackContextActionSet, TrackContextInvocationState};
+
+    #[test]
+    fn checkboxes_bind_refresh_and_toggle_without_spurious_edits() {
+        crate::test_support::with_gtk(|| {
+            let table = build_track_table(vec![row(1)], None, None, None, None, None);
+            let changes = Rc::new(RefCell::new(Vec::new()));
+            let changes_for_callback = changes.clone();
+            table.set_checked_changed(Rc::new(move |ids, checked| {
+                changes_for_callback.borrow_mut().push((ids, checked));
+                true
+            }));
+            let window = gtk::Window::new();
+            window.set_default_size(700, 260);
+            window.set_child(Some(&table.widget()));
+            window.present();
+            drain_main_context();
+            let button = crate::test_support::descendants(&table.widget())
+                .into_iter()
+                .filter_map(|widget| widget.downcast::<gtk::CheckButton>().ok())
+                .find(|button| button.is_mapped())
+                .expect("visible checkbox");
+            assert!(button.is_active());
+            assert!(changes.borrow().is_empty());
+            button.set_active(false);
+            let id = row(1).track_id.expect("track id");
+            assert_eq!(*changes.borrow(), vec![(vec![id], false)]);
+            let mut updated = row(1);
+            updated.checked = false;
+            table.update_rows(&HashMap::from([(id, updated)]));
+            assert!(!button.is_active());
+            table.update_rows(&HashMap::from([(id, row(1))]));
+            assert!(button.is_active());
+            assert_eq!(changes.borrow().len(), 1, "refresh never writes");
+            window.destroy();
+        });
+    }
 
     #[test]
     fn append_rows_adds_to_existing_store_without_replacement() {
@@ -1805,6 +2156,140 @@ mod tests {
             assert_eq!(store_track_name(&table, 0).as_deref(), Some("Updated 1"));
             assert_eq!(store_track_name(&table, 1).as_deref(), Some("Track 2"));
             assert_eq!(store_track_name(&table, 2).as_deref(), Some("Updated 3"));
+        });
+    }
+
+    // Sustain300e: comprueba el ajuste real de GTK sin modificar preferencias.
+    #[test]
+    fn resizing_fits_visible_columns_and_keeps_saved_widths() {
+        crate::test_support::with_gtk(|| {
+            let table = build_track_table(vec![named_row(1, "A")], None, None, None, None, None);
+            let mut layout = table.factory_layout();
+            for entry in &mut layout.entries {
+                if entry.column_id == "last_played" {
+                    entry.visible = true;
+                }
+                if matches!(
+                    entry.column_id.as_str(),
+                    "plays" | "rating" | "year" | "duration"
+                ) {
+                    entry.width_px = 200;
+                }
+            }
+            table.apply_layout(&layout);
+            // Sustain300e: cabeceras de la captura real, sin cambiar el locale global.
+            for managed in table.managed_columns.iter() {
+                let title = match managed.column_id {
+                    "track_name" => "Nombre de la pista",
+                    "artist" => "Artista",
+                    "album" => "Álbum",
+                    "genre" => "Género",
+                    "rating" => "Estrellas",
+                    "plays" => "Repr.",
+                    "duration" => "Tiempo",
+                    "year" => "Año",
+                    "last_played" => "Última reproducción",
+                    _ => continue,
+                };
+                managed.column.set_title(Some(title));
+            }
+            // Sustain300e: sin decoraciones, el tamaño comprobado es el del contenido.
+            let window = gtk::Window::builder()
+                .decorated(false)
+                .default_height(400)
+                .build();
+            let content = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            sidebar.set_size_request(240, -1);
+            content.append(&sidebar);
+            content.append(&table.widget());
+            window.set_child(Some(&content));
+            window.present();
+            for width in [1050, 1366, 1920, 1050] {
+                // Xvfb tiene una pantalla limitada; fuerza el ancho bajo prueba.
+                window.set_size_request(width, 400);
+                window.set_default_size(width, 400);
+                crate::test_support::wait_for_layout(&window, || {
+                    let adjustment = table.table.hadjustment().expect("desplazamiento de tabla");
+                    if window.width() != width
+                        || content.width() != width
+                        || table.widget().width() != width - sidebar.width()
+                        || adjustment.page_size() <= 0.0
+                        || (adjustment.upper() > adjustment.page_size() + 1.0
+                            && !table.managed_columns.iter().any(|c| c.user_sized.get()))
+                    {
+                        return None;
+                    }
+                    Some((
+                        table.widget().width(),
+                        adjustment.upper().round() as i32,
+                        adjustment.page_size().round() as i32,
+                        table
+                            .managed_columns
+                            .iter()
+                            .map(|c| (c.column.is_visible(), c.column.fixed_width()))
+                            .collect::<Vec<_>>(),
+                    ))
+                });
+                let adjustment = table.table.hadjustment().expect("desplazamiento de tabla");
+                // Sustain300e: con anchos del usuario puede haber desplazamiento horizontal (como iTunes).
+                let any_user = table.managed_columns.iter().any(|c| c.user_sized.get());
+                assert!(
+                    any_user || adjustment.upper() <= adjustment.page_size() + 1.0,
+                    "ventana {width}: {} > {}",
+                    adjustment.upper(),
+                    adjustment.page_size()
+                );
+                assert_eq!(
+                    read_current_layout(&table.table, &table.managed_columns),
+                    layout
+                );
+                fn check_headers(widget: &gtk::Widget) {
+                    if let Some(label) = widget.downcast_ref::<gtk::Label>()
+                        && matches!(
+                            label.text().as_str(),
+                            "Año" | "Tiempo" | "Estrellas" | "Repr."
+                        )
+                    {
+                        assert!(
+                            !label.layout().is_ellipsized(),
+                            "cabecera truncada: {}",
+                            label.text()
+                        );
+                    }
+                    let mut child = widget.first_child();
+                    while let Some(current) = child {
+                        check_headers(&current);
+                        child = current.next_sibling();
+                    }
+                }
+                check_headers(&table.table.first_child().expect("cabeceras"));
+                let text_columns: Vec<_> = table
+                    .managed_columns
+                    .iter()
+                    .filter(|c| c.kind.expands())
+                    .collect();
+                let text_total: i32 = text_columns.iter().map(|c| c.column.fixed_width()).sum();
+                let name = text_columns
+                    .iter()
+                    .find(|c| c.kind == TrackTableColumn::TrackName)
+                    .expect("nombre");
+                assert!(
+                    text_columns
+                        .iter()
+                        .all(|c| name.column.fixed_width() >= c.column.fixed_width())
+                );
+                assert!(text_total > 0);
+
+                for column in table.managed_columns.iter().filter(|c| !c.kind.expands()) {
+                    // Sustain300e: los anchos elegidos por el usuario se respetan (y solo se encogen
+                    // en proporción si no caben); el mínimo por omisión aplica a las demás.
+                    if column.column.is_visible() && !column.user_sized.get() {
+                        assert!(column.column.fixed_width() >= column.kind.default_width());
+                    }
+                }
+            }
+            window.close();
         });
     }
 

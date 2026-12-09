@@ -29,8 +29,10 @@ use model::{
 };
 use track_list::AlbumTrackListView;
 
+pub(crate) mod artists;
 mod cover;
 mod detail;
+mod flow;
 mod model;
 mod track_list;
 
@@ -40,8 +42,12 @@ use detail::{
     apply_palette_class, detail_icon_button, install_palette_provider,
 };
 
+type BrowserRefresh = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+
 #[derive(Clone)]
 pub(crate) struct AlbumsView {
+    root: gtk::Box,
+    flow: Rc<std::cell::OnceCell<flow::CoverFlow>>,
     scroller: gtk::ScrolledWindow,
     content: gtk::Fixed,
     row_store: gio::ListStore,
@@ -60,6 +66,8 @@ pub(crate) struct AlbumsView {
     /// across a search change, so `apply_search` clears the selection.
     albums: Rc<RefCell<Vec<AlbumViewModel>>>,
     search_text: Rc<RefCell<String>>,
+    // Sustain300e: actualiza la vista hermana sin construirla al iniciar.
+    browser_refresh: BrowserRefresh,
     selected_album: Rc<RefCell<Option<AlbumKey>>>,
     /// Currently bound virtual rows. Selection changes refresh these widgets
     /// in place so the manual row pool does not rebuild off-screen tiles.
@@ -131,9 +139,11 @@ struct PendingAlbumScroll {
 /// not when it lands, leaves a panel that no longer matches.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct AlbumDetailKey {
+    rating: sustain_app_runtime::AlbumRating,
     album: AlbumViewModel,
     selected_column: usize,
     columns: usize,
+    track_columns: usize,
     playing_track_id: Option<TrackId>,
 }
 
@@ -200,7 +210,8 @@ const ALBUM_TILE_ROW_HEIGHT_SELECTED: i32 = 182;
 // small so the arrow nearly touches the selected album's artist line, with a
 // few pixels of breathing room.
 const ALBUM_DETAIL_TOP_GAP: i32 = 9;
-const ALBUM_DETAIL_ARTWORK_SIZE: i32 = ALBUM_TILE_COVER_SIZE * 3;
+// Sustain300e: reservar espacio para las dos columnas de canciones en la 300e.
+const ALBUM_DETAIL_ARTWORK_SIZE: i32 = 240;
 const ALBUM_DETAIL_TEXT_CHARS: i32 = 48;
 const ALBUM_DETAIL_HEADER_HEIGHT_ESTIMATE: i32 = 56;
 const ALBUM_DETAIL_VERTICAL_PADDING: i32 = 64;
@@ -211,6 +222,12 @@ const ALBUM_SCROLL_REALIZE_BUFFER_PX: f64 = 400.0;
 const ALBUM_SPARE_ROWS: usize = 2;
 
 impl AlbumsView {
+    pub(crate) fn refresh_browser(&self) {
+        if let Some(refresh) = self.browser_refresh.borrow().as_ref() {
+            refresh();
+        }
+    }
+
     pub(crate) fn new(
         runtime: SharedRuntime,
         command_controller: SharedCommandController,
@@ -247,7 +264,9 @@ impl AlbumsView {
         // authoritative `library_tracks`, and the deferred first activate()
         // groups straight from it, so cold-start construction does no
         // O(library-size) clone (#102).
-        Self {
+        let view = Self {
+            root: gtk::Box::new(gtk::Orientation::Vertical, 6),
+            flow: Rc::new(std::cell::OnceCell::new()),
             scroller,
             content,
             row_store,
@@ -259,6 +278,7 @@ impl AlbumsView {
             all_albums: Rc::new(RefCell::new(Vec::new())),
             albums: Rc::new(RefCell::new(Vec::new())),
             search_text: Rc::new(RefCell::new(String::new())),
+            browser_refresh: Rc::new(RefCell::new(None)),
             selected_album: Rc::new(RefCell::new(None)),
             realized_rows: Rc::new(RefCell::new(HashMap::new())),
             row_widgets: Rc::new(RefCell::new(HashMap::new())),
@@ -275,11 +295,14 @@ impl AlbumsView {
             shown: Rc::new(Cell::new(false)),
             hidden_changes: Rc::new(Cell::new(HiddenChanges::None)),
             playing_track_id: Rc::new(Cell::new(None)),
-        }
+        };
+        let flow = flow::CoverFlow::install(&view);
+        let _ = view.flow.set(flow);
+        view
     }
 
-    pub(crate) fn widget(&self) -> gtk::ScrolledWindow {
-        self.scroller.clone()
+    pub(crate) fn widget(&self) -> gtk::Box {
+        self.root.clone()
     }
 
     /// Follow the Albums page being shown or hidden. Showing it brings the
@@ -325,6 +348,7 @@ impl AlbumsView {
     /// while it is hidden the regroup waits until it is shown, so a library
     /// change does not pay for an off-screen regroup or any track clone.
     pub(crate) fn replace_tracks(&self) {
+        self.refresh_browser();
         if !self.activated.get() || self.defer_while_hidden(HiddenChanges::Library) {
             return;
         }
@@ -345,6 +369,7 @@ impl AlbumsView {
     /// thousands (a library organize moving every file) costs no more
     /// than one regroup.
     pub(crate) fn update_tracks(&self, track_ids: &[TrackId]) {
+        self.refresh_browser();
         // While dormant, or due a regroup, there is no grouped state worth
         // patching: the runtime owns the authoritative tracks and the next
         // grouping reads them fresh, so a background update costs nothing
@@ -399,6 +424,7 @@ impl AlbumsView {
     /// shown albums, which the patch already located: a batch touching
     /// most of a large library must not search the albums once per album.
     fn refresh_patched_albums(&self, album_indices: &[usize]) {
+        self.refresh_flow();
         if album_indices.is_empty() {
             return;
         }
@@ -430,6 +456,11 @@ impl AlbumsView {
     }
 
     pub(crate) fn refresh_track_artwork(&self, track_id: TrackId) {
+        if let Some(flow) = self.flow.get() {
+            flow.invalidate_artwork();
+        }
+        self.refresh_flow();
+        self.refresh_browser();
         if !self.has_current_grouping() {
             return;
         }
@@ -453,6 +484,7 @@ impl AlbumsView {
             return;
         }
         *self.search_text.borrow_mut() = search_text;
+        self.refresh_browser();
         if !self.activated.get() || self.defer_while_hidden(HiddenChanges::Search) {
             return;
         }
@@ -575,6 +607,8 @@ impl AlbumsView {
             return;
         }
         self.playing_track_id.set(playing_track_id);
+        self.refresh_flow();
+        self.refresh_browser();
         if self.activated.get() {
             self.refresh_selected_row();
         }
@@ -595,6 +629,9 @@ impl AlbumsView {
             return false;
         };
         let album_key = self.albums.borrow()[album_index].key.clone();
+        if let Some(flow) = self.flow.get() {
+            flow.reveal(album_index);
+        }
         self.select_album(album_key.clone());
         self.request_scroll_to_album(album_key);
         true
@@ -742,7 +779,9 @@ impl AlbumsView {
             return;
         }
         let previous_width = self.last_width.replace(width);
-        if columns_for_width(previous_width) != columns_for_width(width) {
+        if columns_for_width(previous_width) != columns_for_width(width)
+            || detail_track_columns(previous_width) != detail_track_columns(width)
+        {
             self.rebuild_rows();
         }
     }
@@ -753,6 +792,7 @@ impl AlbumsView {
     }
 
     fn rebuild_rows(&self) {
+        self.refresh_flow();
         if !self.activated.get() {
             return;
         }
@@ -767,6 +807,22 @@ impl AlbumsView {
         replace_row_store(&self.row_store, rows);
         self.clear_realized_rows();
         self.update_visible_rows();
+    }
+
+    fn refresh_flow(&self) {
+        if let Some(flow) = self.flow.get() {
+            flow.refresh();
+        }
+    }
+
+    // Sustain300e: la tabla de Cover Flow muestra también género, ✓ y contadores.
+    pub(crate) fn update_flow_rows(
+        &self,
+        rows: &HashMap<TrackId, crate::track_table::TrackTableRow>,
+    ) {
+        if let Some(flow) = self.flow.get() {
+            flow.update_rows(rows);
+        }
     }
 
     fn refresh_row_widget(&self, row_position: usize, refresh: AlbumRowRefresh<'_>) {
@@ -875,7 +931,9 @@ impl AlbumsView {
         let Some(track_count) = track_count else {
             return 0;
         };
-        let track_rows = track_count.div_ceil(2).max(1) as i32;
+        let track_rows = track_count
+            .div_ceil(detail_track_columns(self.last_width.get()))
+            .max(1) as i32;
         let left_height =
             ALBUM_DETAIL_HEADER_HEIGHT_ESTIMATE + 14 + track_rows * ALBUM_DETAIL_TRACK_ROW_HEIGHT;
         let panel_height =
@@ -1192,9 +1250,20 @@ impl AlbumsView {
 
         let force_rebuild = refresh.refreshes_detail_for(&album.key);
         let detail_key = AlbumDetailKey {
+            rating: album
+                .tracks
+                .first()
+                .and_then(|track| {
+                    self.runtime
+                        .borrow()
+                        .library_track(track.id)
+                        .map(|track| self.runtime.borrow().album_rating(&track.metadata))
+                })
+                .unwrap_or_default(),
             album: album.clone(),
             selected_column,
             columns,
+            track_columns: detail_track_columns(self.last_width.get()),
             playing_track_id: self.playing_track_id.get(),
         };
         let built = self
@@ -1254,7 +1323,7 @@ impl AlbumsView {
             .set(self.detail_generation.get().wrapping_add(1));
         let detail_generation_snapshot = self.detail_generation.get();
 
-        let content = gtk::Box::new(gtk::Orientation::Horizontal, 40);
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 24);
         content.add_css_class("album-detail");
         content.set_hexpand(true);
         // The palette classes are added unconditionally; the
@@ -1334,6 +1403,13 @@ impl AlbumsView {
         subtitle.set_max_width_chars(ALBUM_DETAIL_TEXT_CHARS);
         subtitle.set_ellipsize(gtk::pango::EllipsizeMode::End);
         title_block.append(&subtitle);
+        if let Some(track) = album.tracks.first() {
+            title_block.append(&crate::album_rating::album_rating_widget(
+                &self.runtime,
+                &self.command_controller,
+                track.id,
+            ));
+        }
         left.append(&title_block);
 
         let track_lists = self.album_track_lists(album);
@@ -1374,6 +1450,18 @@ impl AlbumsView {
         arrow_row.set_can_target(false);
         shell.add_overlay(&arrow_row);
 
+        // Sustain300e: cerrar el cajón como en iTunes sin cambiar de álbum.
+        let close = detail_icon_button("window-close-symbolic", &gettext("Close album"));
+        close.set_halign(gtk::Align::End);
+        close.set_valign(gtk::Align::Start);
+        close.set_margin_top(ALBUM_DETAIL_ARROW_HEIGHT);
+        let view = self.clone();
+        close.connect_clicked(move |_| {
+            view.selected_album.borrow_mut().take();
+            view.rebuild_rows();
+        });
+        shell.add_overlay(&close);
+
         content.append(&left);
         content.append(&artwork_column);
 
@@ -1413,11 +1501,16 @@ impl AlbumsView {
     }
 
     fn album_track_lists(&self, album: &AlbumViewModel) -> gtk::Box {
-        let lists = gtk::Box::new(gtk::Orientation::Horizontal, 40);
+        let lists = gtk::Box::new(gtk::Orientation::Horizontal, 24);
         lists.add_css_class("album-track-lists");
         lists.set_hexpand(true);
 
-        let split_index = album.tracks.len().div_ceil(2);
+        // Sustain300e: una columna legible cuando la ventana no admite dos.
+        let split_index = album
+            .tracks
+            .len()
+            .div_ceil(detail_track_columns(self.last_width.get()));
+        lists.set_homogeneous(true);
         let playing_track_id = self.playing_track_id.get();
         let ordered_track_ids: Vec<TrackId> = album.tracks.iter().map(|track| track.id).collect();
 
@@ -1446,7 +1539,9 @@ impl AlbumsView {
         right_widget.set_hexpand(true);
 
         lists.append(&left_widget);
-        lists.append(&right_widget);
+        if split_index < album.tracks.len() {
+            lists.append(&right_widget);
+        }
         lists
     }
 }
@@ -1576,6 +1671,38 @@ impl AlbumTileSlot {
                 return;
             };
             view_for_click.select_album(album_key);
+        });
+
+        // Sustain300e: acciones de todas las pistas del album e imprimir su portada.
+        let bound_album_key_for_menu = bound_album_key.clone();
+        let view_for_menu = view.clone();
+        crate::track_context::connect_context_gestures(&button, move |gesture, x, y| {
+            let Some(album_key) = bound_album_key_for_menu.borrow().clone() else {
+                return;
+            };
+            let request = {
+                let albums = view_for_menu.albums.borrow();
+                albums
+                    .iter()
+                    .find(|album| album.key == album_key)
+                    .map(|album| crate::print_dialog::PrintAlbumRequest {
+                        title: album.title.clone(),
+                        artist: album.artist.clone(),
+                        year: album.year,
+                        track_ids: album.tracks.iter().map(|track| track.id).collect(),
+                    })
+            };
+            let Some(request) = request else {
+                return;
+            };
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            if let Some(anchor) = gesture.widget() {
+                view_for_menu
+                    .context_menu
+                    .clone()
+                    .with_print_album(request.clone())
+                    .popup_at(request.track_ids.clone(), request.track_ids, &anchor, x, y);
+            }
         });
 
         Self {
@@ -1717,6 +1844,11 @@ fn align_widget_to_viewport_top(
     // A clamped adjustment means the row is as close to the top as the
     // remaining content permits, which is the correct result near list end.
     (adjustment.value() - previous).abs() <= f64::EPSILON
+}
+
+// Sustain300e: deja al menos 340 px por columna, además de portada y márgenes.
+fn detail_track_columns(width: i32) -> usize {
+    if width >= 1072 { 2 } else { 1 }
 }
 
 fn columns_for_width(width: i32) -> usize {
@@ -1978,7 +2110,10 @@ fn build_album_tile_content(
     // title→artist gap can be tighter than the cover→title gap.
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     root.set_width_request(cover_size);
-    root.set_halign(gtk::Align::Center);
+    // Sustain300e: anclado a la izquierda de su celda (todas iguales). Centrado,
+    // cada mosaico se corría según el ancho natural de su texto y una
+    // portada vacía quedaba descuadrada respecto a su columna.
+    root.set_halign(gtk::Align::Start);
     root.set_valign(gtk::Align::Start);
     root.set_overflow(gtk::Overflow::Hidden);
 
@@ -1987,6 +2122,11 @@ fn build_album_tile_content(
     root.append(&cover);
 
     let title = album_tile_label(title_text, "album-tile-title", cover_size, 6);
+    // Sustain300e: el título en hasta dos líneas, como en iTunes (en una se
+    // cortaba casi siempre: "Unlimited Hits & R…").
+    title.set_wrap(true);
+    title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    title.set_lines(2);
     root.append(&title);
 
     let artist = album_tile_label(artist_text, "album-tile-artist", cover_size, 1);
@@ -2059,6 +2199,14 @@ mod tests {
         shift_positions_after_insertion, shift_positions_after_removal,
         tile_list_position_for_tile_row,
     };
+
+    #[test]
+    fn track_columns_leave_room_for_titles_and_artwork() {
+        assert_eq!(super::detail_track_columns(850), 1);
+        assert_eq!(super::detail_track_columns(1071), 1);
+        assert_eq!(super::detail_track_columns(1072), 2);
+        assert_eq!(super::detail_track_columns(1166), 2);
+    }
 
     #[test]
     fn a_scroll_brings_the_row_to_the_top_where_the_grid_allows() {
@@ -2425,6 +2573,110 @@ mod tests {
     /// A regroup that waited while the grid was hidden runs when the page
     /// is shown again, before the page has its allocation back: the rows
     /// it builds must still span the width the grid has on screen.
+    #[test]
+    fn expanded_album_fits_the_300e_and_closes_from_its_button() {
+        crate::test_support::with_gtk(|| {
+            let css = gtk::CssProvider::new();
+            css.load_from_string(include_str!("app.css"));
+            let display = gtk::gdk::Display::default().expect("pantalla de pruebas");
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &css,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+            let tracks = (1..=24)
+                .map(|id| {
+                    let mut track = crate::test_support::track(id, &format!("Song {id}"));
+                    track.metadata.album = Some(format!("Album {}", (id - 1) / 12));
+                    track.metadata.track_number = Some((id - 1) as u32 % 12 + 1);
+                    track
+                })
+                .collect();
+            let runtime = crate::test_support::runtime_with_tracks(tracks);
+            let window = gtk::Window::new();
+            window.set_default_size(1100, 600);
+            let view = super::AlbumsView::new(
+                runtime.clone(),
+                Rc::new(crate::command_controller::UiCommandController::new(runtime)),
+                Rc::new(|| {}),
+                crate::track_context::TrackRowContextMenu::new(
+                    crate::track_context::TrackContextActionSet::new(Vec::new()),
+                    window.clone(),
+                    crate::track_context::TrackContextInvocationState::default(),
+                ),
+                Rc::new(|_, _| {}),
+                crate::test_support::artwork_loader(),
+            );
+            window.set_child(Some(&view.widget()));
+            view.set_shown(true);
+            let key = view.albums.borrow()[0].key.clone();
+            view.select_album(key);
+            window.present();
+            crate::test_support::wait_until("cajón de álbum visible", || {
+                view.detail_panel.borrow().is_some() && window.width() > 0
+            });
+            // Sustain300e: portada y paleta sinteticas, sin biblioteca real.
+            let cover =
+                gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 240, 240)
+                    .expect("portada sintetica");
+            cover.fill(0x27456aff);
+            let palette = crate::artwork_color::ArtworkPalette::from_pixbuf(&cover)
+                .expect("paleta de prueba");
+            let provider = super::album_detail_palette_provider(palette);
+            super::install_palette_provider(&window, Some(&provider));
+            let detail_cover = crate::test_support::descendants(view.root.upcast_ref())
+                .into_iter()
+                .find(|w| w.has_css_class("album-detail-cover"))
+                .and_then(|w| w.downcast::<gtk::Overlay>().ok())
+                .expect("portada del cajon");
+            super::apply_cover_texture(
+                &detail_cover,
+                Some(gtk::gdk::Texture::for_pixbuf(&cover)),
+                super::ALBUM_DETAIL_ARTWORK_SIZE,
+            );
+            for (dark, name) in [(false, "claro"), (true, "oscuro")] {
+                let settings = gtk::Settings::default().expect("ajustes GTK");
+                let previous = settings.is_gtk_application_prefer_dark_theme();
+                settings.set_gtk_application_prefer_dark_theme(dark);
+                for _ in 0..30 {
+                    pump_gtk();
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                assert!(window.width() <= 1100 && window.height() <= 600);
+                let paintable = gtk::WidgetPaintable::new(Some(&window));
+                let snapshot = gtk::Snapshot::new();
+                paintable.snapshot(
+                    &snapshot,
+                    f64::from(view.root.width()),
+                    f64::from(view.root.height()),
+                );
+                let node = snapshot.to_node().expect("escena de álbumes");
+                window
+                    .renderer()
+                    .expect("renderizador")
+                    .render_texture(&node, None)
+                    .save_to_png(
+                        std::env::temp_dir().join(format!("sustain-albumes-ref-{name}.png")),
+                    )
+                    .expect("captura sintética");
+                settings.set_gtk_application_prefer_dark_theme(previous);
+            }
+            let close = crate::test_support::descendants(view.root.upcast_ref())
+                .into_iter()
+                .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
+                .find(|button| button.tooltip_text().as_deref() == Some("Close album"))
+                .expect("cerrar álbum");
+            close.emit_clicked();
+            assert!(view.selected_album.borrow().is_none());
+            assert!((0..view.row_store.n_items()).all(|i| !matches!(
+                album_list_row_at(&view.row_store, i as usize),
+                Some(AlbumListRow::Detail { .. })
+            )));
+            window.destroy();
+            gtk::style_context_remove_provider_for_display(&display, &css);
+        });
+    }
+
     #[test]
     fn a_regroup_deferred_while_hidden_keeps_the_grid_columns() {
         crate::test_support::with_gtk(|| {

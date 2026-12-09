@@ -431,7 +431,9 @@ fn playlist_table_rows_for(
         .into_iter()
         .filter(|(track, _)| normalized.is_empty() || runtime.search_matches(track.id, &normalized))
         .map(|(track, position)| {
-            TrackTableRow::from_track(&track, honor_sort_tags).with_playlist_position(position)
+            TrackTableRow::from_track(&track, honor_sort_tags)
+                .with_album_rating(runtime.album_rating(&track.metadata))
+                .with_playlist_position(position)
         })
         .collect();
     PlaylistTableRows { rows, changes_at }

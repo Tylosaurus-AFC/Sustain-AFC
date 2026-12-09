@@ -14,14 +14,17 @@ use super::super::{
 };
 use super::setting_scale::connect_setting_scale;
 use super::switch_row::{build_switch_row, connect_setting_switch};
-use super::{HELPER_MAX_WIDTH_CHARS, HELPER_MIN_WIDTH_CHARS};
+use super::{HELPER_MAX_WIDTH_CHARS, HELPER_MIN_WIDTH_CHARS, section_heading};
 
 pub(super) fn build(command_controller: SharedCommandController) -> gtk::Widget {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 18);
-    content.set_margin_top(24);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    content.set_margin_top(20);
     content.set_margin_end(24);
-    content.set_margin_bottom(24);
+    content.set_margin_bottom(20);
     content.set_margin_start(24);
+
+    // Sustain300e: encabezado de sección para Análisis de audio dentro de Avanzado.
+    content.append(&section_heading(&gettext("Audio analysis")));
 
     let initial = command_controller.runtime().borrow().settings().analysis;
 

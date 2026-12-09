@@ -32,7 +32,7 @@ const VOLUME_SAVE_DEBOUNCE: std::time::Duration = std::time::Duration::from_mill
 const SEARCH_WIDTH_CHARS: i32 = 24;
 
 /// How narrow the search entry gets in a narrow window, in characters.
-const SEARCH_MIN_WIDTH_CHARS: i32 = 8;
+const SEARCH_MIN_WIDTH_CHARS: i32 = 6;
 
 pub(crate) type SearchChangedCallback = Rc<dyn Fn(String)>;
 type VolumeSaveCallback = Rc<dyn Fn(VolumePercent)>;
@@ -45,8 +45,12 @@ pub(crate) struct Titlebar {
     previous: gtk::Button,
     play_pause: gtk::Button,
     next: gtk::Button,
-    volume: gtk::Scale,
+    pub(crate) volume: gtk::Scale,
     search: gtk::SearchEntry,
+    /// Sustain300e: botón del panel Genius de canciones parecidas.
+    pub(crate) genius_toggle: gtk::ToggleButton,
+    /// Sustain300e: selector de salida de audio (equipo local / Google Cast).
+    pub(crate) cast_button: gtk::MenuButton,
     volume_pending_save: Rc<RefCell<Option<glib::SourceId>>>,
     volume_save_callback: VolumeSaveCallbackSlot,
 }
@@ -54,14 +58,16 @@ pub(crate) struct Titlebar {
 pub(crate) fn build_titlebar(now_playing: gtk::Box, initial_volume: VolumePercent) -> Titlebar {
     let previous = media_icon_button("media-skip-backward-symbolic", &gettext("Previous"));
     let play_pause_icon = gtk::Image::from_icon_name("media-playback-start-symbolic");
-    play_pause_icon.set_pixel_size(MEDIA_ICON_SIZE);
+    // Sustain300e: Reproducir/Pausa más grande que Anterior/Siguiente, como el botón central de iTunes.
+    play_pause_icon.set_pixel_size(PLAY_PAUSE_ICON_SIZE);
     let play_pause = media_icon_button_from_image(&play_pause_icon, &gettext("Play/Pause"));
     let next = media_icon_button(
         "media-skip-forward-symbolic",
         &gettext("Next, right-click to display the queue"),
     );
     set_titlebar_control_height(&previous);
-    set_titlebar_control_height(&play_pause);
+    play_pause.set_height_request(TITLEBAR_CONTROL_HEIGHT + 12);
+    play_pause.set_width_request(TITLEBAR_CONTROL_HEIGHT + 12);
     set_titlebar_control_height(&next);
 
     let volume = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.01);
@@ -92,7 +98,73 @@ pub(crate) fn build_titlebar(now_playing: gtk::Box, initial_volume: VolumePercen
     // first filter pass without feeling sluggish on a single quick keystroke.
     search.set_search_delay(300);
 
-    let window_controls = gtk::WindowControls::new(gtk::PackType::End);
+    // Sustain300e: los botones de ventana dentro de un `headerbar` mínimo,
+    // para que el tema del sistema (WhiteSur en la 300e) los dibuje igual
+    // que en las demás apps: sus reglas son `headerbar windowcontrols …`.
+    let window_controls = gtk::HeaderBar::new();
+    // Sustain300e: el menú de la vista, con lo que en iTunes está en la barra de menús.
+    let menu = gtk::gio::Menu::new();
+    // Sustain300e: Archivo → Biblioteca, como en iTunes.
+    let file = gtk::gio::Menu::new();
+    let library = gtk::gio::Menu::new();
+    library.append(
+        Some(&gettext("Export Library\u{2026}")),
+        Some("app.export-library"),
+    );
+    file.append_submenu(Some(&gettext("Library")), &library);
+    menu.append_submenu(Some(&gettext("File")), &file);
+    let view = gtk::gio::Menu::new();
+    view.append(Some(&gettext("Column Browser")), Some("win.column-browser"));
+    view.append(Some(&gettext("Mini Player")), Some("app.mini-player"));
+    view.append(Some(&gettext("Equalizer")), Some("app.equalizer"));
+    view.append(Some(&gettext("Visualizer")), Some("app.visualizer"));
+    menu.append_section(None, &view);
+    // Sustain300e: temporizador para dormir; la marca indica el que está activo.
+    let sleep = gtk::gio::Menu::new();
+    for (minutes, label) in [
+        (0, gettext("Off")),
+        (15, gettext("15 minutes")),
+        (30, gettext("30 minutes")),
+        (45, gettext("45 minutes")),
+        (60, gettext("1 hour")),
+        (90, gettext("1 hour 30 minutes")),
+    ] {
+        let item = gtk::gio::MenuItem::new(Some(&label), None);
+        item.set_action_and_target_value(Some("app.sleep-timer"), Some(&minutes.to_variant()));
+        sleep.append_item(&item);
+    }
+    menu.append_submenu(Some(&gettext("Sleep timer")), &sleep);
+    let lists = gtk::gio::Menu::new();
+    lists.append(
+        Some(&gettext("Import Playlist\u{2026}")),
+        Some("app.import-playlist"),
+    );
+    lists.append(
+        Some(&gettext("Import Smart Playlist\u{2026}")),
+        Some("win.import-smart-playlist"),
+    );
+    lists.append(Some(&gettext("New playlist")), Some("app.new-playlist"));
+    menu.append_section(None, &lists);
+    let general = gtk::gio::Menu::new();
+    general.append(
+        Some(&gettext("Keyboard shortcuts")),
+        Some("app.show-shortcuts"),
+    );
+    general.append(
+        Some(&gettext("Preferences")),
+        Some("app.preferences::library"),
+    );
+    menu.append_section(None, &general);
+    let menu_button = gtk::MenuButton::builder()
+        .icon_name("open-menu-symbolic")
+        .menu_model(&menu)
+        .tooltip_text(gettext("View"))
+        .build();
+    window_controls.pack_start(&menu_button);
+    window_controls.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
+    window_controls.set_show_title_buttons(true);
+    window_controls.add_css_class("flat");
+    window_controls.add_css_class("sustain-window-controls");
     window_controls.set_valign(gtk::Align::Center);
 
     let left_controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -108,6 +180,16 @@ pub(crate) fn build_titlebar(now_playing: gtk::Box, initial_volume: VolumePercen
 
     let right_controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     right_controls.set_valign(gtk::Align::Center);
+    let cast_button = crate::cast_output::build_cast_button();
+    // Sustain300e: salida y panel Genius van juntos para que la barra quepa en media pantalla Full HD.
+    let toggles = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    toggles.append(&cast_button);
+    right_controls.append(&toggles);
+    let genius_toggle = gtk::ToggleButton::new();
+    genius_toggle.set_icon_name("sidebar-show-right-symbolic");
+    genius_toggle.set_tooltip_text(Some(&gettext("Similar songs (Genius)")));
+    genius_toggle.add_css_class("flat");
+    toggles.append(&genius_toggle);
     right_controls.append(&search);
     right_controls.append(&horizontal_spacer(TITLEBAR_RIGHT_PADDING));
     right_controls.append(&window_controls);
@@ -131,6 +213,7 @@ pub(crate) fn build_titlebar(now_playing: gtk::Box, initial_volume: VolumePercen
     let now_playing = FlexibleWidth::new(&now_playing, NOW_PLAYING_MIN_WIDTH, NOW_PLAYING_WIDTH);
     let topbar = CenteredBar::new(&start, &now_playing, &end);
     topbar.add_css_class("titlebar");
+    topbar.add_css_class("sustain-topbar");
     topbar.set_hexpand(true);
     topbar.set_height_request(TITLEBAR_HEIGHT);
 
@@ -144,6 +227,8 @@ pub(crate) fn build_titlebar(now_playing: gtk::Box, initial_volume: VolumePercen
         next,
         volume,
         search,
+        genius_toggle,
+        cast_button,
         volume_pending_save: Rc::new(RefCell::new(None)),
         volume_save_callback: Rc::new(RefCell::new(None)),
     }
@@ -169,6 +254,11 @@ pub(crate) fn connect_titlebar_playback_controls(
 ) {
     let command_controller_for_previous = command_controller.clone();
     let playback_changed_for_previous = playback_changed.clone();
+    crate::cast_output::connect_cast_button(
+        &titlebar.cast_button,
+        runtime,
+        playback_changed.clone(),
+    );
     titlebar.previous.connect_clicked(move |_| {
         if command_controller_for_previous.dispatch_succeeded(ApplicationCommand::Playback(
             PlaybackCommand::PlayPreviousTrack,
@@ -353,9 +443,12 @@ pub(crate) fn sync_play_pause_icon(icon: &gtk::Image, state: &PlaybackState) {
         // already reports `Loading` as "Playing".
         PlaybackState::Playing { .. } | PlaybackState::Loading { .. } => {
             icon.set_icon_name(Some("media-playback-pause-symbolic"));
+            // Sustain300e: el glifo de pausa del tema es angosto y se veía más chico que anterior/siguiente.
+            icon.set_pixel_size(PLAY_PAUSE_ICON_SIZE + 4);
         }
         PlaybackState::Paused { .. } | PlaybackState::Stopped => {
             icon.set_icon_name(Some("media-playback-start-symbolic"));
+            icon.set_pixel_size(PLAY_PAUSE_ICON_SIZE);
         }
     }
 }
@@ -409,6 +502,9 @@ fn magnetized_volume_value(value: f64) -> f64 {
         value
     }
 }
+
+/// Sustain300e: tamaño del ícono Reproducir/Pausa (mayor que el de Anterior/Siguiente).
+const PLAY_PAUSE_ICON_SIZE: i32 = MEDIA_ICON_SIZE + 10;
 
 fn set_titlebar_control_height(control: &gtk::Button) {
     control.set_height_request(TITLEBAR_CONTROL_HEIGHT);

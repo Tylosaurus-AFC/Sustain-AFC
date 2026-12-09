@@ -5,6 +5,10 @@
 // exception is `crate::priority` (Linux scheduling syscalls), which
 // confines a `#![allow(unsafe_code)]` to a small module exposing a safe API.
 
+pub mod cast;
+pub mod lastfm;
+pub mod startup_trace;
+
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
@@ -14,32 +18,42 @@ use std::{
 };
 
 pub use sustain_cd_import::{DiscIdentity, RawTocTrack, TocSnapshot, TocTrack};
+pub use sustain_device_sync::{
+    IPOD_NOTE_MAX_BYTES, IpodInfoAction, IpodInfoCategory, IpodInfoOutcome, IpodInfoPlan,
+    IpodInfoPlanItem, IpodInfoSyncConfig, TruncatedNoteWarning, plan_ipod_info_sync,
+    sync_ipod_info,
+};
 pub use sustain_domain::{
-    AnalysisSettings, ApplicationCommand, BackgroundJobsSettings, BackgroundResourceUsage, Bpm,
-    BpmRange, Calendar, CalendarDate, CdEncodingProfile, CdReadMode, Clock, CollationKey,
-    DEFAULT_PLAYBACK_VOLUME_PERCENT, DecadeCount, DeviceKind, DeviceLayout, DeviceRelativePath,
-    DuplicateArtworkQuality, DuplicateConsolidationRequest, DuplicateGroup, DuplicateMatchMode,
-    DuplicateMergeChoices, DuplicateMetadataField, DuplicateMetadataFieldSelection,
-    DuplicateMetadataSelection, EncodingSettings, FieldChange, FilesPerFolderCap, GenreBreakdown,
-    GenreDistribution, GenrePlayCount, GenreRating, GenreShare, LazyPickContext,
-    LibraryManagementMode, LibrarySettings, LibraryStatistics, MetadataChange, MonotonicClock,
-    MusicalKey, OtherGenres, PlayStatistics, PlayableId, PlaybackCommand, PlaybackLocation,
-    PlaybackOptions, PlaybackQueue, PlaybackQueueEntry, PlaybackQueueEntryKind,
+    AlbumRating, AlbumRatingKey, AnalysisSettings, ApplicationCommand, BackgroundJobsSettings,
+    BackgroundResourceUsage, Bpm, BpmRange, Calendar, CalendarDate, CdEncodingProfile, CdReadMode,
+    Clock, CollationKey, ContentAdvisory, DEFAULT_PLAYBACK_VOLUME_PERCENT, DecadeCount,
+    DeviceAlbumSelection, DeviceKind, DeviceLayout, DevicePlayComparison, DeviceRelativePath,
+    DeviceSyncOptions, DeviceVideoSyncMode, DuplicateArtworkQuality, DuplicateConsolidationRequest,
+    DuplicateGroup, DuplicateMatchMode, DuplicateMergeChoices, DuplicateMetadataField,
+    DuplicateMetadataFieldSelection, DuplicateMetadataSelection, EncodingSettings, FieldChange,
+    FilesPerFolderCap, GenreBreakdown, GenreDistribution, GenrePlayCount, GenreRating, GenreShare,
+    ITUNES_DJ_MAX_RECENT_HISTORY, ITUNES_DJ_RECENT_CHOICES, ITUNES_DJ_UPCOMING_CHOICES,
+    ItunesDjCandidate, ItunesDjEntry, ItunesDjEntryOrigin, ItunesDjSettings, ItunesDjSnapshot,
+    ItunesDjSource, LazyPickContext, LibraryManagementMode, LibrarySettings, LibraryStatistics,
+    ListeningStreak, LocalCalendarDate, MediaType, MetadataChange, MonotonicClock, MusicalKey,
+    OtherGenres, PlayEvent, PlaySource, PlayStatistics, PlayableId, PlaybackCommand,
+    PlaybackLocation, PlaybackOptions, PlaybackQueue, PlaybackQueueEntry, PlaybackQueueEntryKind,
     PlaybackQueueRequest, PlaybackQueueSource, PlaybackSession, PlaybackSettings, PlaybackSource,
     PlaybackState, Playlist, PlaylistEntry, PlaylistFolder, PlaylistFolderId, PlaylistId,
     PlaylistItem, PlaylistTree, PlaylistTreeNode, QualityBucket, QualityDistribution, QualityRange,
-    Rating, RepeatMode, ShuffleMode, SmartPlaylist, SmartPlaylistBoolField, SmartPlaylistBoolRule,
-    SmartPlaylistDateField, SmartPlaylistId, SmartPlaylistLimit, SmartPlaylistLimitSelection,
-    SmartPlaylistMatchKind, SmartPlaylistMatcher, SmartPlaylistNumberField,
-    SmartPlaylistNumberOperator, SmartPlaylistRule, SmartPlaylistRuleSet, SmartPlaylistTextField,
-    SmartPlaylistTextOperator, SmartShuffleEntropy, Spellings, SyncDevice, SyncDeviceId,
-    SyncedLyrics, SystemMonotonicClock, Track, TrackAvailability, TrackColumnEntry,
+    RankedDecadeStat, RankedStat, RankedTrackStat, Rating, RediscoveredTrack, RepeatMode,
+    RichListeningStatistics, ShuffleMode, SmartPlaylist, SmartPlaylistBoolField,
+    SmartPlaylistBoolRule, SmartPlaylistDateField, SmartPlaylistId, SmartPlaylistLimit,
+    SmartPlaylistLimitSelection, SmartPlaylistMatchKind, SmartPlaylistMatcher,
+    SmartPlaylistNumberField, SmartPlaylistNumberOperator, SmartPlaylistRule, SmartPlaylistRuleSet,
+    SmartPlaylistTextField, SmartPlaylistTextOperator, SmartShuffleEntropy, Spellings, SyncDevice,
+    SyncDeviceId, SyncedLyrics, SystemMonotonicClock, Track, TrackAvailability, TrackColumnEntry,
     TrackColumnLayout, TrackColumnLayoutScope, TrackColumnSort, TrackContentHash, TrackFields,
     TrackId, TrackLocation, TrackMetadata, TrackRelativePath, UiSettings, UiSidebarSelection,
     UiWindowSize, UserSettings, VerifiedDuplicateMerge, VolumePercent, WaveformSegment,
-    WaveformSegments, YearCount, compare_optional_text, compute_library_statistics,
-    default_duplicate_merge_choices, duplicate_audio_quality, effective_sort_key,
-    highest_quality_duplicate_artwork, matching_tracks,
+    WaveformSegments, YearCount, YearInMusic, compare_optional_text, compute_library_statistics,
+    compute_rich_statistics, default_duplicate_merge_choices, duplicate_audio_quality,
+    effective_sort_key, highest_quality_duplicate_artwork, matching_tracks,
 };
 use sustain_i18n::{gettext, ngettext, plural_count, tr_format};
 use sustain_library_store::{AnalysisCapabilities, LibraryStore, OnlineCapabilities, StoreError};
@@ -57,9 +71,11 @@ pub use sustain_search::{SearchIndex, album_matches_search_text, normalize_query
 use sustain_settings::SettingsStore;
 
 pub mod analysis_scheduler;
+pub mod genius_updater;
 pub mod priority;
 
 pub use analysis_scheduler::SchedulerProgress as AnalysisProgress;
+pub use cast::{CastDevice, OutputTarget, discover_cast_devices};
 pub use local_clock::LocalClock;
 pub use priority::{IoPriorityClass, NiceLevel, resolve_worker_count};
 
@@ -104,22 +120,42 @@ mod duplicate_consolidation;
 mod file_presence;
 mod force_backfill;
 mod freedesktop_trash;
+pub mod incoming;
+mod ipod_audio_engine;
+mod ipod_backup;
+mod ipod_clock;
+mod ipod_genius;
+mod ipod_plays;
+mod ipod_transcode;
+mod itunes_dj;
+pub use sustain_domain::smart_json;
 mod library_hydration;
 mod library_mutation;
 mod library_root_check;
+// Sustain300e: intercambio de bibliotecas y listas sin modificar archivos de audio.
+pub mod library_exchange;
 mod library_scan;
 mod local_clock;
 pub mod managed_library;
 pub(crate) mod metadata_writer;
 pub mod notifications;
 pub mod online_scheduler;
+pub mod sharing;
 pub use online_scheduler::SchedulerProgress as OnlineProgress;
+pub mod audiobooks;
+mod create_version;
+mod equalizer;
 mod library_changes;
 mod library_task;
+mod song_options;
+pub use create_version::{
+    CreateVersionResult, CreateVersionTask, VersionFormat, run_create_version_task,
+};
 mod playback;
 mod playlist_folders;
 mod playlist_items;
 mod playlists;
+pub mod podcasts;
 mod recording_evidence;
 mod smart_playlists;
 pub mod smart_shuffle_scheduler;
@@ -134,11 +170,14 @@ mod track_reconciliation;
 mod youtube_audio_downloader;
 mod youtube_audio_journal;
 mod youtube_audio_replacement;
+pub mod youtube_music;
 pub use device_plan_scheduler::{
     DeviceMountIdentity, DevicePlanGeneration, DevicePlanResult, DevicePlanScheduler,
     DevicePlanSnapshot,
 };
-pub use device_sync::{DeviceAnalysisReadiness, DeviceSyncPlanState, MtpDiscoveryResult};
+pub use device_sync::{
+    DeviceAnalysisReadiness, DeviceSyncDisplay, DeviceSyncPlanState, MtpDiscoveryResult,
+};
 pub use device_sync_scheduler::{
     DeviceSyncEvent, DeviceSyncFailure, DeviceSyncRunId, DeviceSyncScheduler,
     DeviceSyncStartOutcome,
@@ -208,6 +247,14 @@ pub enum ApplicationRuntimeError {
     DuplicateConsolidationFailed,
     DuplicateConsolidationSourceMissing,
     LibraryPathUnavailable,
+    /// El modo "no tocar archivos" está activo: la operación habría
+    /// modificado archivos de la biblioteca y no se hizo.
+    FilesReadOnly,
+    /// Sustain300e: el archivo elegido para reemplazar no se pudo leer.
+    ReplacementUnreadable,
+    /// Sustain300e: la duración del archivo elegido no coincide con la de la
+    /// canción (probablemente otra versión).
+    ReplacementDurationMismatch,
     /// A new library folder was asked for that is not a folder on disk:
     /// adopting it would mark every track missing.
     LibraryPathNotAFolder,
@@ -242,12 +289,17 @@ pub enum ApplicationRuntimeError {
     TrackRelocationFailed,
     TrackReplacementAlreadyInLibrary,
     TrackReplacementOutsideLibrary,
+    /// Sustain300e: una conversión solo crea archivos dentro de la biblioteca.
+    VersionSourceOutsideLibrary,
     TrackReplacementUnsupported,
     TrackUnavailable,
     TrackTrashFailed,
 }
 
 pub use youtube_audio_downloader::YoutubeAudioDownloadResult;
+pub use youtube_music::{
+    PlayingYoutubeMusic, YoutubeMusicEntry, YoutubeMusicError, YoutubeMusicSearchKind,
+};
 
 pub use audio_cd_playback::{AudioCdDescription, AudioCdTrack};
 pub use cd_import::{
@@ -334,11 +386,17 @@ pub struct NowPlaying {
 pub enum NowPlayingItem {
     Library(Track),
     AudioCd(AudioCdTrack),
+    Podcast(podcasts::PlayingPodcast),
+    YoutubeMusic(youtube_music::PlayingYoutubeMusic),
 }
 
 impl NowPlayingItem {
     pub fn playable(&self) -> PlayableId {
         match self {
+            Self::Podcast(track) => PlayableId::PodcastEpisode {
+                id: track.episode.id,
+            },
+            Self::YoutubeMusic(track) => PlayableId::YoutubeMusic { id: track.id },
             Self::Library(track) => PlayableId::Library(track.id),
             Self::AudioCd(track) => PlayableId::AudioCdTrack {
                 number: track.number,
@@ -348,6 +406,8 @@ impl NowPlayingItem {
 
     pub fn metadata(&self) -> &TrackMetadata {
         match self {
+            Self::Podcast(track) => &track.metadata,
+            Self::YoutubeMusic(track) => &track.metadata,
             Self::Library(track) => &track.metadata,
             Self::AudioCd(track) => &track.metadata,
         }
@@ -357,12 +417,13 @@ impl NowPlayingItem {
     pub fn library_track(&self) -> Option<&Track> {
         match self {
             Self::Library(track) => Some(track),
-            Self::AudioCd(_) => None,
+            Self::AudioCd(_) | Self::Podcast(_) | Self::YoutubeMusic(_) => None,
         }
     }
 }
 
 pub struct LibraryScanTask {
+    excluded_folders: Vec<PathBuf>,
     library_path: PathBuf,
     existing_tracks: Vec<Track>,
     library_store: Arc<dyn LibraryStore>,
@@ -471,20 +532,36 @@ pub struct LibraryConsolidationSummary {
 }
 
 pub struct ApplicationRuntime {
+    lastfm: Option<lastfm::Service>,
+    sharing_server: Option<sharing::SharingServer>,
     settings: UserSettings,
     settings_store: Option<Box<dyn SettingsStore>>,
     library_store: Option<Arc<dyn LibraryStore>>,
     metadata_service: Option<Arc<dyn MetadataService>>,
     playback_service: Option<Box<dyn PlaybackService>>,
+    // Sustain300e: salida local preservada mientras se emite por Google Cast.
+    local_playback_service: Option<Box<dyn PlaybackService>>,
+    cast_output_device: Option<CastDevice>,
+    playback_event_callback: Option<std::rc::Rc<dyn Fn(PlaybackEvent)>>,
     playback_queue: PlaybackQueue,
+    /// Sustain300e: cola perezosa de iTunes DJ (no hace trabajo hasta abrirse o reproducir).
+    itunes_dj: sustain_domain::ItunesDjQueue,
     // Tracks how much of the currently playing track the listener has
     // actually heard, so we can decide whether to register a play or a
     // skip when the track changes. A paused track retains its session;
     // `None` means no track session remains.
     pub(crate) playback_session: Option<PlaybackSession>,
     next_playback_session_id: u64,
+    playback_started_at: SystemTime,
     pending_play_registrations: VecDeque<playback::PendingPlayRegistration>,
     playback_statistics_notification_id: Option<NotificationId>,
+    // Sustain300e: propias durables; agregados derivados, invalidados por los cambios de biblioteca.
+    explicit_album_ratings: std::collections::HashMap<sustain_domain::AlbumRatingKey, Rating>,
+    album_rating_cache: RefCell<
+        Option<
+            std::collections::HashMap<sustain_domain::AlbumRatingKey, sustain_domain::AlbumRating>,
+        >,
+    >,
     library_tracks: Vec<Track>,
     /// Precomputed normalized search documents, kept in lockstep with
     /// `library_tracks` so per-keystroke search never re-clones or
@@ -549,6 +626,8 @@ pub struct ApplicationRuntime {
     // the runtime so the picker can borrow it without crossing thread
     // boundaries.
     smart_shuffle_scheduler: SmartShuffleScheduler,
+    /// Sustain300e: marca si se agregaron canciones nuevas pendientes de actualizar el grafo Genius.
+    genius_update_pending: bool,
     // Coalescing worker for dry-run device plans. The runtime retains only
     // the newest generation's cache; obsolete results are discarded.
     device_plan_scheduler: DevicePlanScheduler,
@@ -560,12 +639,20 @@ pub struct ApplicationRuntime {
     // thread spawn + progress/result channel; the device manifest is
     // persisted by the runtime when a sync completes.
     device_sync_scheduler: DeviceSyncScheduler,
+    // Sustain300e: el runtime conserva el trabajador Info aunque se cierre su pestaña.
+    ipod_info_worker: Option<(SyncDeviceId, std::thread::JoinHandle<()>)>,
+    device_ejecting: bool,
     // Id of the persistent notification shown while a device sync runs,
     // so progress can update it in place and completion can dismiss it.
     device_sync_notification_id: Option<NotificationId>,
     /// The device being synced, from the moment its run starts until its
     /// outcome is applied.
     syncing_device: Option<SyncDeviceId>,
+    /// Sustain300e: estado mostrado en la pantalla LCD superior (sincronizando o terminado, como iTunes).
+    device_sync_display: Option<DeviceSyncDisplay>,
+    /// Sustain300e: pistas cuyas estadísticas/calificación actualizó `ipod_plays` en el worker,
+    /// para refrescar solo esas en memoria sin bloquear el hilo de GTK.
+    device_sync_updated_tracks: Arc<std::sync::Mutex<Vec<TrackId>>>,
     // Async MTP (Android) discovery. The cheap volume-monitor scan runs on
     // the main thread; the slow per-phone storage + identity-marker probe
     // is handed to a one-shot worker thread, whose resolved devices land in
@@ -593,6 +680,11 @@ pub struct ApplicationRuntime {
     /// task slot until its outcome is applied.
     ripping_disc: Option<DiscIdentity>,
     playing_disc: Option<audio_cd_playback::PlayingDisc>,
+    playing_podcast: Option<podcasts::PlayingPodcast>,
+    youtube_music_tracks: std::collections::HashMap<u64, youtube_music::PlayingYoutubeMusic>,
+    next_youtube_music_id: u64,
+    audiobook_rate: f64,
+    active_song_options: Option<(TrackId, sustain_domain::SongOptions)>,
     cd_lookup_sink: async_channel::Sender<cd_import::CdLookupEvent>,
     cd_lookup_source: async_channel::Receiver<cd_import::CdLookupEvent>,
     /// In-memory copy of the prepared Smart Shuffle index (genre IDF
@@ -787,14 +879,23 @@ impl ApplicationRuntime {
         Self {
             settings,
             settings_store,
+            sharing_server: None,
+            lastfm: None,
             library_store: None,
             metadata_service: None,
             playback_service: None,
+            local_playback_service: None,
+            cast_output_device: None,
+            playback_event_callback: None,
             playback_queue,
+            itunes_dj: sustain_domain::ItunesDjQueue::new(),
             playback_session: None,
             next_playback_session_id: 1,
+            playback_started_at: SystemTime::UNIX_EPOCH,
             pending_play_registrations: VecDeque::new(),
             playback_statistics_notification_id: None,
+            explicit_album_ratings: std::collections::HashMap::new(),
+            album_rating_cache: RefCell::new(None),
             library_tracks: Vec::new(),
             search_index: SearchIndex::new(),
             library_hydration_state: LibraryHydrationState::Ready,
@@ -838,13 +939,18 @@ impl ApplicationRuntime {
             online_notification_id: None,
             online_persistence_error_id: None,
             smart_shuffle_scheduler: SmartShuffleScheduler::new(),
+            genius_update_pending: false,
             device_plan_scheduler: DevicePlanScheduler::new(),
             next_device_plan_generation: 0,
             device_plan_cache: None,
             device_plan_failure_notification_id: None,
             device_sync_scheduler: DeviceSyncScheduler::new(),
+            ipod_info_worker: None,
+            device_ejecting: false,
             device_sync_notification_id: None,
             syncing_device: None,
+            device_sync_display: None,
+            device_sync_updated_tracks: Arc::new(std::sync::Mutex::new(Vec::new())),
             mtp_devices: Vec::new(),
             mtp_discovery_generation: 0,
             mtp_discovery_sink,
@@ -858,6 +964,11 @@ impl ApplicationRuntime {
             cd_metadata_generation: 0,
             ripping_disc: None,
             playing_disc: None,
+            playing_podcast: None,
+            youtube_music_tracks: std::collections::HashMap::new(),
+            next_youtube_music_id: 0,
+            audiobook_rate: 1.0,
+            active_song_options: None,
             cd_lookup_sink,
             cd_lookup_source,
             smart_shuffle_index: None,
@@ -947,6 +1058,10 @@ impl ApplicationRuntime {
         self.smart_playlists = library_store
             .smart_playlists()
             .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+        self.explicit_album_ratings = library_store
+            .album_ratings()
+            .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+        self.album_rating_cache.replace(None);
         self.library_store = Some(library_store);
         self.metadata_service = Some(metadata_service);
         self.library_hydration_state = LibraryHydrationState::Ready;
@@ -956,6 +1071,7 @@ impl ApplicationRuntime {
         // index fields at `None` and the next Smart-enable triggers a
         // background rebuild.
         self.load_smart_shuffle_index_from_store()?;
+        self.restart_sharing();
         Ok(())
     }
 
@@ -996,6 +1112,10 @@ impl ApplicationRuntime {
         self.smart_playlists.clear();
         self.smart_shuffle_index = None;
         self.smart_shuffle_metadata = None;
+        self.explicit_album_ratings = library_store
+            .album_ratings()
+            .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+        self.album_rating_cache.replace(None);
         self.library_store = Some(library_store);
         self.metadata_service = Some(metadata_service);
         self.library_hydration_state = LibraryHydrationState::Pending;
@@ -1044,6 +1164,7 @@ impl ApplicationRuntime {
         self.library_hydration_worker.join_finished();
         match result {
             Ok(snapshot) => {
+                self.album_rating_cache.replace(None);
                 self.library_tracks = snapshot.tracks;
                 self.search_index = snapshot.search_index;
                 self.checked_library_root = snapshot.checked_library_root;
@@ -1077,6 +1198,7 @@ impl ApplicationRuntime {
     pub fn finish_library_hydration_publication(&mut self) {
         if self.library_hydration_state == LibraryHydrationState::Publishing {
             self.library_hydration_state = LibraryHydrationState::Ready;
+            self.restart_sharing();
             if let Some(id) = self.library_hydration_notification_id.take() {
                 self.dismiss_notification(id);
             }
@@ -1857,6 +1979,21 @@ impl ApplicationRuntime {
         self.online_notification_id.is_some()
     }
 
+    /// Sustain300e: indica si el análisis DSP de audio está activo en segundo plano.
+    pub fn is_analysis_running(&self) -> bool {
+        self.analysis_notification_id.is_some()
+    }
+
+    /// Sustain300e: solicita regenerar el grafo de Genius tras agregar música nueva.
+    pub fn request_genius_update(&mut self) {
+        self.genius_update_pending = true;
+    }
+
+    /// Sustain300e: consume la solicitud pendiente de actualizar el grafo de Genius.
+    pub fn take_genius_update_request(&mut self) -> bool {
+        std::mem::take(&mut self.genius_update_pending)
+    }
+
     pub(crate) fn online_scheduler(&self) -> Option<&online_scheduler::OnlineScheduler> {
         self.online_scheduler.as_ref()
     }
@@ -1879,12 +2016,76 @@ impl ApplicationRuntime {
         &self.settings
     }
 
+    // Sustain300e: el trabajador de podcasts comparte la base, nunca el hilo GTK.
+    pub fn podcast_library_store(&self) -> Option<Arc<dyn LibraryStore>> {
+        self.library_store.clone()
+    }
+
+    /// Sustain300e: el editor múltiple exige una copia durable antes de escribir.
+    pub fn backup_before_batch_edit(&self) -> ApplicationRuntimeResult<PathBuf> {
+        self.library_store
+            .as_ref()
+            .ok_or(ApplicationRuntimeError::LibraryStoreFailed)?
+            .backup_before_batch_edit()
+            .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)
+    }
+
     pub fn metadata_service(&self) -> Option<Arc<dyn MetadataService>> {
         self.metadata_service.clone()
     }
 
+    pub fn album_rating(&self, metadata: &TrackMetadata) -> sustain_domain::AlbumRating {
+        let mut cache = self.album_rating_cache.borrow_mut();
+        let ratings = cache.get_or_insert_with(|| {
+            sustain_domain::album_ratings(&self.library_tracks, &self.explicit_album_ratings)
+        });
+        ratings
+            .get(&sustain_domain::AlbumRatingKey::from_metadata(metadata))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    // Sustain300e: solo notifica los álbumes cuyo valor efectivo cambió.
+    fn album_ratings_snapshot(&self) -> std::collections::HashMap<AlbumRatingKey, AlbumRating> {
+        self.album_rating_cache
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                sustain_domain::album_ratings(&self.library_tracks, &self.explicit_album_ratings)
+            })
+            .clone()
+    }
+
+    fn publish_album_rating_changes(
+        &mut self,
+        previous: &std::collections::HashMap<AlbumRatingKey, AlbumRating>,
+    ) {
+        let current =
+            sustain_domain::album_ratings(&self.library_tracks, &self.explicit_album_ratings);
+        let changed: HashSet<_> = current
+            .iter()
+            .filter(|(key, value)| previous.get(key).copied().unwrap_or_default() != **value)
+            .map(|(key, _)| key)
+            .collect();
+        let ids: Vec<_> = self
+            .library_tracks
+            .iter()
+            .filter(|track| changed.contains(&AlbumRatingKey::from_metadata(&track.metadata)))
+            .map(|track| track.id)
+            .collect();
+        self.album_rating_cache.replace(Some(current));
+        for id in ids {
+            self.record_track_change(id, TrackChange::fields(TrackFields::ALBUM_RATING));
+        }
+    }
+
     pub fn library_tracks(&self) -> &[Track] {
         &self.library_tracks
+    }
+
+    /// Sustain300e: devuelve una referencia compartida al almacén SQLite para
+    /// consultas pesadas en hilo aparte (p. ej. vista de Estadísticas).
+    pub fn library_store_arc(&self) -> Option<Arc<dyn LibraryStore>> {
+        self.library_store.clone()
     }
 
     /// Every distinct, non-empty genre currently in the library, in sort
@@ -1914,6 +2115,44 @@ impl ApplicationRuntime {
     pub fn distinct_artists(&self) -> Vec<String> {
         let artists = self.library_tracks.iter().filter_map(track_artist_name);
         owned(Spellings::of(artists).distinct())
+    }
+
+    /// Sustain300e: lista ordenada de álbumes distintos (álbum + artista del álbum) para
+    /// la pestaña Música del iPod, deduplicada por grafía normalizada.
+    pub fn distinct_albums(&self) -> Vec<DeviceAlbumSelection> {
+        let mut by_key: std::collections::HashMap<
+            (CollationKey, CollationKey),
+            std::collections::HashMap<(String, String), usize>,
+        > = std::collections::HashMap::new();
+        for track in &self.library_tracks {
+            let Some(sel) = track_album_selection(&track.metadata) else {
+                continue;
+            };
+            let key = (
+                CollationKey::new(&sel.album),
+                CollationKey::new(&sel.artist),
+            );
+            *by_key
+                .entry(key)
+                .or_default()
+                .entry((sel.album, sel.artist))
+                .or_insert(0) += 1;
+        }
+        let mut items: Vec<(CollationKey, CollationKey, DeviceAlbumSelection)> = by_key
+            .into_iter()
+            .filter_map(|((album_key, artist_key), counts)| {
+                let ((album, artist), _) = counts
+                    .into_iter()
+                    .max_by(|(a, ca), (b, cb)| ca.cmp(cb).then_with(|| b.cmp(a)))?;
+                Some((
+                    album_key,
+                    artist_key,
+                    DeviceAlbumSelection { album, artist },
+                ))
+            })
+            .collect();
+        items.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        items.into_iter().map(|(_, _, sel)| sel).collect()
     }
 
     /// Look up a single in-memory library track by id. `library_tracks` is
@@ -1947,10 +2186,21 @@ impl ApplicationRuntime {
     /// views can silently drift from `library_tracks`.
     fn store_library_track(&mut self, index: usize, track: Track) {
         let change = TrackChange::fields(TrackFields::between(&self.library_tracks[index], &track));
+        let album_changed = change.fields.intersects(
+            TrackFields::RATING
+                .union(TrackFields::ARTIST)
+                .union(TrackFields::ALBUM_ARTIST)
+                .union(TrackFields::ALBUM)
+                .union(TrackFields::COMPILATION),
+        );
+        let previous_ratings = album_changed.then(|| self.album_ratings_snapshot());
         self.search_index.insert(&track);
         let track_id = track.id;
         self.library_tracks[index] = track;
         self.record_track_change(track_id, change);
+        if let Some(previous) = previous_ratings {
+            self.publish_album_rating_changes(&previous);
+        }
     }
 
     /// Add `tracks`, committed to the store, keeping `library_tracks`
@@ -1970,7 +2220,9 @@ impl ApplicationRuntime {
             self.search_index.insert(track);
         }
         let track_ids = joined.iter().map(|track| track.id).collect::<Vec<_>>();
+        let previous_ratings = self.album_ratings_snapshot();
         self.library_tracks.extend(joined);
+        self.publish_album_rating_changes(&previous_ratings);
         self.library_tracks.sort_by_key(|track| track.id);
         for track_id in track_ids {
             self.record_track_change(track_id, TrackChange::EVERYTHING);
@@ -1982,8 +2234,10 @@ impl ApplicationRuntime {
     /// store: the entries that stay keep their positions. Record it for
     /// the views.
     fn remove_library_tracks(&mut self, removed: &HashSet<TrackId>) {
+        let previous_ratings = self.album_ratings_snapshot();
         self.library_tracks
             .retain(|track| !removed.contains(&track.id));
+        self.publish_album_rating_changes(&previous_ratings);
         for track_id in removed {
             self.search_index.remove(*track_id);
             self.record_track_change(*track_id, TrackChange::EVERYTHING);
@@ -2006,12 +2260,15 @@ impl ApplicationRuntime {
     /// read reads back unchanged afterwards — so only comparing the two
     /// versions publishes them.
     fn adopt_library_tracks(&mut self, tracks: Vec<Track>) {
+        let previous_ratings = self.album_ratings_snapshot();
         let previous = std::mem::replace(&mut self.library_tracks, tracks);
         self.rebuild_search_index();
         let changes = library_changes::library_track_changes(&previous, &self.library_tracks);
         for (track_id, change) in changes {
             self.record_track_change(track_id, change);
         }
+        self.publish_album_rating_changes(&previous_ratings);
+        self.refresh_sharing_catalogue();
     }
 
     /// Adopt `playlists` as the regular playlists, recording each whose
@@ -2285,6 +2542,7 @@ impl ApplicationRuntime {
     /// Every committed library change recorded since the last take, merged
     /// per track.
     pub fn take_library_changes(&mut self) -> LibraryChanges {
+        self.refresh_sharing_catalogue();
         self.library_changes.take()
     }
 
@@ -2423,6 +2681,18 @@ impl ApplicationRuntime {
         }
     }
 
+    // Sustain300e: estado real del reproductor para controles remotos.
+    pub fn playback_volume(&self) -> VolumePercent {
+        self.playback_service
+            .as_deref()
+            .map(PlaybackService::volume)
+            .unwrap_or(self.settings.playback.volume)
+    }
+
+    pub fn playback_queue_source(&self) -> &PlaybackQueueSource {
+        self.playback_queue.source()
+    }
+
     pub fn playback_options(&self) -> PlaybackOptions {
         self.playback_queue.options()
     }
@@ -2453,6 +2723,14 @@ impl ApplicationRuntime {
     pub fn now_playing(&self) -> NowPlaying {
         let state = self.playback_state();
         let item = state.playable().and_then(|playable| match playable {
+            PlayableId::PodcastEpisode { id } => self
+                .podcast_episode(id)
+                .cloned()
+                .map(NowPlayingItem::Podcast),
+            PlayableId::YoutubeMusic { id } => self
+                .youtube_music_track(id)
+                .cloned()
+                .map(NowPlayingItem::YoutubeMusic),
             PlayableId::Library(track_id) => self
                 .library_track(track_id)
                 .cloned()
@@ -2821,11 +3099,9 @@ impl ApplicationRuntime {
         let Some(smart_playlist) = self.smart_playlist(smart_playlist_id) else {
             return Vec::new();
         };
-        matching_tracks(
-            &self.library_tracks,
-            &smart_playlist.rules,
-            self.clock.as_ref(),
-        )
+        SmartPlaylistMatcher::new(&smart_playlist.rules, self.clock.as_ref())
+            .with_media_kind(|track| self.smart_media_kind(track))
+            .select(&self.library_tracks)
     }
 
     /// The tracks a smart playlist selects now, and the earliest instant
@@ -2843,7 +3119,8 @@ impl ApplicationRuntime {
                 changes_at: None,
             };
         };
-        let matcher = SmartPlaylistMatcher::new(&smart_playlist.rules, self.clock.as_ref());
+        let matcher = SmartPlaylistMatcher::new(&smart_playlist.rules, self.clock.as_ref())
+            .with_media_kind(|track| self.smart_media_kind(track));
         SmartPlaylistSelection {
             tracks: matcher.select(&self.library_tracks),
             changes_at: matcher.selection_changes_at(&self.library_tracks),
@@ -2883,7 +3160,8 @@ impl ApplicationRuntime {
                 changes_at: None,
             };
         };
-        let matcher = SmartPlaylistMatcher::new(&smart_playlist.rules, self.clock.as_ref());
+        let matcher = SmartPlaylistMatcher::new(&smart_playlist.rules, self.clock.as_ref())
+            .with_media_kind(|track| self.smart_media_kind(track));
         // Limit-based: a per-track check cannot capture the eviction
         // effect, so admit we don't know and let the caller rebuild.
         let limited = smart_playlist.rules.limit.is_some();
@@ -3046,6 +3324,10 @@ impl ApplicationRuntime {
             );
             return RunDecision::AlreadyComplete;
         }
+        // Sustain300e: una petici?n manual no espera el mantenimiento de arranque.
+        if self.analysis_scheduler.is_none() && self.start_analysis_scheduler().is_err() {
+            return RunDecision::SchedulerUnavailable;
+        }
         let Some(scheduler) = self.analysis_scheduler.as_ref() else {
             return RunDecision::SchedulerUnavailable;
         };
@@ -3079,6 +3361,10 @@ impl ApplicationRuntime {
             return RunDecision::TargetEmpty;
         }
         let capabilities = request.capabilities();
+        // Sustain300e: iniciar bajo demanda durante los dos minutos de gracia.
+        if self.online_scheduler.is_none() && self.start_online_scheduler().is_err() {
+            return RunDecision::SchedulerUnavailable;
+        }
         let Some(scheduler) = self.online_scheduler.as_ref() else {
             return RunDecision::SchedulerUnavailable;
         };
@@ -3371,6 +3657,30 @@ impl Default for ApplicationRuntime {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Sustain300e: clave de álbum (nombre del álbum + artista del álbum) usada en la selección de iPod.
+pub(crate) fn track_album_selection(metadata: &TrackMetadata) -> Option<DeviceAlbumSelection> {
+    let album = metadata.album.as_deref()?.trim();
+    if album.is_empty() {
+        return None;
+    }
+    let artist = metadata
+        .album_artist
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if metadata.compilation.unwrap_or(false) {
+                ""
+            } else {
+                metadata.artist.as_deref().map(str::trim).unwrap_or("")
+            }
+        });
+    Some(DeviceAlbumSelection {
+        album: album.to_owned(),
+        artist: artist.to_owned(),
+    })
 }
 
 #[cfg(test)]

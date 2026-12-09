@@ -29,13 +29,18 @@ use std::cell::{Cell, RefCell};
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gdk, glib, graphene, pango};
+use gtk::{gdk, glib, graphene, gsk, pango};
 
 /// Space between a text and the cell's edges.
 const TEXT_MARGIN: i32 = 8;
 
 /// Characters a text cell is always wide enough for.
 const MIN_TEXT_CHARS: i32 = 3;
+
+/// Sustain300e: geometría de la insignia «E» / «C» junto al nombre, estilo iTunes.
+const BADGE_GAP: i32 = 6;
+const BADGE_SIZE: i32 = 15;
+const BADGE_RADIUS: f32 = 3.0;
 
 mod imp {
     use super::*;
@@ -52,6 +57,8 @@ mod imp {
         /// with the cell's font and display, and the layout follows every
         /// change of that context.
         pub(super) layout: RefCell<Option<pango::Layout>>,
+        /// Sustain300e: insignia opcional («E» / «C») dibujada junto al texto.
+        pub(super) badge: Cell<Option<&'static str>>,
         pub(super) banded: Cell<bool>,
     }
 
@@ -169,6 +176,18 @@ impl TableCell {
         if self.imp().banded.replace(banded) != banded {
             self.queue_draw();
         }
+    }
+
+    /// Sustain300e: asigna o limpia la insignia («E» / «C») junto al texto.
+    pub(crate) fn set_badge(&self, badge: Option<&'static str>) {
+        if self.imp().badge.replace(badge) != badge {
+            self.queue_draw();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn badge(&self) -> Option<&'static str> {
+        self.imp().badge.get()
     }
 
     #[cfg(test)]
@@ -293,10 +312,17 @@ impl TableCell {
             return;
         };
         let text = imp.text.borrow();
+        let badge = imp.badge.get();
         let text_width = self.width() - 2 * TEXT_MARGIN;
         if text.is_empty() || text_width <= 0 {
             return;
         }
+        let show_badge = badge.is_some() && text_width > BADGE_GAP + BADGE_SIZE;
+        let max_text_width = if show_badge {
+            text_width - BADGE_GAP - BADGE_SIZE
+        } else {
+            text_width
+        };
 
         let mut layout_slot = imp.layout.borrow_mut();
         let layout = layout_slot.get_or_insert_with(|| {
@@ -306,10 +332,11 @@ impl TableCell {
             layout.set_single_paragraph_mode(true);
             layout
         });
-        layout.set_width(text_width * pango::SCALE);
+        layout.set_width(max_text_width * pango::SCALE);
         layout.set_alignment(text_alignment(xalign, self.direction()));
         let (_, logical) = layout.pixel_extents();
         let y = ((self.height() - logical.height()) / 2).max(0);
+        let fg = self.color();
 
         snapshot.push_clip(&graphene::Rect::new(
             0.0,
@@ -319,8 +346,53 @@ impl TableCell {
         ));
         snapshot.save();
         snapshot.translate(&graphene::Point::new(TEXT_MARGIN as f32, y as f32));
-        snapshot.append_layout(layout, &self.color());
+        snapshot.append_layout(layout, &fg);
         snapshot.restore();
+
+        if let Some(letter) = badge.filter(|_| show_badge) {
+            let drawn_width = logical.width().min(max_text_width);
+            let badge_x = if self.direction() == gtk::TextDirection::Rtl {
+                (self.width() - TEXT_MARGIN - drawn_width - BADGE_GAP - BADGE_SIZE).max(TEXT_MARGIN)
+            } else {
+                TEXT_MARGIN + drawn_width + BADGE_GAP
+            };
+            let badge_y = ((self.height() - BADGE_SIZE) / 2).max(0);
+            let rect = graphene::Rect::new(
+                badge_x as f32,
+                badge_y as f32,
+                BADGE_SIZE as f32,
+                BADGE_SIZE as f32,
+            );
+            let bg = gdk::RGBA::new(fg.red(), fg.green(), fg.blue(), fg.alpha() * 0.20);
+            snapshot.push_rounded_clip(&gsk::RoundedRect::from_rect(rect, BADGE_RADIUS));
+            snapshot.append_color(&bg, &rect);
+            snapshot.pop();
+
+            let badge_layout = pango::Layout::new(&self.pango_context());
+            let mut font = self.pango_context().font_description().unwrap_or_default();
+            let base_size = if font.size() > 0 {
+                font.size()
+            } else {
+                11 * pango::SCALE
+            };
+            font.set_size(
+                ((base_size as f64) * 0.72)
+                    .round()
+                    .max((7 * pango::SCALE) as f64) as i32,
+            );
+            font.set_weight(pango::Weight::Bold);
+            badge_layout.set_font_description(Some(&font));
+            badge_layout.set_text(letter);
+            let (_, badge_logical) = badge_layout.pixel_extents();
+            let letter_x = badge_x as f32 + (BADGE_SIZE - badge_logical.width()) as f32 / 2.0;
+            let letter_y = badge_y as f32 + (BADGE_SIZE - badge_logical.height()) as f32 / 2.0;
+            let letter_color = gdk::RGBA::new(fg.red(), fg.green(), fg.blue(), fg.alpha() * 0.85);
+            snapshot.save();
+            snapshot.translate(&graphene::Point::new(letter_x, letter_y));
+            snapshot.append_layout(&badge_layout, &letter_color);
+            snapshot.restore();
+        }
+
         snapshot.pop();
     }
 }
@@ -384,6 +456,21 @@ mod tests {
 
             assert!(cell.first_child().is_none());
             assert_eq!(cell.text(), "Title");
+        });
+    }
+
+    #[test]
+    fn badge_sets_and_clears() {
+        crate::test_support::with_gtk(|| {
+            let list_item = glib::Object::new::<gtk::ListItem>();
+            let cell = TableCell::with_text(&list_item, 0.0);
+            assert_eq!(cell.badge(), None);
+            cell.set_badge(Some("E"));
+            assert_eq!(cell.badge(), Some("E"));
+            cell.set_badge(Some("C"));
+            assert_eq!(cell.badge(), Some("C"));
+            cell.set_badge(None);
+            assert_eq!(cell.badge(), None);
         });
     }
 }

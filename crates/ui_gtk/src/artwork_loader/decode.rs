@@ -52,6 +52,8 @@ impl DecodedArtwork {
 pub(super) enum ArtworkVariant {
     /// Small grid / now-playing cover ([`TILE_TEXTURE_MAX_SIDE`]).
     Tile,
+    // Sustain300e: miniatura de artista, sin subir texturas grandes.
+    Thumbnail,
     /// Large panel / overlay cover ([`DETAIL_TEXTURE_MAX_SIDE`]).
     Detail,
 }
@@ -61,6 +63,7 @@ impl ArtworkVariant {
     const fn max_side(self) -> i32 {
         match self {
             Self::Tile => TILE_TEXTURE_MAX_SIDE,
+            Self::Thumbnail => 40,
             Self::Detail => DETAIL_TEXTURE_MAX_SIDE,
         }
     }
@@ -104,6 +107,7 @@ impl ArtworkLoad {
 pub(crate) struct PrimedArtwork {
     pub(super) tile: ArtworkLoad,
     pub(super) detail: ArtworkLoad,
+    pub(super) thumbnail: Box<ArtworkLoad>,
 }
 
 impl PrimedArtwork {
@@ -141,6 +145,9 @@ impl PrimedArtwork {
             let primed = Self {
                 tile: ArtworkLoad::Settled(decoded.at(ArtworkVariant::Tile).artwork()),
                 detail: ArtworkLoad::Settled(decoded.at(ArtworkVariant::Detail).artwork()),
+                thumbnail: Box::new(ArtworkLoad::Settled(
+                    decoded.at(ArtworkVariant::Thumbnail).artwork(),
+                )),
             };
             return (primed, preview);
         }
@@ -153,6 +160,7 @@ impl PrimedArtwork {
             Err(_) => Self {
                 tile: ArtworkLoad::Failed,
                 detail: ArtworkLoad::Failed,
+                thumbnail: Box::new(ArtworkLoad::Failed),
             },
         };
         (primed, None)
@@ -162,6 +170,7 @@ impl PrimedArtwork {
         Self {
             tile: ArtworkLoad::Settled(decoded.clone()),
             detail: ArtworkLoad::Settled(decoded.clone()),
+            thumbnail: Box::new(ArtworkLoad::Settled(decoded.clone())),
         }
     }
 }
@@ -181,6 +190,7 @@ pub(super) fn decode_artwork_record(
     let png = decoded.texture_pixbuf.as_ref().and_then(pixbuf_png_bytes);
     let (tile_png, detail_png) = match variant {
         ArtworkVariant::Tile => (png, None),
+        ArtworkVariant::Thumbnail => (None, None),
         ArtworkVariant::Detail => (None, png),
     };
     Some(DecodedArtworkRecord {
@@ -260,7 +270,7 @@ impl VariantDecode {
     fn artwork(&self) -> DecodedArtwork {
         let texture = self.texture_pixbuf.as_ref().map(gdk::Texture::for_pixbuf);
         let (tile_texture, detail_texture) = match self.variant {
-            ArtworkVariant::Tile => (texture, None),
+            ArtworkVariant::Tile | ArtworkVariant::Thumbnail => (texture, None),
             ArtworkVariant::Detail => (None, texture),
         };
         DecodedArtwork {
@@ -428,6 +438,12 @@ pub(super) fn rgb_from_cache_columns(
     Ok(Some(RgbColorComponents { red, green, blue }))
 }
 
+// Sustain300e: decodifica el PNG existente directamente a 40 px en el trabajador.
+pub(super) fn thumbnail_from_png(bytes: &[u8]) -> Option<gdk::Texture> {
+    let pixbuf = pixbuf_from_bytes_at_scale(bytes.to_vec(), 40, 40)?;
+    Some(gdk::Texture::for_pixbuf(&pixbuf))
+}
+
 #[cfg(test)]
 mod tests {
     use gtk::gdk_pixbuf;
@@ -454,6 +470,25 @@ mod tests {
             .expect("a detail cover");
         assert_eq!((tile.width(), tile.height()), (132, 132));
         assert_eq!((detail.width(), detail.height()), (396, 396));
+    }
+
+    #[test]
+    fn artist_thumbnail_is_40_pixels_without_large_texture_or_disk_payload() {
+        let pixbuf = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, 800, 800)
+            .expect("imagen de prueba");
+        pixbuf.fill(0x3366_99ff);
+        let bytes = pixbuf
+            .save_to_bufferv("png", &[])
+            .expect("portada de prueba");
+        let record =
+            super::decode_artwork_record(Some(bytes.clone()), super::ArtworkVariant::Thumbnail)
+                .expect("portada de prueba");
+        let texture = record.artwork.tile_texture.expect("portada de prueba");
+        assert_eq!((texture.width(), texture.height()), (40, 40));
+        assert!(record.artwork.detail_texture.is_none());
+        assert!(record.cache_entry.tile_png.is_none());
+        let cached = super::thumbnail_from_png(&bytes).expect("portada de prueba");
+        assert_eq!((cached.width(), cached.height()), (40, 40));
     }
 
     #[test]

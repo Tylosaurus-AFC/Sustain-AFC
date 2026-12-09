@@ -12,15 +12,15 @@ use super::{HELPER_MAX_WIDTH_CHARS, HELPER_MIN_WIDTH_CHARS};
 /// Themed application icon, registered by `install_app_icon` in
 /// `main_window.rs`. Matches the desktop/MPRIS identity so the About
 /// pane shows the same artwork the user sees in their app launcher.
-const APP_ICON_NAME: &str = "io.github.open_sustain.sustain";
+const APP_ICON_NAME: &str = sustain_domain::identity::APP_ID;
 /// Logical pixels. The icon is a scalable SVG in the hicolor theme
 /// (`data/icons/hicolor/scalable/apps`), rendered at this size times the
 /// display scale factor, so it stays crisp on HiDPI screens.
 const APP_ICON_SIZE: i32 = 96;
 
 /// The user documentation site, built from `docs/` (see `docs/book.toml`).
-const DOCUMENTATION_URL: &str = "https://open-sustain.github.io/sustain/docs/";
-const ISSUES_URL: &str = "https://github.com/open-sustain/sustain/issues";
+const DOCUMENTATION_URL: &str = "https://tylosaurus-afc.github.io/Sustain-AFC/docs/es/";
+const ISSUES_URL: &str = "https://github.com/Tylosaurus-AFC/Sustain-AFC/issues";
 
 pub(super) fn build(database_path: &Path) -> gtk::Widget {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -35,7 +35,7 @@ pub(super) fn build(database_path: &Path) -> gtk::Widget {
     icon.add_css_class("about-app-icon");
     content.append(&icon);
 
-    let name = gtk::Label::new(Some("Sustain"));
+    let name = gtk::Label::new(Some(sustain_domain::identity::APP_NAME));
     name.set_halign(gtk::Align::Center);
     name.add_css_class("about-app-name");
     content.append(&name);

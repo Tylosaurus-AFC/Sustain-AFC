@@ -10,8 +10,22 @@ use crate::{
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum ApplicationCommand {
     Playback(PlaybackCommand),
+    SetTracksChecked {
+        track_ids: Vec<TrackId>,
+        checked: bool,
+    },
+    SetDeviceCheckedOnly {
+        device_id: SyncDeviceId,
+        checked_only: bool,
+    },
+    // Sustain300e: None restaura la valoración calculada.
+    SetAlbumRating {
+        track_id: TrackId,
+        rating: Option<Rating>,
+    },
     SetRating {
         track_id: TrackId,
         rating: Rating,
@@ -128,6 +142,13 @@ pub enum ApplicationCommand {
     ReplaceTrackAudioFromYoutube {
         track_id: TrackId,
         url: String,
+    },
+    /// Sustain300e: reemplazar el archivo de una canción por otro que eligió
+    /// el usuario (p. ej. el FLAC comprado de un MP3 de 128 kbps), sin
+    /// cambiar su identidad en la biblioteca. El archivo viejo se borra.
+    ReplaceTrackAudioFromFile {
+        track_id: TrackId,
+        path: PathBuf,
     },
     ConsolidateDuplicateTracks(DuplicateConsolidationRequest),
     /// Merge each previewed group the audio verified as one recording, one

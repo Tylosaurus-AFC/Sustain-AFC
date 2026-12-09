@@ -5,10 +5,12 @@ use std::{cell::RefCell, rc::Rc};
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use sustain_app_runtime::{PlaylistFolderId, PlaylistId, PlaylistItem, SmartPlaylistId, TrackId};
+use sustain_app_runtime::{
+    ConnectedDevice, PlaylistFolderId, PlaylistId, PlaylistItem, SmartPlaylistId, TrackId,
+};
 
 use super::model::bound_playlist_item;
-use super::{MoveCallbackHolder, TracksDropCallbackHolder};
+use super::{DeviceDropCallbackHolder, MoveCallbackHolder, TracksDropCallbackHolder};
 
 pub(super) type SharedDropIndicator = Rc<RefCell<Option<gtk::Widget>>>;
 
@@ -214,7 +216,7 @@ fn drag_payload(item: PlaylistItem) -> String {
     }
 }
 
-fn parse_drag_payload(text: &str) -> Option<PlaylistItem> {
+pub(crate) fn parse_drag_payload(text: &str) -> Option<PlaylistItem> {
     let (kind, id_str) = text.split_once(':')?;
     let id = id_str.parse::<i64>().ok()?;
     match kind {
@@ -245,6 +247,63 @@ pub(crate) fn parse_tracks_payload(text: &str) -> Option<Vec<TrackId>> {
         .collect();
     let ids = ids?;
     if ids.is_empty() { None } else { Some(ids) }
+}
+
+/// Sustain300e: permite soltar canciones o listas sobre un dispositivo en la barra lateral
+/// (también con el dedo en pantalla táctil, vía GTK DropTarget).
+pub(super) fn attach_device_drop_target(
+    row: &gtk::Widget,
+    device: ConnectedDevice,
+    on_drop: DeviceDropCallbackHolder,
+    current_indicator: SharedDropIndicator,
+) {
+    let drop_target = gtk::DropTarget::new(
+        glib::Type::STRING,
+        gdk::DragAction::COPY | gdk::DragAction::MOVE,
+    );
+    drop_target.set_preload(true);
+
+    let indicator_for_motion = current_indicator.clone();
+    drop_target.connect_motion(move |target, _x, _y| {
+        let Some(row) = target.widget() else {
+            return gdk::DragAction::empty();
+        };
+        match peek_drag_kind(target) {
+            Some(DragKind::Tracks | DragKind::PlaylistItem) => {
+                set_drop_indicator(&row, DropPosition::Into, &indicator_for_motion);
+                gdk::DragAction::COPY
+            }
+            None => {
+                clear_drop_indicator(&row, &indicator_for_motion);
+                gdk::DragAction::empty()
+            }
+        }
+    });
+
+    let indicator_for_leave = current_indicator.clone();
+    drop_target.connect_leave(move |target| {
+        if let Some(row) = target.widget() {
+            clear_drop_indicator(&row, &indicator_for_leave);
+        }
+    });
+
+    drop_target.connect_drop(move |target, value, _x, _y| {
+        if let Some(row) = target.widget() {
+            clear_drop_indicator(&row, &current_indicator);
+        }
+        let Ok(text) = value.get::<String>() else {
+            return false;
+        };
+        if classify_drag_payload(&text).is_none() {
+            return false;
+        }
+        if let Some(callback) = on_drop.borrow().as_ref() {
+            callback(device.clone(), text);
+            return true;
+        }
+        false
+    });
+    row.add_controller(drop_target);
 }
 
 #[cfg(test)]

@@ -9,9 +9,12 @@ use sustain_i18n::{gettext, tr_format};
 
 use super::{ApplicationCommand, ApplicationRuntimeError, SharedRuntime};
 
+type RemoteChanged = Rc<std::cell::RefCell<Option<Rc<dyn Fn(bool)>>>>;
+
 #[derive(Clone)]
 pub(crate) struct UiCommandController {
     runtime: SharedRuntime,
+    remote_changed: RemoteChanged,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -23,7 +26,15 @@ pub(crate) struct CommandBatchResult {
 
 impl UiCommandController {
     pub(crate) fn new(runtime: SharedRuntime) -> Self {
-        Self { runtime }
+        Self {
+            runtime,
+            remote_changed: Rc::default(),
+        }
+    }
+
+    // Sustain300e: avisos por eventos, sin un sondeo de listas u opciones.
+    pub(crate) fn set_remote_changed(&self, callback: Rc<dyn Fn(bool)>) {
+        self.remote_changed.replace(Some(callback));
     }
 
     pub(crate) fn runtime(&self) -> SharedRuntime {
@@ -45,7 +56,20 @@ impl UiCommandController {
         &self,
         command: ApplicationCommand,
     ) -> Result<(), ApplicationRuntimeError> {
-        self.runtime.borrow_mut().handle_command(command)
+        let catalog_changed = !matches!(
+            &command,
+            ApplicationCommand::Playback(
+                sustain_app_runtime::PlaybackCommand::SetVolume(_)
+                    | sustain_app_runtime::PlaybackCommand::Seek(_)
+            )
+        );
+        let result = self.runtime.borrow_mut().handle_command(command);
+        if result.is_ok()
+            && let Some(callback) = self.remote_changed.borrow().as_ref()
+        {
+            callback(catalog_changed);
+        }
+        result
     }
 
     pub(crate) fn dispatch_succeeded(&self, command: ApplicationCommand) -> bool {
@@ -88,6 +112,12 @@ impl UiCommandController {
                     }
                 }
             }
+        }
+
+        if result.succeeded > 0
+            && let Some(callback) = self.remote_changed.borrow().as_ref()
+        {
+            callback(true);
         }
 
         match (result.succeeded, result.failed, result.first_error.as_ref()) {

@@ -52,6 +52,7 @@ mod imp {
     #[derive(Default)]
     pub struct RatingStars {
         pub(super) stars: Cell<u8>,
+        pub(super) album_rating: Cell<Option<sustain_app_runtime::AlbumRating>>,
         /// The star a primary press went down on, until its release.
         pub(super) pressed_star: Cell<Option<u8>>,
     }
@@ -168,6 +169,18 @@ impl RatingStars {
         Rating::new(self.imp().stars.get()).unwrap_or_else(Rating::unrated)
     }
 
+    pub(crate) fn set_album_rating(&self, rating: sustain_app_runtime::AlbumRating) {
+        self.imp().album_rating.set(Some(rating));
+        self.imp().stars.set(if rating.explicit {
+            rating.half_stars / 2
+        } else {
+            0
+        });
+        self.announce_rating();
+        self.queue_resize();
+        self.queue_draw();
+    }
+
     pub(crate) fn set_rating(&self, rating: Rating) {
         if self.imp().stars.replace(rating.stars()) != rating.stars() {
             self.announce_rating();
@@ -177,6 +190,15 @@ impl RatingStars {
 
     /// Publish the shown rating as the slider's accessible value.
     fn announce_rating(&self) {
+        if let Some(rating) = self.imp().album_rating.get() {
+            let value = f64::from(rating.half_stars) / 2.;
+            let text = tr_format!(gettext("Album Rating: {stars}"), stars = value);
+            self.update_property(&[
+                gtk::accessible::Property::ValueNow(value),
+                gtk::accessible::Property::ValueText(&text),
+            ]);
+            return;
+        }
         let stars = self.imp().stars.get();
         let text = if stars == 0 {
             gettext("Unrated")
@@ -268,10 +290,13 @@ impl RatingStars {
     }
 
     fn star_slot_width(&self) -> i32 {
-        self.star_layout(FILLED_STAR)
-            .pixel_size()
-            .0
-            .max(MIN_STAR_SLOT_WIDTH)
+        self.star_layout(FILLED_STAR).pixel_size().0.max(
+            if self.imp().album_rating.get().is_some() {
+                24
+            } else {
+                MIN_STAR_SLOT_WIDTH
+            },
+        )
     }
 
     fn star_layout(&self, glyph: &str) -> gtk::pango::Layout {
@@ -282,12 +307,17 @@ impl RatingStars {
         let filled = self.star_layout(FILLED_STAR);
         let empty = self.star_layout(EMPTY_STAR);
         let slot_width = self.star_slot_width();
-        let filled_color = self.color();
+        let mut filled_color = self.color();
+        let album = self.imp().album_rating.get();
+        if album.is_some_and(|rating| !rating.explicit) {
+            filled_color.set_alpha(filled_color.alpha() * 0.6);
+        }
         let empty_color = filled_color.with_alpha(filled_color.alpha() * EMPTY_STAR_OPACITY);
-        let rating = self.imp().stars.get();
+        let half_stars = album.map_or(self.imp().stars.get() * 2, |rating| rating.half_stars);
 
         for star in 1..=Rating::MAX_STARS {
-            let (layout, color) = if star <= rating {
+            let level = half_stars.saturating_sub((star - 1) * 2).min(2);
+            let (layout, color) = if level == 2 {
                 (&filled, &filled_color)
             } else {
                 (&empty, &empty_color)
@@ -299,6 +329,16 @@ impl RatingStars {
             snapshot.save();
             snapshot.translate(&graphene::Point::new(x as f32, y as f32));
             snapshot.append_layout(layout, color);
+            if level == 1 {
+                snapshot.push_clip(&graphene::Rect::new(
+                    0.,
+                    0.,
+                    glyph_width as f32 / 2.,
+                    glyph_height as f32,
+                ));
+                snapshot.append_layout(&filled, &filled_color);
+                snapshot.pop();
+            }
             snapshot.restore();
         }
     }
@@ -389,6 +429,25 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+
+    #[test]
+    fn album_rating_calculated_click_sets_and_explicit_click_clears() {
+        crate::test_support::with_gtk(|| {
+            let stars = RatingStars::new();
+            stars.set_album_rating(sustain_app_runtime::AlbumRating {
+                half_stars: 7,
+                explicit: false,
+            });
+            assert_eq!(stars.star_slot_width(), 24);
+            assert_eq!(rating_after_click(stars.rating().stars(), 4), 4);
+            stars.set_album_rating(sustain_app_runtime::AlbumRating {
+                half_stars: 8,
+                explicit: true,
+            });
+            assert_eq!(rating_after_click(stars.rating().stars(), 4), 0);
+            assert_eq!(rating_after_click(stars.rating().stars(), 3), 3);
+        });
+    }
 
     #[test]
     fn stepping_stays_between_unrated_and_the_maximum() {

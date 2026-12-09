@@ -198,7 +198,7 @@ fn install_palette_provider(widget: &impl IsA<gtk::Widget>, palette: Option<Artw
     gtk::style_context_add_provider_for_display(
         &display,
         &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 2,
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 2,
     );
 
     let provider_for_destroy = provider.clone();

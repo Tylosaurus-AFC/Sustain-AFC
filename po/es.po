@@ -153,7 +153,7 @@ msgstr "Añadir a lista de reproducción…"
 #: crates/ui_gtk/src/track_context.rs:251
 #, rust-format
 msgid "Add to Queue"
-msgstr "Añadir a la cola"
+msgstr "Agregar a «A continuación»"
 
 #: crates/app_runtime/src/notifications.rs:461
 #, rust-format
@@ -992,17 +992,17 @@ msgstr "Obtener portada"
 #: crates/ui_gtk/src/preferences/online_tab.rs:21
 #, rust-format
 msgid "Fetch missing artwork"
-msgstr "Obtener portadas que faltan"
+msgstr "Descargar automáticamente portadas que faltan"
 
 #: crates/ui_gtk/src/preferences/online_tab.rs:52
 #, rust-format
 msgid "Fetch missing lyrics"
-msgstr "Obtener letras que faltan"
+msgstr "Descargar automáticamente letras que faltan"
 
 #: crates/ui_gtk/src/preferences/online_tab.rs:37
 #, rust-format
 msgid "Fetch missing tags"
-msgstr "Obtener etiquetas que faltan"
+msgstr "Completar automáticamente etiquetas que faltan"
 
 #: crates/ui_gtk/src/now_playing.rs:565
 #, rust-format
@@ -1407,7 +1407,7 @@ msgstr "Biblioteca organizada: {moved}, {organized}, {missing}."
 #: crates/ui_gtk/src/preferences/library_tab.rs:39
 #, rust-format
 msgid "Library path"
-msgstr "Ruta de la biblioteca"
+msgstr "Ubicación de la biblioteca"
 
 #: crates/app_runtime/src/notifications.rs:1028
 #, rust-format
@@ -1876,7 +1876,7 @@ msgstr ""
 #: crates/ui_gtk/src/preferences/library_tab.rs:106
 #, rust-format
 msgid "Organize my library"
-msgstr "Organizar mi biblioteca"
+msgstr "Mantener organizada la carpeta de la biblioteca"
 
 #: crates/app_runtime/src/managed_library/capabilities.rs:58
 #, rust-format
@@ -2608,8 +2608,11 @@ msgstr "Estéreo"
 
 #: crates/ui_gtk/src/duplicates.rs:89
 #, rust-format
-msgid "Strict matching"
-msgstr "Coincidencia estricta"
+msgid "Show Exact Duplicates"
+msgstr "Mostrar duplicados exactos"
+
+msgid "Match title, artist and album, with durations within two seconds. Audio verification is shown separately."
+msgstr "Coincidir por título, artista y álbum, con hasta dos segundos de diferencia en la duración. La verificación del audio se muestra por separado."
 
 #: crates/ui_gtk/src/main_window.rs:228
 #: data/io.github.open_sustain.sustain.desktop:3
@@ -4247,3 +4250,2615 @@ msgid ""
 msgstr ""
 "«{name}» falta en el disco, así que estos duplicados no se pueden "
 "consolidar. Restáuralo o quítalo e inténtalo de nuevo."
+
+msgid "\"Don't touch files\" mode is on; no library file was changed."
+msgstr "El modo «no tocar archivos» está activo: no se modificó ningún archivo de la biblioteca."
+
+msgid "The chosen file could not be read as audio; the track was not changed."
+msgstr "El archivo elegido no se pudo leer como audio; la canción no se modificó."
+
+msgid "The chosen file's length does not match the track's (it may be another version); the track was not changed."
+msgstr "La duración del archivo elegido no coincide con la de la canción (puede ser otra versión); la canción no se modificó."
+
+msgid "Replacing the track's file..."
+msgstr "Reemplazando el archivo de la canción…"
+
+msgid "File replaced, but the previous file could not be deleted."
+msgstr "Archivo reemplazado, pero el archivo anterior no se pudo borrar."
+
+msgid "Track file replaced."
+msgstr "Archivo de la canción reemplazado."
+
+msgid "Replace File…"
+msgstr "Reemplazar archivo…"
+
+msgid "Replace this track's file with a better one (for example a FLAC you bought). Plays, rating and playlists are kept; the old file is deleted."
+msgstr "Reemplaza el archivo de esta canción por uno mejor (por ejemplo, un FLAC que compraste). Se conservan reproducciones, valoración y listas; el archivo anterior se borra."
+
+msgid "Audio files"
+msgstr "Archivos de audio"
+
+msgid "Choose the New File"
+msgstr "Elige el archivo nuevo"
+
+msgid "The chosen file cannot be read"
+msgstr "No se puede leer el archivo elegido"
+
+msgid "It does not look like an audio file Sustain can read. Nothing was changed."
+msgstr "No parece un archivo de audio que Sustain pueda leer. No se cambió nada."
+
+msgid ""
+"Current: {current}\n"
+"New: {new}"
+msgstr ""
+"Actual: {current}\n"
+"Nuevo: {new}"
+
+msgid "The lengths do not match: it may be another version, and it will not be replaced."
+msgstr "Las duraciones no coinciden: puede ser otra versión, y no se reemplazará."
+
+msgid "Warning: the new file looks like lower quality."
+msgstr "Atención: el archivo nuevo parece de menor calidad."
+
+msgid "Plays, rating, dates and playlists are kept. The old file is deleted."
+msgstr "Se conservan reproducciones, valoración, fechas y listas. El archivo anterior se borra."
+
+msgid "Replace the file of “{title}”?"
+msgstr "¿Reemplazar el archivo de «{title}»?"
+
+msgid "Replace"
+msgstr "Reemplazar"
+
+msgid "New Songs"
+msgstr "Canciones nuevas"
+
+msgid "{count} song was found in the incoming folder."
+msgid_plural "{count} songs were found in the incoming folder."
+msgstr[0] "Se detectó {count} canción en la carpeta de entrada."
+msgstr[1] "Se detectaron {count} canciones en la carpeta de entrada."
+
+msgid "Will be added to the library"
+msgstr "Se agregarán a la biblioteca"
+
+msgid "Better than the one you have: will replace it (plays, rating and playlists are kept; the old file is deleted)"
+msgstr "Mejores que la que tienes: la reemplazarán (se conservan reproducciones, valoración y listas; el archivo anterior se borra)"
+
+msgid "You already have them in equal or better quality: set aside in _descartadas"
+msgstr "Ya las tienes con igual o mejor calidad: se apartan en _descartadas"
+
+msgid "Cannot be read: set aside in _descartadas"
+msgstr "No se pueden leer: se apartan en _descartadas"
+
+msgid "  (you have: {current})"
+msgstr "  (tienes: {current})"
+
+msgid "Not Now"
+msgstr "Ahora no"
+
+msgid "Apply"
+msgstr "Aplicar"
+
+msgctxt "smart playlist field"
+msgid "Comment"
+msgstr "Comentario"
+
+msgid "Streaming Playlist…"
+msgstr "Lista de streaming…"
+
+msgid "Update Streaming Playlists"
+msgstr "Actualizar listas de streaming"
+
+msgid "Streaming Playlist"
+msgstr "Lista de streaming"
+
+msgid "Paste the link of a public or shared playlist from YouTube Music, Spotify or Apple Music. Sustain creates (or updates) a playlist with the songs you already have, in the same order, and remembers the link."
+msgstr "Pega el enlace de una lista pública o compartida de YouTube Music, Spotify o Apple Music. Sustain crea (o actualiza) una lista con las canciones que ya tienes, en el mismo orden, y recuerda el enlace."
+
+msgid "Playlist name (optional: the service's name)"
+msgstr "Nombre de la lista (opcional: el del servicio)"
+
+msgid "Download the missing songs from YouTube into the incoming folder (provisional quality)"
+msgstr "Bajar de YouTube las que faltan a la carpeta de entrada (calidad provisional)"
+
+msgid "Sync Playlist"
+msgstr "Sincronizar lista"
+
+msgid "There are no linked streaming playlists yet."
+msgstr "Todavía no hay listas de streaming vinculadas."
+
+msgid "Reading the streaming playlists…"
+msgstr "Leyendo las listas de streaming…"
+
+msgid "Could not read {url}: {error}"
+msgstr "No se pudo leer {url}: {error}"
+
+msgid "“{name}”: {have} of {total} songs are in your library."
+msgstr "«{name}»: {have} de {total} canciones están en tu biblioteca."
+
+msgid "{count} downloaded to the incoming folder."
+msgstr "{count} se bajaron a la carpeta de entrada."
+
+msgid "{count} missing."
+msgstr "Faltan {count}."
+
+msgid "Export as JSON…"
+msgstr "Exportar como JSON…"
+
+msgid "Export Rules…"
+msgstr "Exportar reglas…"
+
+msgid "Import Smart Playlist…"
+msgstr "Importar lista inteligente…"
+
+msgid "Import Smart Playlist (JSON)…"
+msgstr "Importar lista inteligente (JSON)…"
+
+msgid "JSON files"
+msgstr "Archivos JSON"
+
+msgid "Import Smart Playlist"
+msgstr "Importar lista inteligente"
+
+msgid "Export Smart Playlist"
+msgstr "Exportar lista inteligente"
+
+msgid "Imported smart playlists: {count}."
+msgstr "Listas inteligentes importadas: {count}."
+
+msgid "The JSON could not be imported: {error}"
+msgstr "No se pudo importar el JSON: {error}"
+
+msgid "Smart playlist exported to {path}."
+msgstr "Lista inteligente exportada a {path}."
+
+msgid "Playlists as .m3u8"
+msgstr "Listas como .m3u8"
+
+msgid "One folder per playlist"
+msgstr "Una carpeta por lista"
+
+msgid "iPod (beta)"
+msgstr "iPod"
+
+msgid "Unlimited"
+msgstr "Sin límite"
+
+msgid "Mounted at {path}"
+msgstr "Conectado en {path}"
+
+msgid "Connected over MTP"
+msgstr "Conectado por MTP"
+
+msgid "Search Tags Online…"
+msgstr "Buscar etiquetas en internet…"
+
+msgid "Look this song up on MusicBrainz and choose among several options."
+msgstr "Busca esta canción en MusicBrainz y elige entre varias opciones."
+
+msgid "Searching…"
+msgstr "Buscando…"
+
+msgid "Choose Tags"
+msgstr "Elegir etiquetas"
+
+msgid "MusicBrainz found nothing for this song."
+msgstr "MusicBrainz no encontró nada para esta canción."
+
+msgid "Could not search MusicBrainz: {error}"
+msgstr "No se pudo buscar en MusicBrainz: {error}"
+
+msgid "Use These Tags"
+msgstr "Usar estas etiquetas"
+
+msgid "track {n} of {total}"
+msgstr "pista {n} de {total}"
+
+msgid "track {n}"
+msgstr "pista {n}"
+
+msgid "black"
+msgstr "negro"
+
+msgid "silver"
+msgstr "plateado"
+
+msgid "white"
+msgstr "blanco"
+
+msgid "{count} songs"
+msgstr "{count} canciones"
+
+msgid "{free} free of {size}"
+msgstr "{free} libres de {size}"
+
+msgid "last synced {when}"
+msgstr "última sincronización {when}"
+
+msgid "No backup yet"
+msgstr "Sin respaldo todavía"
+
+msgid "Last backup failed"
+msgstr "El último respaldo falló"
+
+msgid "Network disk not mounted"
+msgstr "Disco de red sin montar"
+
+msgid "Backed up"
+msgstr "Respaldo al día"
+
+msgid "Last backup {when}"
+msgstr "Último respaldo: {when}"
+
+msgid "Daily backup to the network drive"
+msgstr "Respaldo diario a la unidad de red"
+
+msgid "iPod"
+msgstr "iPod"
+
+msgid "Imported"
+msgstr "Importada"
+
+msgid "Video versions (intro, pauses or spoken parts): set aside in _descartadas"
+msgstr "Versiones de video (intro, pausas o partes habladas): se apartan en _descartadas"
+
+msgid "Repeated in the folder in better quality: set aside in _descartadas"
+msgstr "Repetidas en la carpeta en mejor calidad: se apartan en _descartadas"
+
+msgid "You already have them in equal or better quality: deleted from the folder"
+msgstr "Ya las tienes igual o mejor: se borran de la carpeta"
+
+msgid "Cannot be read: left in the folder"
+msgstr "No se pueden leer: se quedan en la carpeta"
+
+msgid "Video versions (intro, pauses or spoken parts): deleted from the folder"
+msgstr "Versiones de video (intro, pausas o partes habladas): se borran de la carpeta"
+
+msgid "Repeated in the folder in better quality: deleted from the folder"
+msgstr "Repetidas en la carpeta en mejor calidad: se borran de la carpeta"
+
+msgid "Review Downloaded Songs…"
+msgstr "Revisar canciones descargadas…"
+
+msgid "graphite"
+msgstr "grafito"
+
+msgid "blue"
+msgstr "azul"
+
+msgid "green"
+msgstr "verde"
+
+msgid "orange"
+msgstr "naranja"
+
+msgid "pink"
+msgstr "rosa"
+
+msgid "red"
+msgstr "rojo"
+
+msgid "yellow"
+msgstr "amarillo"
+
+msgid "gold"
+msgstr "dorado"
+
+msgid "space gray"
+msgstr "gris espacial"
+
+msgid "purple"
+msgstr "morado"
+
+msgid "New Smart Playlist"
+msgstr "Nueva lista inteligente"
+
+msgid "Edit Smart Playlist"
+msgstr "Editar lista inteligente"
+
+msgid "Apple Lossless audio file"
+msgstr "Archivo de audio Apple Lossless (ALAC)"
+
+#. Sustain300e: Genius
+msgid "Start Genius"
+msgstr "Iniciar Genius"
+
+msgid "Genius: {title}"
+msgstr "Genius: {title}"
+
+msgid "Songs that go great with “{title}” by {artist}"
+msgstr "Canciones que combinan con «{title}» de {artist}"
+
+msgid "Loading Genius data…"
+msgstr "Cargando los datos de Genius…"
+
+msgid "Number of songs"
+msgstr "Cantidad de canciones"
+
+msgid "Refresh"
+msgstr "Actualizar"
+
+msgid "Save Playlist"
+msgstr "Guardar lista"
+
+msgid "{count} songs (there are not enough similar songs in your library for more)."
+msgstr "{count} canciones (no hay suficientes parecidas en tu biblioteca para más)."
+
+msgid "{count} songs, without Internet."
+msgstr "{count} canciones, sin Internet."
+
+msgid "This song has no Genius data yet. Update them with herramientas-ipod/genius_datos.py (new songs enter on the next update)."
+msgstr "Esta canción aún no tiene datos de Genius. Actualízalos con herramientas-ipod/genius_datos.py (las canciones nuevas entran en la siguiente actualización)."
+
+msgid "Genius is not available: {error}"
+msgstr "Genius no está disponible: {error}"
+
+msgid "Saved as “{name}”; it syncs to the iPod like any other playlist."
+msgstr "Guardada como «{name}»; se sincroniza con el iPod como cualquier otra lista."
+
+msgid "Play Genius List"
+msgstr "Reproducir"
+
+msgid "Rename Device"
+msgstr "Cambiar nombre del dispositivo"
+
+msgid "The iPod shows the new name after the next sync."
+msgstr "El iPod mostrará el nuevo nombre después de la siguiente sincronización."
+
+msgid "“{name}” can be disconnected now."
+msgstr "Ya puedes desconectar «{name}»."
+
+msgid "Column Browser"
+msgstr "Explorador de columnas"
+
+msgid "Genres"
+msgstr "Géneros"
+
+msgid "Artists"
+msgstr "Artistas"
+
+msgid "Compilations"
+msgstr "Recopilaciones"
+
+msgid "All genres ({count})"
+msgstr "Todos los géneros ({count})"
+
+msgid "All artists ({count})"
+msgstr "Todos los artistas ({count})"
+
+msgid "All albums ({count})"
+msgstr "Todos los álbumes ({count})"
+
+# Sustain300e: casillas por canción.
+msgid "Checked"
+msgstr "Marcada"
+
+# Sustain300e: casillas por canción.
+msgid "Check Selection"
+msgstr "Marcar selección"
+
+# Sustain300e: casillas por canción.
+msgid "Uncheck Selection"
+msgstr "Desmarcar selección"
+
+# Sustain300e: casillas por canción.
+msgid "Match only checked songs"
+msgstr "Solo canciones marcadas"
+
+# Sustain300e: casillas por canción.
+msgid "Sync only checked songs"
+msgstr "Sincronizar solo las canciones marcadas"
+
+#. Sustain300e: ecualizador.
+msgid "Equalizer"
+msgstr "Ecualizador"
+
+#. Sustain300e: ecualizador.
+msgid "Enable equalizer"
+msgstr "Activar ecualizador"
+
+#. Sustain300e: ecualizador.
+msgid "Preamp"
+msgstr "Preamplificador"
+
+#. Sustain300e: ecualizador.
+msgid "Custom"
+msgstr "Personalizado"
+
+#. Sustain300e: ecualizador.
+msgid "A song's preset overrides these global settings. Range: ±12 dB."
+msgstr "El preset de una canción tiene prioridad sobre estos ajustes globales. Rango: ±12 dB."
+
+#. Sustain300e: ecualizador.
+msgid "Save preset…"
+msgstr "Guardar preset…"
+
+#. Sustain300e: ecualizador.
+msgid "Delete preset"
+msgstr "Borrar preset"
+
+#. Sustain300e: ecualizador.
+msgid "Preset name"
+msgstr "Nombre del preset"
+
+#. Sustain300e: ecualizador.
+msgid "Choose a name different from the built-in presets."
+msgstr "Elige un nombre distinto de los presets incluidos."
+
+#. Sustain300e: ecualizador.
+msgid "Could not update the equalizer."
+msgstr "No se pudo actualizar el ecualizador."
+
+#. Sustain300e: ecualizador.
+msgid "Equalizer preset"
+msgstr "Preset de ecualizador"
+
+#. Sustain300e: ecualizador.
+msgid "Use global equalizer"
+msgstr "Usar el ecualizador global"
+
+#. Sustain300e: ecualizador.
+msgid "Could not load the song's equalizer preset."
+msgstr "No se pudo cargar el preset de ecualizador de la canción."
+
+#. Sustain300e: ecualizador.
+msgid "Could not save the song's equalizer preset."
+msgstr "No se pudo guardar el preset de ecualizador de la canción."
+
+#. Sustain300e: ecualizador.
+msgid "Acoustic"
+msgstr "Acústica"
+
+#. Sustain300e: ecualizador.
+msgid "Bass Booster"
+msgstr "Bajos +"
+
+#. Sustain300e: ecualizador.
+msgid "Bass Reducer"
+msgstr "Bajos −"
+
+#. Sustain300e: ecualizador.
+msgid "Classical"
+msgstr "Clásica"
+
+#. Sustain300e: ecualizador.
+msgid "Dance"
+msgstr "Dance"
+
+#. Sustain300e: ecualizador.
+msgid "Deep"
+msgstr "Profundo"
+
+#. Sustain300e: ecualizador.
+msgid "Electronic"
+msgstr "Electrónica"
+
+#. Sustain300e: ecualizador.
+msgid "Flat"
+msgstr "Plano"
+
+#. Sustain300e: ecualizador.
+msgid "Hip-Hop"
+msgstr "Hip Hop"
+
+#. Sustain300e: ecualizador.
+msgid "Jazz"
+msgstr "Jazz"
+
+#. Sustain300e: ecualizador.
+msgid "Latin"
+msgstr "Latina"
+
+#. Sustain300e: ecualizador.
+msgid "Loudness"
+msgstr "Sonoridad"
+
+#. Sustain300e: ecualizador.
+msgid "Lounge"
+msgstr "Lounge"
+
+#. Sustain300e: ecualizador.
+msgid "Piano"
+msgstr "Piano"
+
+#. Sustain300e: ecualizador.
+msgid "Pop"
+msgstr "Pop"
+
+#. Sustain300e: ecualizador.
+msgid "R&B"
+msgstr "R&B"
+
+#. Sustain300e: ecualizador.
+msgid "Rock"
+msgstr "Rock"
+
+#. Sustain300e: ecualizador.
+msgid "Small Speakers"
+msgstr "Altavoces pequeños"
+
+#. Sustain300e: ecualizador.
+msgid "Spoken Word"
+msgstr "Voz hablada"
+
+#. Sustain300e: ecualizador.
+msgid "Treble Booster"
+msgstr "Agudos +"
+
+#. Sustain300e: ecualizador.
+msgid "Treble Reducer"
+msgstr "Agudos −"
+
+#. Sustain300e: ecualizador.
+msgid "Vocal Booster"
+msgstr "Vocal"
+
+#. Sustain300e: podcasts
+msgid "Podcast name or RSS / Apple / YouTube link"
+msgstr "Nombre del podcast o enlace RSS / Apple / YouTube"
+
+#. Sustain300e: podcasts
+msgid "Subscribe…"
+msgstr "Suscribirse…"
+
+#. Sustain300e: podcasts
+msgid "YouTube"
+msgstr "YouTube"
+
+#. Sustain300e: podcasts
+msgid "Download folder"
+msgstr "Carpeta de descargas"
+
+#. Sustain300e: podcasts
+msgid "Podcasts"
+msgstr "Podcasts"
+
+#. Sustain300e: podcasts
+msgid "Choose an absolute download folder."
+msgstr "Elige una ruta absoluta para las descargas."
+
+#. Sustain300e: podcasts
+msgid "{title} ({count} unplayed)"
+msgstr "{title} ({count} sin escuchar)"
+
+#. Sustain300e: podcasts
+msgid "Podcast error: {error}"
+msgstr "Error de podcast: {error}"
+
+#. Sustain300e: podcasts
+msgid "Automatically download"
+msgstr "Descargar automáticamente"
+
+#. Sustain300e: podcasts
+msgid "Manual"
+msgstr "Manual"
+
+#. Sustain300e: podcasts
+msgid "Delete played after days (0: keep)"
+msgstr "Borrar escuchados tras días (0: conservar)"
+
+#. Sustain300e: podcasts
+msgid "Played"
+msgstr "Escuchado"
+
+#. Sustain300e: podcasts
+msgid "In progress"
+msgstr "A medias"
+
+#. Sustain300e: podcasts
+msgid "Unplayed"
+msgstr "No reproducido"
+
+#. Sustain300e: podcasts
+msgid "Download"
+msgstr "Descargar"
+
+#. Sustain300e: podcasts
+msgid "Mark unplayed"
+msgstr "Marcar sin escuchar"
+
+#. Sustain300e: podcasts
+msgid "Mark played"
+msgstr "Marcar escuchado"
+
+#. Sustain300e: podcasts
+msgid "Delete download"
+msgstr "Borrar descarga"
+
+#. Sustain300e: podcasts
+msgid "All unplayed"
+msgstr "Todos los no escuchados"
+
+#. Sustain300e: podcasts
+msgid "Next"
+msgstr "Siguiente"
+
+#. Sustain300e: podcasts
+msgid "{count} episodes"
+msgstr "{count} episodios"
+
+#. Sustain300e: podcasts
+msgid "Updating podcasts…"
+msgstr "Actualizando podcasts…"
+
+#. Sustain300e: podcasts
+msgid "Ready"
+msgstr "Listo"
+
+msgid "Syncing “{label}” (Step {step} of 4)"
+msgstr "Sincronizando «{label}» (paso {step} de 4)"
+
+msgid "Preparing to sync..."
+msgstr "Preparando la sincronización…"
+
+msgid "Preparing {completed} of {total}"
+msgstr "Preparando {completed} de {total}"
+
+msgid "Copying {completed} of {total}"
+msgstr "Copiando {completed} de {total}"
+
+msgid "Removing {completed} of {total}"
+msgstr "Quitando {completed} de {total}"
+
+msgid "Updating playlists"
+msgstr "Actualizando las listas"
+
+msgid "Updating the device library"
+msgstr "Actualizando la biblioteca del dispositivo"
+msgid "Search or paste a link"
+msgstr "Buscar o pegar enlace"
+
+msgid "Podcast settings"
+msgstr "Ajustes del programa"
+
+msgid "Unknown date"
+msgstr "Fecha desconocida"
+
+msgid "Today"
+msgstr "Hoy"
+
+msgid "Yesterday"
+msgstr "Ayer"
+
+msgid "Downloaded"
+msgstr "Descargado"
+
+msgid "Not downloaded"
+msgstr "Sin descargar"
+
+msgid "Podcast"
+msgstr "Podcast"
+
+msgid "Jan"
+msgstr "ene"
+
+msgid "Feb"
+msgstr "feb"
+
+msgid "Mar"
+msgstr "mar"
+
+msgid "Apr"
+msgstr "abr"
+
+msgid "May"
+msgstr "may"
+
+msgid "Jun"
+msgstr "jun"
+
+msgid "Jul"
+msgstr "jul"
+
+msgid "Aug"
+msgstr "ago"
+
+msgid "Sep"
+msgstr "sep"
+
+msgid "Oct"
+msgstr "oct"
+
+msgid "Nov"
+msgstr "nov"
+
+msgid "Dec"
+msgstr "dic"
+
+msgid "No podcasts found."
+msgstr "No se encontraron podcasts."
+
+msgid "My Podcasts"
+msgstr "Mis podcasts"
+
+msgid "List"
+msgstr "Lista"
+
+msgid "Feed"
+msgstr "Canal"
+
+msgid "Defaults…"
+msgstr "Ajustes por omisión"
+
+msgid "{count} unplayed"
+msgstr "{count} sin escuchar"
+
+msgid "{count} episodes, {size} GB"
+msgstr "{count} episodios, {size} GB"
+
+msgid "Updated: {date} at {time}"
+msgstr "Actualizado: {date} a las {time}"
+
+msgid "Unsubscribe"
+msgstr "Cancelar suscripción"
+
+msgid "No unplayed episodes."
+msgstr "No hay episodios sin reproducir."
+
+msgid "More ▾"
+msgstr "Más ▾"
+
+msgid "Less ▴"
+msgstr "Menos ▴"
+
+msgid "{hours} h {minutes} min"
+msgstr "{hours} h {minutes} min"
+
+msgid "{minutes} min"
+msgstr "{minutes} min"
+
+msgid "Downloading…"
+msgstr "Descargando…"
+
+msgid "Copy link"
+msgstr "Copiar enlace"
+
+msgid "You don't have any podcasts yet"
+msgstr "Aún no tienes podcasts"
+
+msgid "Find podcasts"
+msgstr "Buscar podcasts"
+
+msgid "Back to podcasts"
+msgstr "Volver a podcasts"
+
+msgid "Search or paste a link (RSS, Apple Podcasts, YouTube)"
+msgstr "Buscar o pegar un enlace (RSS, Apple Podcasts, YouTube)"
+
+msgid "Apple Podcasts"
+msgstr "Apple Podcasts"
+
+msgid "Podcast Catalog >"
+msgstr "Catálogo de podcasts >"
+
+msgid "Get"
+msgstr "Obtener"
+
+msgid "Published"
+msgstr "Publicado"
+
+msgid "Release Date"
+msgstr "Fecha"
+
+msgid "Include when syncing podcasts"
+msgstr "Incluir al sincronizar podcasts"
+
+msgid "EXPLICIT"
+msgstr "EXPLÍCITO"
+
+msgid "CLEAN"
+msgstr "LIMPIO"
+
+msgid "Podcast Defaults"
+msgstr "Ajustes por omisión de podcasts"
+
+msgid "Every hour"
+msgstr "Cada hora"
+
+msgid "Every 3 hours"
+msgstr "Cada 3 horas"
+
+msgid "Every day"
+msgstr "Cada día"
+
+msgid "Every week"
+msgstr "Cada semana"
+
+msgid "Manually"
+msgstr "Manualmente"
+
+msgid "Most recent"
+msgstr "El más reciente"
+
+msgid "Last 3"
+msgstr "Los últimos 3"
+
+msgid "Last 5"
+msgstr "Los últimos 5"
+
+msgid "Last N episodes"
+msgstr "Los últimos N"
+
+msgid "Check for new episodes:"
+msgstr "Buscar episodios nuevos:"
+
+msgid "Automatically download:"
+msgstr "Descargar automáticamente:"
+
+msgid "Episodes to keep:"
+msgstr "Episodios a conservar:"
+
+msgid "Newest first"
+msgstr "Más recientes primero"
+
+msgid "Oldest first"
+msgstr "Más antiguos primero"
+
+msgid "Episode order:"
+msgstr "Orden de los episodios:"
+
+msgid "Download and retention defaults apply to new subscriptions."
+msgstr "Los valores de descarga y conservación se aplican a las suscripciones nuevas."
+
+msgid "Podcast download folder"
+msgstr "Carpeta de descargas de podcasts"
+
+msgid "Changing this folder affects new downloads. Existing downloads stay in their current folder."
+msgstr "Cambiar esta carpeta afecta a las descargas nuevas. Las anteriores permanecen en su carpeta actual."
+
+msgid "Monday"
+msgstr "Lunes"
+
+msgid "Tuesday"
+msgstr "Martes"
+
+msgid "Wednesday"
+msgstr "Miércoles"
+
+msgid "Thursday"
+msgstr "Jueves"
+
+msgid "Friday"
+msgstr "Viernes"
+
+msgid "Saturday"
+msgstr "Sábado"
+
+msgid "Sunday"
+msgstr "Domingo"
+
+msgid "Description"
+msgstr "Descripción"
+
+msgid "More"
+msgstr "Más"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "Settings…"
+msgstr "Ajustes…"
+
+msgid "Show in folder"
+msgstr "Mostrar en carpeta"
+
+msgid "Subscribe"
+msgstr "Suscribirse"
+
+msgid "Switch display"
+msgstr "Cambiar pantalla"
+
+# Sustain300e: opciones por canción y reproducción.
+msgid "Options"
+msgstr "Opciones"
+
+# Sustain300e: pestaña de preferencias (distinta del contexto de atajos).
+msgid "Playback"
+msgstr "Reproducción"
+
+# Sustain300e: opciones por canción y reproducción.
+msgid "Start time"
+msgstr "Inicio"
+
+# Sustain300e: opciones por canción y reproducción.
+msgid "Stop time"
+msgstr "Fin"
+
+# Sustain300e: opciones por canción y reproducción.
+msgid "Remember playback position"
+msgstr "Recordar posición de reproducción"
+
+# Sustain300e: opciones por canción y reproducción.
+msgid "Skip when shuffling"
+msgstr "Omitir al reproducir en aleatorio"
+
+# Sustain300e: opciones por canción y reproducción.
+msgid "Part of a gapless album"
+msgstr "Parte de un álbum sin pausas"
+
+# Sustain300e: opciones por canción y reproducción.
+msgid "Volume adjustment (%)"
+msgstr "Ajuste de volumen (%)"
+
+# Sustain300e: opciones por canción y reproducción.
+msgid "Could not load song options."
+msgstr "No se pudieron cargar las opciones de la canción."
+
+# Sustain300e: opciones por canción y reproducción.
+msgid "Enter a valid time (mm:ss). Stop time must be after start time and within the song."
+msgstr "Introduce un tiempo válido (mm:ss). El fin debe ser posterior al inicio y estar dentro de la canción."
+
+# Sustain300e: opciones por canción y reproducción.
+msgid "Could not save song options. Check the start and stop times."
+msgstr "No se pudieron guardar las opciones. Revisa los tiempos de inicio y fin."
+
+# Sustain300e: opciones por canción y reproducción.
+msgid "Sound Check"
+msgstr "Ajuste de volumen (Sound Check)"
+
+# Sustain300e: opciones por canción y reproducción.
+msgid "Adjust playback loudness using audio analysis. Songs without analysis keep their original level."
+msgstr "Igualar el volumen mediante el análisis de audio. Las canciones sin análisis conservan su nivel original."
+
+msgid "Genius Mixes"
+msgstr "Mezclas Genius"
+
+msgid "Preparing your Genius Mixes…"
+msgstr "Preparando tus Mezclas Genius…"
+
+msgid "{count} mixes. The {ipod} marked “On iPod” go to the iPod Classic (it shows up to 12); tap a mosaic to play it here."
+msgstr "{count} mezclas. Las {ipod} marcadas “En el iPod” van al iPod Classic (muestra hasta 12); toca un mosaico para escucharla aquí."
+
+msgid "Scene"
+msgstr "Escena"
+
+msgid "Era"
+msgstr "Época"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Energy"
+msgstr "Energía"
+
+msgid "For you"
+msgstr "Para ti"
+
+msgid "Play this Genius Mix"
+msgstr "Reproducir esta mezcla Genius"
+
+msgid "On iPod"
+msgstr "En el iPod"
+
+msgid "Sustain only"
+msgstr "Solo Sustain"
+
+msgid "On the iPod this mix would drift to other music after a few songs; it plays well here, where Sustain keeps it on track."
+msgstr "En el iPod esta mezcla se iría a otra música a las pocas canciones; aquí suena bien porque Sustain la mantiene en su estilo."
+
+msgid "Pin: always send this mix to the iPod"
+msgstr "Fijar: mandar siempre esta mezcla al iPod"
+
+msgid "Regenerate: other seed songs, same name"
+msgstr "Regenerar: otras canciones semilla, mismo nombre"
+
+msgid "Exclude from the iPod"
+msgstr "No mandar al iPod"
+
+msgid "Allow on the iPod again"
+msgstr "Volver a permitir en el iPod"
+
+# Sustain300e: encabezado compacto de reproducciones.
+msgctxt "short column header"
+msgid "Plays"
+msgstr "Repr."
+
+msgid "Stars"
+msgstr "Estrellas"
+
+msgid "Off"
+msgstr "Apagado"
+
+msgid "15 minutes"
+msgstr "15 minutos"
+
+msgid "30 minutes"
+msgstr "30 minutos"
+
+msgid "45 minutes"
+msgstr "45 minutos"
+
+msgid "1 hour"
+msgstr "1 hora"
+
+msgid "1 hour 30 minutes"
+msgstr "1 hora 30 minutos"
+
+msgid "Sleep timer"
+msgstr "Temporizador para dormir"
+
+msgid "Composers"
+msgstr "Compositores"
+
+msgid "No results"
+msgstr "Sin resultados"
+
+# Sustain300e: modos de la vista de albumes.
+msgid "Grid"
+msgstr "Cuadrícula"
+
+msgid "Cover Flow"
+msgstr "Cover Flow"
+
+# Sustain300e: crear versiones sin modificar originales.
+msgid "Create Version"
+msgstr "Crear versión"
+
+msgid "Create AAC Version"
+msgstr "Crear versión AAC"
+
+msgid "Create MP3 Version"
+msgstr "Crear versión MP3"
+
+msgid "Creating {format} versions: {completed}/{total}"
+msgstr "Creando versiones {format}: {completed}/{total}"
+
+msgid "Created versions: {created}; failed: {failed}; cancelled: {cancelled}"
+msgstr "Versiones creadas: {created}; fallidas: {failed}; cancelado: {cancelled}"
+
+msgid "Versions can only be created from files inside the configured library folder."
+msgstr "Solo se pueden crear versiones de archivos dentro de la carpeta configurada de la biblioteca."
+
+msgid "Genius"
+msgstr "Genius"
+
+msgid "Based on: {artists}"
+msgstr "Basada en: {artists}"
+
+msgid "Based on: {artists} and others"
+msgstr "Basada en: {artists} y otros"
+
+msgid "Album Rating"
+msgstr "Valoración del álbum"
+
+msgid "Calculated Album Rating"
+msgstr "Valoración calculada del álbum"
+
+msgid "Album Rating: {stars}"
+msgstr "Valoración del álbum: {stars}"
+
+msgid "Previous album"
+msgstr "Álbum anterior"
+
+msgid "Next album"
+msgstr "Álbum siguiente"
+
+msgid "Unpin from the iPod"
+msgstr "Dejar de fijar en el iPod"
+
+msgid "Convert higher bit rate songs to"
+msgstr "Convertir canciones de mayor calidad a"
+
+msgid "{rate} kbps AAC"
+msgstr "AAC de {rate} kbps"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "File"
+msgstr "Archivo"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Export Library…"
+msgstr "Exportar biblioteca…"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Import Playlist…"
+msgstr "Importar lista…"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Export…"
+msgstr "Exportar…"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Export Library"
+msgstr "Exportar biblioteca"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Export Playlist"
+msgstr "Exportar lista"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Import Playlist"
+msgstr "Importar lista"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Current library database"
+msgstr "Base de biblioteca en uso"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Choose Library"
+msgstr "Elegir biblioteca"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Choose Library…"
+msgstr "Elegir biblioteca…"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Create Library"
+msgstr "Crear biblioteca"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Create Library…"
+msgstr "Crear biblioteca…"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Choose an existing SQLite library or create a new one."
+msgstr "Elige una biblioteca SQLite existente o crea una nueva."
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "That file already exists. Choose another name or open it with Choose Library."
+msgstr "Ese archivo ya existe. Elige otro nombre o ábrelo con Elegir biblioteca."
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Library exchange failed: {error}"
+msgstr "No se pudo intercambiar la biblioteca: {error}"
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Choose a library folder in Preferences first."
+msgstr "Primero elige una carpeta de biblioteca en Preferencias."
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Export complete."
+msgstr "Exportación terminada."
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Imported playlists: {count}. Tracks not found: {missing}."
+msgstr "Listas importadas: {count}. Canciones no encontradas: {missing}."
+
+# Sustain300e: intercambio y selección de biblioteca.
+msgid "Tracks Not Found"
+msgstr "Canciones no encontradas"
+
+msgid "Crossfade songs"
+msgstr "Fundido encadenado de canciones"
+
+msgid "seconds"
+msgstr "segundos"
+
+# Sustain300e: administrar música manualmente en el iPod
+msgid "Manually manage music"
+msgstr "Administrar música manualmente"
+
+msgid "Songs on this device"
+msgstr "Canciones en este dispositivo"
+
+msgid "Drag songs or playlists onto this device in the sidebar, then click Apply."
+msgstr "Arrastra canciones o listas a este dispositivo en la barra lateral y pulsa Aplicar."
+
+msgid "Drag songs or playlists to this device to add music manually."
+msgstr "Arrastra canciones o listas a este dispositivo para agregar música manualmente."
+
+msgid "Remove from device"
+msgstr "Quitar del dispositivo"
+
+msgid "Remove \"{title}\" from this device?"
+msgstr "¿Quitar «{title}» de este dispositivo?"
+
+msgid "The song will stay in your library. Click Apply to update the device."
+msgstr "La canción permanecerá en tu biblioteca. Pulsa Aplicar para actualizar el dispositivo."
+
+msgid "Remove"
+msgstr "Quitar"
+
+msgid "Enable 'Manually manage music' on this device to drag songs to it."
+msgstr "Activa «Administrar música manualmente» en este dispositivo para arrastrarle canciones."
+
+msgid "Added {count} song to {device}. Click Apply to sync."
+msgid_plural "Added {count} songs to {device}. Click Apply to sync."
+msgstr[0] "Se agregó {count} canción a {device}. Pulsa Aplicar para sincronizar."
+msgstr[1] "Se agregaron {count} canciones a {device}. Pulsa Aplicar para sincronizar."
+
+msgid "Those songs are already queued for {device}."
+msgstr "Esas canciones ya están en la lista de {device}."
+
+# Sustain300e: fotos en el iPod Classic
+msgid "Photos"
+msgstr "Fotos"
+
+msgid "Sync photos from"
+msgstr "Sincronizar fotos desde"
+
+msgid "Choose Photos Folder"
+msgstr "Elegir carpeta de fotos"
+
+msgid "Subfolders are synced as albums."
+msgstr "Las subcarpetas se sincronizan como álbumes."
+
+# Sustain300e: minirreproductor.
+msgid "Mini Player"
+msgstr "Minirreproductor"
+
+# Sustain300e: minirreproductor.
+msgid "Return to Library"
+msgstr "Volver a la biblioteca"
+
+# Sustain300e: minirreproductor.
+msgid "Playback position"
+msgstr "Posición de reproducción"
+
+# Sustain300e: minirreproductor.
+msgid "Not Playing"
+msgstr "Sin reproducción"
+
+# Sustain300e: películas, series, audiolibros y videos al iPod Classic
+msgid "Media kind"
+msgstr "Tipo de medio"
+
+msgid "Audiobook"
+msgstr "Audiolibro"
+
+msgid "Audiobooks"
+msgstr "Audiolibros"
+
+msgid "Voice Memo"
+msgstr "Nota de voz"
+
+msgid "Playback speed"
+msgstr "Velocidad de reproducción"
+
+msgid "Import an M4B file or choose Audiobook in Get Info → Options."
+msgstr "Importa un archivo M4B o elige Audiolibro en Obtener información → Opciones."
+
+msgid "Chapter {number}"
+msgstr "Capítulo {number}"
+
+msgid "Could not change audiobook speed."
+msgstr "No se pudo cambiar la velocidad del audiolibro."
+
+msgid "Could not read audiobook chapters."
+msgstr "No se pudieron leer los capítulos del audiolibro."
+
+msgid "Could not play audiobook."
+msgstr "No se pudo reproducir el audiolibro."
+
+# Sustain300e: juegos del iPod
+msgid "Games"
+msgstr "Juegos"
+
+msgid "Games…"
+msgstr "Juegos…"
+
+msgid "Search games"
+msgstr "Buscar juegos"
+
+msgid "Only compatible with {model}"
+msgstr "Solo compatibles con {model}"
+
+msgid "Add Games…"
+msgstr "Agregar juegos…"
+
+msgid "Add Folder…"
+msgstr "Agregar carpeta…"
+
+msgid "Back Up Games"
+msgstr "Respaldar juegos"
+
+msgid "On This iPod"
+msgstr "En este iPod"
+
+msgid "Remove from iPod"
+msgstr "Quitar del iPod"
+
+msgid "Install on iPod"
+msgstr "Instalar en el iPod"
+
+msgid "Read-only: writing to the iPod is disabled (SUSTAIN300E_PERMITIR_ESCRIBIR_IPOD)."
+msgstr "Solo lectura: escribir en el iPod está desactivado (SUSTAIN300E_PERMITIR_ESCRIBIR_IPOD)."
+
+msgid "This iPod has no IC-Info.sidb: installed games will not start until it is authorized for their accounts."
+msgstr "Este iPod no tiene IC-Info.sidb: los juegos instalados no arrancarán hasta autorizarlo para sus cuentas."
+
+msgid "iPod games"
+msgstr "Juegos de iPod"
+
+msgid "Remove the selected games from the iPod?"
+msgstr "¿Quitar los juegos seleccionados del iPod?"
+
+msgid "A copy is kept on this computer first. Saved games stay on the iPod."
+msgstr "Antes se guarda una copia en esta computadora. Las partidas se quedan en el iPod."
+
+msgid "compatible"
+msgstr "compatible"
+
+msgid "compatibility not verified"
+msgstr "compatibilidad sin comprobar"
+
+msgid "not for this iPod"
+msgstr "no es para este iPod"
+
+msgid "on the iPod"
+msgstr "en el iPod"
+
+msgid "has saved games"
+msgstr "tiene partidas"
+
+msgid "Working…"
+msgstr "Trabajando…"
+
+msgid "The operation stopped unexpectedly."
+msgstr "La operación se detuvo de forma inesperada."
+
+msgid "{new} added, {dup} already in the library."
+msgstr "{new} agregados, {dup} ya estaban en la biblioteca."
+
+msgid "Backed up {count} files to {path}."
+msgstr "Se respaldaron {count} archivos en {path}."
+
+msgid "Nothing was written: the backup failed ({error})."
+msgstr "No se escribió nada: falló el respaldo ({error})."
+
+msgid "Installed: {list}."
+msgstr "Instalados: {list}."
+
+msgid "{game} removed (copy kept)"
+msgstr "{game} quitado (se guardó copia)"
+
+msgid "Similar to this song"
+msgstr "Parecidas a esta"
+
+msgid "Play a song to see similar songs."
+msgstr "Reproduce una canción para ver canciones parecidas."
+
+msgid "This song has no Genius data yet."
+msgstr "Esta canción aún no tiene datos de Genius."
+
+msgid "Finding similar songs…"
+msgstr "Buscando canciones parecidas…"
+
+msgid "No similar songs in your library."
+msgstr "No hay canciones parecidas en tu biblioteca."
+
+msgid "{title} by {artist}"
+msgstr "{title} de {artist}"
+
+msgid "More by this artist"
+msgstr "Más de este artista"
+
+msgid "Similar"
+msgstr "Parecidas"
+
+msgid "Similar songs (Genius)"
+msgstr "Canciones parecidas (Genius)"
+
+msgid "No recommendations for this song"
+msgstr "Sin recomendaciones para esta canción"
+
+msgid "Music Video"
+msgstr "Video musical"
+
+msgid "Movie"
+msgstr "Película"
+
+msgid "TV Show"
+msgstr "Serie"
+
+msgid "Home Video"
+msgstr "Video casero"
+
+msgid "Show"
+msgstr "Serie"
+
+msgid "TV show name"
+msgstr "Nombre de la serie"
+
+msgid "Season"
+msgstr "Temporada"
+
+msgid "Episode"
+msgstr "Episodio"
+
+msgid "Movies"
+msgstr "Películas"
+
+msgid "TV Shows"
+msgstr "Series"
+
+msgid "Unwatched"
+msgstr "No visto"
+
+msgid "Sync movies"
+msgstr "Sincronizar películas"
+
+msgid "Sync TV shows (unwatched)"
+msgstr "Sincronizar series (no vistas)"
+
+# Sustain300e: visualizador
+msgid "Visualizer"
+msgstr "Visualizador"
+
+msgid "Close visualizer"
+msgstr "Cerrar visualizador"
+
+msgid "Could not open the visualizer."
+msgstr "No se pudo abrir el visualizador."
+
+msgid "Sharing"
+msgstr "Compartir"
+
+msgid "Share my library on the local network"
+msgstr "Compartir mi biblioteca en la red local"
+
+msgid "Shared library name"
+msgstr "Nombre de la biblioteca compartida"
+
+msgid "Share selected playlists only"
+msgstr "Compartir solo las listas elegidas"
+
+msgid "Require a password"
+msgstr "Solicitar contraseña"
+
+msgid "Leave blank to keep the password stored in the system keyring"
+msgstr "Dejar vacío para conservar la contraseña del llavero del sistema"
+
+msgid "DAAP on port 3689. Changes take effect after applying; reconnect clients to refresh the library."
+msgstr "DAAP en el puerto 3689. Los cambios se aplican al confirmar; vuelve a conectar los clientes para actualizar la biblioteca."
+
+msgid "Apply sharing settings"
+msgstr "Aplicar ajustes de compartir"
+
+msgid "The sharing password could not be saved in the system keyring."
+msgstr "No se pudo guardar la contraseña de compartir en el llavero del sistema."
+
+msgid "Library sharing could not start. Check port 3689, Avahi and the system keyring (secret-tool)."
+msgstr "No se pudo compartir la biblioteca. Revisa el puerto 3689, Avahi y el llavero del sistema (secret-tool)."
+
+# Sustain300e: diálogo "Imprimir…" (portadas de CD, listas y folletos)
+msgid "Print…"
+msgstr "Imprimir…"
+
+msgid "Print"
+msgstr "Imprimir"
+
+msgid "Print:"
+msgstr "Imprimir:"
+
+msgid "Theme:"
+msgstr "Tema:"
+
+msgid "CD Jewel Case (120×120 mm)"
+msgstr "Portada de CD (120×120 mm)"
+
+msgid "Song Listing"
+msgstr "Lista de canciones"
+
+msgid "Album Booklet"
+msgstr "Folleto de álbum"
+
+msgid "Classic"
+msgstr "Clásico"
+
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Minimal"
+msgstr "Minimalista"
+
+msgid "Save as PDF…"
+msgstr "Guardar como PDF…"
+
+msgid "Save as PDF"
+msgstr "Guardar como PDF"
+
+msgid "Saved PDF: {name}"
+msgstr "PDF guardado: {name}"
+
+msgid "Print failed: {error}"
+msgstr "No se pudo imprimir: {error}"
+
+msgid "{count} songs · {duration}"
+msgstr "{count} canciones · {duration}"
+
+msgid "+{count} more"
+msgstr "+{count} más"
+
+msgid "Page {page} of {total}"
+msgstr "Página {page} de {total}"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Burn Playlist to Disc…"
+msgstr "Grabar lista en disco…"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Prepare Disc"
+msgstr "Preparar disco"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "MP3 CD"
+msgstr "CD de MP3"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Data CD"
+msgstr "CD de datos"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Gap between songs (seconds)"
+msgstr "Pausa entre canciones (segundos)"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "CD-Text (title and artist)"
+msgstr "CD-Text (título y artista)"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "CD writer device"
+msgstr "Dispositivo grabador de CD"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Simulate burning (dummy)"
+msgstr "Simular grabación (dummy)"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "80 minutes / 700 MB per disc. Large playlists can be split."
+msgstr "80 minutos / 700 MB por disco. Las listas largas se pueden repartir."
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Preparing tracks: {count}"
+msgstr "Preparando canciones: {count}"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Insert blank disc {number} of {total}. Continue?"
+msgstr "Inserta el disco vacío {number} de {total}. ¿Continuar?"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Continuing starts writing unless simulation is enabled. Multiple discs preserve playlist order."
+msgstr "Continuar inicia la grabación salvo si está activada la simulación. Los discos conservan el orden de la lista."
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Burn Disc"
+msgstr "Grabar disco"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Burning disc…"
+msgstr "Grabando disco…"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Disc burning completed."
+msgstr "Grabación finalizada."
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Disc burning failed: {error}"
+msgstr "Error al grabar: {error}"
+
+#. Sustain300e: grabación de listas en CD.
+msgid "The playlist is empty."
+msgstr "La lista está vacía."
+
+#. Sustain300e: grabación de listas en CD.
+msgid "A track is too large for one disc."
+msgstr "Una canción supera la capacidad de un disco."
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Install wodim or cdrskin (or cdrdao for audio CDs)."
+msgstr "Instala wodim o cdrskin (o cdrdao para CD de audio)."
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Install wodim or cdrskin for MP3 and data CDs."
+msgstr "Instala wodim o cdrskin para CD de MP3 y de datos."
+
+#. Sustain300e: grabación de listas en CD.
+msgid "Install genisoimage to create data CDs."
+msgstr "Instala genisoimage para crear CD de datos."
+
+msgid "Install ffmpeg to convert audio tracks."
+msgstr "Instala ffmpeg para convertir las canciones."
+
+# Sustain300e: autorización de juegos
+msgid "this iPod (unknown model)"
+msgstr "este iPod (modelo desconocido)"
+
+msgid "Diagnose"
+msgstr "Diagnosticar"
+
+msgid "Authorize with iOpenPod…"
+msgstr "Autorizar con iOpenPod…"
+
+msgid "Backs up the iPod's authorization and databases, then opens iOpenPod; the authorization itself is done and confirmed there."
+msgstr "Respalda la autorización y las bases del iPod y abre iOpenPod; la autorización se hace y se confirma allí."
+
+msgid "Unknown iPod model (no readable FamilyID): nothing will be installed."
+msgstr "Modelo de iPod desconocido (sin FamilyID legible): no se instalará nada."
+
+msgid "Authorize games with iOpenPod?"
+msgstr "¿Autorizar los juegos con iOpenPod?"
+
+msgid "Sustain backs up IC-Info.sidb and the iPod databases first and then opens iOpenPod. iOpenPod writes the authorization after its own confirmation; Sustain does not create or change it. Afterwards, close iOpenPod and press Diagnose."
+msgstr "Sustain respalda primero IC-Info.sidb y las bases del iPod y luego abre iOpenPod. iOpenPod escribe la autorización tras su propia confirmación; Sustain no la crea ni la cambia. Después, cierra iOpenPod y pulsa Diagnosticar."
+
+msgid "Back Up and Open iOpenPod"
+msgstr "Respaldar y abrir iOpenPod"
+
+msgid "Removing {game} did not finish."
+msgstr "No terminó de quitarse {game}."
+
+msgid "Its files were backed up first. Put it back on the iPod, or finish removing it?"
+msgstr "Sus archivos se respaldaron antes. ¿Devolverlo al iPod o terminar de quitarlo?"
+
+msgid "Later"
+msgstr "Después"
+
+msgid "Put It Back"
+msgstr "Devolverlo"
+
+msgid "Finish Removing"
+msgstr "Terminar de quitar"
+
+msgid "{game} is back on the iPod."
+msgstr "{game} volvió al iPod."
+
+msgid "installed games match iOpenPod's collection"
+msgstr "juegos instalados coinciden con la colección de iOpenPod"
+
+msgid "Backup in {path}. iOpenPod is open: authorize there, close it and press Diagnose. {report}"
+msgstr "Respaldo en {path}. iOpenPod está abierto: autoriza allí, ciérralo y pulsa Diagnosticar. {report}"
+
+msgid "Backup in {path}, but iOpenPod could not be opened ({error})."
+msgstr "Respaldo en {path}, pero no se pudo abrir iOpenPod ({error})."
+
+msgid "Incoming songs folder"
+msgstr "Carpeta de canciones nuevas"
+
+msgid "You already have them in equal or better quality: left in the folder"
+msgstr "Ya existen con igual o mejor calidad: se conservan en la carpeta"
+
+msgid "Video versions (intro, pauses or spoken parts): left in the folder"
+msgstr "Versiones de video (introducciones, pausas o partes habladas): se conservan en la carpeta"
+
+msgid "Repeated in the folder in better quality: left in the folder"
+msgstr "Repetidas en la carpeta con mejor calidad: se conservan en la carpeta"
+
+msgid "Some songs could not be copied"
+msgstr "No se pudieron copiar algunas canciones"
+
+msgid "{count} new song"
+msgid_plural "{count} new songs"
+msgstr[0] "{count} canción nueva"
+msgstr[1] "{count} canciones nuevas"
+
+# Sustain300e: YouTube Music
+msgid "YouTube Music"
+msgstr "YouTube Music"
+
+msgid "Search songs, albums, artists, or paste a YouTube Music link"
+msgstr "Buscar canciones, álbumes, artistas o pegar un enlace de YouTube Music"
+
+msgid "Songs"
+msgstr "Canciones"
+
+msgid "Public YouTube Music catalog — audio-only streaming, no account required."
+msgstr "Catálogo público de YouTube Music: solo audio en streaming, sin cuenta."
+
+msgid "Search above to stream audio or save tracks to your incoming folder."
+msgstr "Busca arriba para escuchar en streaming o guardar en la carpeta de canciones nuevas."
+
+msgid "Enter a song, album, artist, or link to search."
+msgstr "Escribe una canción, álbum, artista o enlace para buscar."
+
+msgid "Searching YouTube Music…"
+msgstr "Buscando en YouTube Music…"
+
+msgid "No results found."
+msgstr "No se encontraron resultados."
+
+msgid "{count} results"
+msgstr "{count} resultados"
+
+msgid "Add to Library"
+msgstr "Agregar a la biblioteca"
+
+msgid "Download audio to the incoming new-songs folder"
+msgstr "Descargar el audio a la carpeta de entrada de canciones nuevas"
+
+msgid "Loading audio stream for {title}…"
+msgstr "Cargando audio de {title}…"
+
+msgid "Added {title} to the queue."
+msgstr "Se agregó {title} a la cola."
+
+msgid "Playing {title}"
+msgstr "Reproduciendo {title}"
+
+msgid "Could not start audio playback."
+msgstr "No se pudo iniciar la reproducción de audio."
+
+msgid "Downloading {title} to the incoming folder…"
+msgstr "Descargando {title} a la carpeta de canciones nuevas…"
+
+msgid "Saved to Incoming"
+msgstr "En canciones nuevas"
+
+msgid "Saved {name} to the incoming new-songs folder."
+msgstr "Se guardó {name} en la carpeta de entrada de canciones nuevas."
+
+msgid "yt-dlp is not available on this system."
+msgstr "yt-dlp no está disponible en este sistema."
+
+msgid "YouTube Music search failed."
+msgstr "Falló la búsqueda en YouTube Music."
+
+msgid "Could not resolve audio stream URL."
+msgstr "No se pudo obtener la dirección del audio en streaming."
+
+msgid "Could not download audio track."
+msgstr "No se pudo descargar el audio."
+
+msgid "The incoming new-songs folder is not available."
+msgstr "La carpeta de entrada de canciones nuevas no está disponible."
+
+msgid "Close lyrics"
+msgstr "Cerrar letra"
+
+msgid "No lyrics available"
+msgstr "No hay letra disponible"
+
+# Sustain300e: estadísticas enriquecidas
+msgid "Your Year in Music — {year}"
+msgstr "Tu año en música — {year}"
+
+msgid "{plays} plays · {minutes} minutes listened"
+msgstr "{plays} reproducciones · {minutes} minutos escuchados"
+
+msgid "Minutes Listened by Month"
+msgstr "Minutos escuchados por mes"
+
+msgid "No plays recorded for this year yet."
+msgstr "Aún no hay reproducciones registradas para este año."
+
+msgid "Top Artists"
+msgstr "Artistas más escuchados"
+
+msgid "Top Songs"
+msgstr "Canciones más escuchadas"
+
+msgid "Top Genres"
+msgstr "Géneros más escuchados"
+
+msgid "Top Decades"
+msgstr "Décadas más escuchadas"
+
+msgid "No data yet"
+msgstr "Aún sin datos"
+
+msgid "{plays} plays"
+msgstr "{plays} reproducciones"
+
+msgid "Listening Streak"
+msgstr "Racha de escucha"
+
+msgid "{days} days"
+msgstr "{days} días"
+
+msgid "Current streak"
+msgstr "Racha actual"
+
+msgid "Longest streak: {longest} days · Active days: {active}"
+msgstr "Racha más larga: {longest} días · Días activos: {active}"
+
+msgid "iPod vs Laptop"
+msgstr "iPod frente a la laptop"
+
+msgid "Laptop: {plays} plays ({pct}%) · {minutes} min"
+msgstr "Laptop: {plays} reproducciones ({pct}%) · {minutes} min"
+
+msgid "iPod: {plays} plays ({pct}%) · {minutes} min"
+msgstr "iPod: {plays} reproducciones ({pct}%) · {minutes} min"
+
+msgid "Plays from your iPod and laptop will split here as you listen and sync."
+msgstr "Las reproducciones del iPod y de la laptop se separarán aquí conforme escuches y sincronices."
+
+msgid "Rediscovered Songs"
+msgstr "Canciones redescubiertas"
+
+msgid "Songs you come back to after 90 or more days will appear here."
+msgstr "Aquí aparecerán las canciones a las que vuelvas después de 90 días o más."
+
+msgid "after {days} days"
+msgstr "tras {days} días"
+
+msgid "Excluded folders"
+msgstr "Carpetas excluidas"
+
+msgid "Ignored by scanning and the file watcher. Relative paths start at the library folder."
+msgstr "El análisis y el vigilante de archivos ignoran estas carpetas. Las rutas relativas parten de la carpeta de la biblioteca."
+
+msgid "Add excluded folder"
+msgstr "Añadir carpeta excluida"
+
+msgid "Remove excluded folder"
+msgstr "Quitar carpeta excluida"
+
+msgid "Chapters"
+msgstr "Capítulos"
+
+msgid "Loading chapters…"
+msgstr "Cargando capítulos…"
+
+msgid "{time} left"
+msgstr "te quedan {time}"
+
+msgid "Author"
+msgstr "Autor"
+
+msgid "{n} of {total}"
+msgstr "{n} de {total}"
+
+# Sustain300e: Obtener información.
+msgid "Summary"
+msgstr "Resumen"
+
+# Sustain300e: Obtener información.
+msgid "Info"
+msgstr "Info"
+
+# Sustain300e: Obtener información.
+msgid "Video"
+msgstr "Video"
+
+# Sustain300e: Obtener información.
+msgid "Sorting"
+msgstr "Ordenación"
+
+# Sustain300e: Obtener información.
+msgid "Sort title"
+msgstr "Título de ordenación"
+
+# Sustain300e: Obtener información.
+msgid "Sort artist"
+msgstr "Artista de ordenación"
+
+# Sustain300e: Obtener información.
+msgid "Sort album"
+msgstr "Álbum de ordenación"
+
+# Sustain300e: Obtener información.
+msgid "Sort album artist"
+msgstr "Artista del álbum de ordenación"
+
+# Sustain300e: Obtener información.
+msgid "Sort composer"
+msgstr "Compositor de ordenación"
+
+# Sustain300e: Obtener información.
+msgid "Choose TV Show in Options to edit series information."
+msgstr "Elige Serie en Opciones para editar la información de la serie."
+
+msgctxt "Get Info tab"
+msgid "Artwork"
+msgstr "Ilustración"
+
+# Sustain300e: preferencias organizadas como iTunes.
+msgid "General"
+msgstr "General"
+
+# Sustain300e: preferencias organizadas como iTunes.
+msgid "Advanced"
+msgstr "Avanzado"
+
+# Sustain300e: preferencias organizadas como iTunes.
+msgid "iPod settings"
+msgstr "Ajustes del iPod"
+
+# Sustain300e: preferencias organizadas como iTunes.
+msgid "Select an iPod in the sidebar to configure music, playlists, conversion quality and manual management. Device settings are saved separately for each iPod."
+msgstr "Selecciona un iPod en la barra lateral para configurar música, listas, calidad de conversión y administración manual. Los ajustes se guardan por separado para cada iPod."
+
+msgid "Capacity:"
+msgstr "Capacidad:"
+
+msgid "Software Version:"
+msgstr "Versión:"
+
+msgid "Serial Number:"
+msgstr "Número de serie:"
+
+msgid "{size} ({free} free)"
+msgstr "{size} ({free} libres)"
+
+msgid "Backup"
+msgstr "Respaldo"
+
+msgid "Sync Podcasts"
+msgstr "Sincronizar podcasts"
+
+msgid "Podcast episodes in your library can be synced to this iPod by including them in a playlist from the Music tab."
+msgstr "Los episodios de podcasts de tu biblioteca se pueden sincronizar en este iPod incluyéndolos en una lista desde la pestaña Música."
+
+msgid "Movies & TV Shows"
+msgstr "Películas y series"
+
+msgid "Video sync is available on iPod classic models."
+msgstr "La sincronización de video está disponible en los modelos iPod classic."
+
+msgid "Photo sync is available on iPod classic models."
+msgstr "La sincronización de fotos está disponible en los modelos iPod classic."
+
+msgid "iPod Games"
+msgstr "Juegos del iPod"
+
+msgid "Manage Click Wheel games installed on this iPod."
+msgstr "Administra los juegos Click Wheel instalados en este iPod."
+
+msgid "Capacity"
+msgstr "Capacidad"
+
+msgid "Other"
+msgstr "Otros"
+
+msgid "Free"
+msgstr "Libre"
+
+msgid "Show or hide artwork"
+msgstr "Mostrar u ocultar ilustración"
+
+msgid "On"
+msgstr "Activado"
+
+msgid "Show artwork"
+msgstr "Mostrar carátula"
+
+# Sustain300e: Películas y Series (cuadrícula estilo iTunes)
+msgid "{count} min"
+msgstr "{count} min"
+
+msgid "{count} movies"
+msgstr "{count} películas"
+
+msgid "Checking for changes…"
+msgstr "Revisando cambios…"
+
+#. Sustain300e: editor de listas inteligentes.
+msgid "Live updating"
+msgstr "Actualizar en vivo"
+
+msgid "Close album"
+msgstr "Cerrar álbum"
+
+msgid "Browse albums"
+msgstr "Explorar álbumes"
+
+msgid "Toggle fullscreen"
+msgstr "Alternar pantalla completa"
+
+msgid "Done"
+msgstr "Listo"
+
+msgid "Connected"
+msgstr "Conectado"
+
+msgid "Format:"
+msgstr "Formato:"
+
+msgid "Software Version {version}"
+msgstr "Versión de software {version}"
+
+msgid "Backups"
+msgstr "Respaldos"
+
+msgid "Back Up Now"
+msgstr "Respaldar ahora"
+
+msgid "{free} free"
+msgstr "{free} libres"
+
+msgid "Revert"
+msgstr "Revertir"
+
+# Sustain300e: pestaña «En este iPod»
+msgid "No readable iPod catalogue was found on this device."
+msgstr "No se encontró un catálogo legible de iPod en este dispositivo."
+
+msgid "Search on this iPod…"
+msgstr "Buscar en este iPod…"
+
+msgid "Videos"
+msgstr "Videos"
+
+msgid "{count} item"
+msgid_plural "{count} items"
+msgstr[0] "{count} elemento"
+msgstr[1] "{count} elementos"
+
+msgid "{days} d {hours} h"
+msgstr "{days} d {hours} h"
+
+msgid "{minutes} min {seconds} s"
+msgstr "{minutes} min {seconds} s"
+
+msgid "{seconds} s"
+msgstr "{seconds} s"
+
+msgid "Remove {count} song from this iPod?"
+msgid_plural "Remove {count} songs from this iPod?"
+msgstr[0] "¿Quitar {count} canción de este iPod?"
+msgstr[1] "¿Quitar {count} canciones de este iPod?"
+
+msgid "The songs will stay in your library. Click Apply to update the device."
+msgstr "Las canciones permanecerán en tu biblioteca. Haz clic en Aplicar para actualizar el dispositivo."
+
+#. Sustain300e: diálogo Grabar lista en disco estilo iTunes.
+msgid "{count} songs, {minutes} min"
+msgstr "{count} canciones, {minutes} min"
+
+msgid "Disc Burner:"
+msgstr "Grabadora de discos:"
+
+msgid "Gap Between Songs:"
+msgstr "Pausa entre canciones:"
+
+msgid "1 second"
+msgstr "1 segundo"
+
+msgid "2 seconds"
+msgstr "2 segundos"
+
+msgid "3 seconds"
+msgstr "3 segundos"
+
+msgid "4 seconds"
+msgstr "4 segundos"
+
+msgid "5 seconds"
+msgstr "5 segundos"
+
+msgid "Use Sound Check"
+msgstr "Usar Sound Check"
+
+msgid "Include CD Text"
+msgstr "Incluir CD-Text"
+
+msgid "Disc Format:"
+msgstr "Formato de disco:"
+
+msgid "Tests the process without writing to the physical disc."
+msgstr "Prueba el proceso sin escribir en el disco físico."
+
+msgid "Options:"
+msgstr "Opciones:"
+
+msgid "Ready to Burn"
+msgstr "Listo para grabar"
+
+msgid "Burn"
+msgstr "Grabar"
+
+msgid "Burn Settings"
+msgstr "Ajustes de grabación"
+
+msgid "Preparing Disc…"
+msgstr "Preparando disco…"
+
+msgid "Disc {number} of {total}"
+msgstr "Disco {number} de {total}"
+
+msgid "You can close this window."
+msgstr "Ya puedes cerrar esta ventana."
+
+msgid "Disc burning failed"
+msgstr "Error al grabar el disco"
+
+#. Sustain300e: Preferencias → Compartir estilo iTunes.
+msgid "Local Network Sharing"
+msgstr "Compartir en red local"
+
+msgid "Share your library with other computers on your local network over DAAP."
+msgstr "Comparte tu biblioteca con otros equipos de tu red local mediante DAAP."
+
+msgid "Share entire library"
+msgstr "Compartir toda la biblioteca"
+
+msgid "Share selected playlists"
+msgstr "Compartir listas seleccionadas"
+
+msgid "No playlists available"
+msgstr "No hay listas disponibles"
+
+msgid "Share:"
+msgstr "Compartir:"
+
+msgid "Shared name:"
+msgstr "Nombre compartido:"
+
+msgid "Password:"
+msgstr "Contraseña:"
+
+#. Sustain300e: tarjetas de iPod nano 6G y shuffle 4G estilo iTunes 11.
+msgid "Enable VoiceOver"
+msgstr "Habilitar VoiceOver"
+
+msgid "Language:"
+msgstr "Idioma:"
+
+msgid "Enable disk use"
+msgstr "Habilitar uso como disco"
+
+msgid "Limit maximum volume"
+msgstr "Limitar volumen máximo"
+
+msgid "Cannot sync this iPod nano without preserving its listening statistics: {error}"
+msgstr "No se sincroniza este iPod nano para no perder sus estadísticas de escucha: {error}"
+
+msgid "Could not read the iPod sync manifest: {error}"
+msgstr "No se pudo leer el manifiesto de sincronización del iPod: {error}"
+
+msgid "Photo sync is available on iPod classic and iPod nano models."
+msgstr "La sincronización de fotos está disponible en los modelos iPod classic e iPod nano."
+
+msgid "Spanish (Mexico)"
+msgstr "Español (México)"
+
+msgid "Spanish (Spain)"
+msgstr "Español (España)"
+
+msgid "English (United States)"
+msgstr "Inglés (Estados Unidos)"
+
+msgid "English (United Kingdom)"
+msgstr "Inglés (Reino Unido)"
+
+msgid "French"
+msgstr "Francés"
+
+msgid "German"
+msgstr "Alemán"
+
+msgid "Italian"
+msgstr "Italiano"
+
+msgid "Portuguese (Brazil)"
+msgstr "Portugués (Brasil)"
+
+msgid "Japanese"
+msgstr "Japonés"
+
+#. Sustain300e: mensajes de estado del LCD de sincronización (estilo iTunes).
+msgid "Backing up…"
+msgstr "Respaldando…"
+
+msgid "Backing up “{label}”…"
+msgstr "Respaldando «{label}»…"
+
+msgid "Device sync failed"
+msgstr "Error al sincronizar el dispositivo"
+
+msgid "Sync cancelled"
+msgstr "Sincronización cancelada"
+
+msgid "iPod sync is complete."
+msgstr "La sincronización del iPod terminó."
+
+msgid "Sync of “{label}” is complete."
+msgstr "La sincronización de «{label}» terminó."
+
+msgid "Eject before disconnecting."
+msgstr "Expulsa antes de desconectar."
+
+msgid "Dismiss"
+msgstr "Cerrar"
+
+#. Sustain300e: iTunes DJ (Party Shuffle estilo iTunes 8-10).
+msgid "iTunes DJ"
+msgstr "iTunes DJ"
+
+msgid "Play in iTunes DJ"
+msgstr "Reproducir en iTunes DJ"
+
+msgid "Play Next in iTunes DJ"
+msgstr "Reproducir a continuación en iTunes DJ"
+
+msgid "Add to iTunes DJ"
+msgstr "Agregar a iTunes DJ"
+
+msgid "Remove from iTunes DJ"
+msgstr "Quitar de iTunes DJ"
+
+msgid "Move Up"
+msgstr "Subir"
+
+msgid "Move Down"
+msgstr "Bajar"
+
+msgid "No eligible songs for iTunes DJ."
+msgstr "No hay canciones elegibles para iTunes DJ."
+
+msgid "Choose another source below or check that tracks are enabled and not excluded from shuffle."
+msgstr "Elige otra fuente abajo o comprueba que las canciones estén marcadas y no excluidas de aleatorio."
+
+msgid "Source:"
+msgstr "Origen:"
+
+msgid "Upcoming:"
+msgstr "Próximas:"
+
+msgid "Play higher rated songs more often"
+msgstr "Dar preferencia a canciones con más estrellas"
+
+msgid "iTunes DJ Settings"
+msgstr "Ajustes de iTunes DJ"
+
+msgid "Recently played:"
+msgstr "Recién tocadas:"
+
+msgid "Automatically skips tracks marked \"Skip when shuffling\"."
+msgstr "Omite automáticamente las canciones marcadas con «Omitir al reproducir aleatoriamente»."
+
+msgid "{count} upcoming"
+msgid_plural "{count} upcoming"
+msgstr[0] "{count} próxima"
+msgstr[1] "{count} próximas"
+
+msgid "{count} song queued next in iTunes DJ."
+msgid_plural "{count} songs queued next in iTunes DJ."
+msgstr[0] "{count} canción puesta a continuación en iTunes DJ."
+msgstr[1] "{count} canciones puestas a continuación en iTunes DJ."
+
+msgid "{count} song added to iTunes DJ."
+msgid_plural "{count} songs added to iTunes DJ."
+msgstr[0] "{count} canción agregada a iTunes DJ."
+msgstr[1] "{count} canciones agregadas a iTunes DJ."
+
+#, rust-format
+msgid "1 album"
+msgstr "1 álbum"
+
+#, rust-format
+msgid "{count} albums"
+msgstr "{count} álbumes"
+
+msgid "Database backup before multiple edits: {path}"
+msgstr "Respaldo de la base antes de la edición múltiple: {path}"
+
+msgid "Rating must be between 0 and 5."
+msgstr "La calificación debe estar entre 0 y 5."
+
+msgid "Enabled"
+msgstr "Activado"
+
+# Sustain300e: totales del explorador de columnas.
+
+msgid "All ({count} Genres)"
+msgstr "Todos ({count} géneros)"
+
+msgid "All ({count} Artists)"
+msgstr "Todos ({count} artistas)"
+
+msgid "All ({count} Albums)"
+msgstr "Todos ({count} álbumes)"
+msgid "Sync Music"
+msgstr "Sincronizar música"
+
+msgid "Entire music library"
+msgstr "Toda la biblioteca de música"
+
+msgid "Selected playlists, artists, albums, and genres"
+msgstr "Listas de reproducción, artistas, álbumes y géneros seleccionados"
+
+msgid "Include music videos"
+msgstr "Incluir videos musicales"
+
+msgid "Automatically fill free space with songs"
+msgstr "Rellenar automáticamente el espacio libre con canciones"
+
+msgid "Autofill from:"
+msgstr "Autorrellenar desde:"
+
+msgid "Autofill"
+msgstr "Autorrellenar"
+
+msgid "No genres yet. Add music with genre tags to sync by genre."
+msgstr "Aún no hay géneros. Agrega música con etiqueta de género para sincronizar por género."
+
+msgid "No albums yet. Add music with album tags to sync by album."
+msgstr "Aún no hay álbumes. Agrega música con etiqueta de álbum para sincronizar por álbum."
+
+msgid "Podcast library is unavailable."
+msgstr "La biblioteca de podcasts no está disponible."
+
+msgid "Automatically include"
+msgstr "Incluir automáticamente"
+
+msgid "1 most recent"
+msgstr "1 más reciente"
+
+msgid "3 most recent"
+msgstr "3 más recientes"
+
+msgid "5 most recent"
+msgstr "5 más recientes"
+
+msgid "All podcasts"
+msgstr "Todos los podcasts"
+
+msgid "Selected podcasts"
+msgstr "Podcasts seleccionados"
+
+msgid "No podcast subscriptions yet. Subscribe to podcasts in the Podcasts section."
+msgstr "Aún no hay suscripciones de podcasts. Suscríbete en la sección Podcasts."
+
+msgid "No movies in your library yet."
+msgstr "Aún no hay películas en tu biblioteca."
+
+msgid "Sync TV shows"
+msgstr "Sincronizar series de TV"
+
+msgid "No TV shows in your library yet."
+msgstr "Aún no hay series de TV en tu biblioteca."
+
+msgid "Selected"
+msgstr "Seleccionados"
+
+msgid "All folders"
+msgstr "Todas las carpetas"
+
+msgid "Selected folders"
+msgstr "Carpetas seleccionadas"
+
+msgid "No photo folders found in the selected directory."
+msgstr "No se encontraron carpetas de fotos en el directorio elegido."
+
+msgid "Root folder"
+msgstr "Carpeta raíz"
+
+msgid "CD import settings"
+msgstr "Ajustes de importación de CD"
+
+msgid "Audio playback"
+msgstr "Reproducción de audio"
+
+msgid "Crossfade:"
+msgstr "Fundido:"
+
+msgid "Volume:"
+msgstr "Volumen:"
+
+msgid "Smart Shuffle"
+msgstr "Mezcla inteligente (Smart Shuffle)"
+
+msgid "Automatic Metadata Downloads"
+msgstr "Descargas automáticas de metadatos"
+
+msgid "Automatically fill missing artwork, tags and lyrics from online music databases."
+msgstr "Completa automáticamente portadas, etiquetas y letras que faltan desde bases de datos musicales en línea."
+
+msgid "iPod Devices"
+msgstr "Dispositivos iPod"
+
+msgid "Each connected iPod stores its own sync and conversion preferences."
+msgstr "Cada iPod conectado guarda sus propias preferencias de sincronización y conversión."
+#. Sustain300e: actualización en segundo plano del grafo Genius
+msgid "Updating Genius…"
+msgstr "Actualizando Genius…"
+
+msgid "Updating Genius (paused)…"
+msgstr "Actualizando Genius (en pausa)…"
+
+msgid "Directory"
+msgstr "Directorio"
+msgid "Unmatched iPod shuffle statistics were saved in {path}."
+msgstr "Las estadísticas del iPod shuffle sin pareja se guardaron en {path}."
+
+msgid "Cannot sync this iPod shuffle without preserving iTunesStats: {error}"
+msgstr "No se puede sincronizar este iPod shuffle sin preservar iTunesStats: {error}"
+#. Sustain300e: marca de contenido explícito en Obtener información.
+msgid "Content"
+msgstr "Contenido"
+
+msgctxt "content advisory"
+msgid "None"
+msgstr "Ninguno"
+
+msgid "Explicit"
+msgstr "Explícito"
+
+msgid "Clean"
+msgstr "Limpio"
+
+msgid "Last.fm"
+msgstr "Last.fm"
+
+msgid "Connect"
+msgstr "Conectar"
+
+msgid "Reconnect"
+msgstr "Reconectar"
+
+msgid "Disconnect"
+msgstr "Desconectar"
+
+msgid "I have authorized"
+msgstr "Ya autoricé"
+
+msgid "Enable scrobbling"
+msgstr "Activar scrobble"
+
+msgid "Send now playing"
+msgstr "Enviar reproduciendo ahora"
+
+msgid "Do not scrobble when muted"
+msgstr "No hacer scrobble en silencio"
+
+msgid "Last.fm is unavailable."
+msgstr "Last.fm no está disponible."
+
+msgid "Could not open the Last.fm authorization page. Try connecting again."
+msgstr "No se pudo abrir la página de autorización de Last.fm. Intenta conectar otra vez."
+
+msgid "Reconnect your account"
+msgstr "Reconecta tu cuenta"
+
+msgid "Connected: {user}"
+msgstr "Conectado: {user}"
+
+msgid "Not connected"
+msgstr "Sin conectar"
+
+msgid "{account}\nPending scrobbles: {pending}\nLast sent: {last_sent}"
+msgstr "{account}\nScrobbles pendientes: {pending}\nÚltimo envío: {last_sent}"
+
+msgid "\nAdd api_key and shared_secret to lastfm.json, then connect. Existing ipod300e credentials are imported automatically."
+msgstr "\nAñade api_key y shared_secret a lastfm.json y conecta. Las credenciales existentes de ipod300e se importan automáticamente."
+
+msgid "Last.fm: reconnect your account. Pending scrobbles are retained."
+msgstr "Last.fm: reconecta tu cuenta. Los scrobbles pendientes se conservan."
+
+msgid "Authorize Sustain on Last.fm, then click I have authorized."
+msgstr "Autoriza Sustain en Last.fm y pulsa Ya autoricé."
+
+msgid "Last.fm: could not save account or queue data."
+msgstr "Last.fm: no se pudieron guardar los datos de la cuenta o la cola."
+
+msgid "Last.fm request failed. Pending scrobbles will retry automatically."
+msgstr "Falló la solicitud a Last.fm. Los scrobbles pendientes se reintentarán automáticamente."
+
+# Sustain300e: salida de audio Google Cast (SU-04)
+msgid "Audio output (Google Cast)"
+msgstr "Salida de audio (Google Cast)"
+
+msgid "Audio Output"
+msgstr "Salida de audio"
+
+msgid "Search for Google Cast devices"
+msgstr "Buscar dispositivos Google Cast"
+
+msgid "This computer"
+msgstr "Esta computadora"
+
+msgid "Searching for devices…"
+msgstr "Buscando dispositivos…"
+
+msgid "No Google Cast devices found"
+msgstr "No se encontraron dispositivos Google Cast"
+
+msgid "Could not connect to {device}."
+msgstr "No se pudo conectar con {device}."
+
+msgid "Casting audio to {device}."
+msgstr "Emitiendo audio en {device}."
+
+# Sustain300e: tipos de medio de las listas inteligentes.
+msgid "Media type mask (1 music, 32 music video)"
+msgstr "Máscara de medios (1 música, 32 video musical)"
+
+
+# Sustain300e: pestaña Info del iPod Classic (contactos, calendarios y notas).
+msgid "Sync contacts (vCard), calendars (ICS/VCS), and notes (TXT, up to 4 KB) from local folders to your iPod Classic. Sustain only manages files it writes and never deletes other files."
+msgstr "Sincroniza contactos (vCard), calendarios (ICS/VCS) y notas (TXT, hasta 4 KB) desde carpetas locales hacia tu iPod Classic. Sustain solo administra los archivos que escribe y nunca borra los ajenos."
+
+msgid "Sync Info"
+msgstr "Sincronizar Info"
+
+msgid "A device sync or eject is already running."
+msgstr "Ya hay una sincronización o expulsión de dispositivo en curso."
+
+msgid "Info worker stopped unexpectedly."
+msgstr "El proceso de información se detuvo inesperadamente."
+
+msgid "Contacts"
+msgstr "Contactos"
+
+msgid "Calendars"
+msgstr "Calendarios"
+
+msgid "Notes"
+msgstr "Notas"
+
+msgid "Connect the iPod as a disk to preview and sync contacts, calendars, and notes."
+msgstr "Conecta el iPod como disco para ver la vista previa y sincronizar contactos, calendarios y notas."
+
+msgid "Could not build preview: {error}"
+msgstr "No se pudo generar la vista previa: {error}"
+
+msgid "Sync contacts from"
+msgstr "Sincronizar contactos desde"
+
+msgid "Choose Contacts Folder"
+msgstr "Elegir carpeta de contactos"
+
+msgid "Sync calendars from"
+msgstr "Sincronizar calendarios desde"
+
+msgid "Choose Calendars Folder"
+msgstr "Elegir carpeta de calendarios"
+
+msgid "Sync notes from"
+msgstr "Sincronizar notas desde"
+
+msgid "Choose Notes Folder"
+msgstr "Elegir carpeta de notas"
+
+msgid "Select local folder…"
+msgstr "Elegir carpeta local…"
+
+msgid "Preview before syncing"
+msgstr "Vista previa antes de sincronizar"
+
+msgid "Synced: {added} added, {updated} updated, {removed} removed."
+msgstr "Sincronizado: {added} añadidos, {updated} actualizados, {removed} quitados."
+
+msgid "Info sync failed: {error}"
+msgstr "Error al sincronizar Info: {error}"
+
+msgid "{add} to add · {update} to update · {remove} to remove · {unchanged} unchanged"
+msgstr "{add} por añadir · {update} por actualizar · {remove} por quitar · {unchanged} sin cambios"
+
+msgid "{count} file already up to date."
+msgid_plural "{count} files already up to date."
+msgstr[0] "{count} archivo ya está al día."
+msgstr[1] "{count} archivos ya están al día."
+
+msgid "No changes to sync."
+msgstr "Sin cambios por sincronizar."
+
+msgid "{count} existing file on the iPod was not created by Sustain and will be left untouched."
+msgid_plural "{count} existing files on the iPod were not created by Sustain and will be left untouched."
+msgstr[0] "{count} archivo existente en el iPod no fue creado por Sustain y se conservará intacto."
+msgstr[1] "{count} archivos existentes en el iPod no fueron creados por Sustain y se conservarán intactos."
+
+msgid "Folder not found for {category}: {path}"
+msgstr "Carpeta no encontrada para {category}: {path}"
+
+msgid "{count} note exceeds the iPod 4 KB limit and will be truncated."
+msgid_plural "{count} notes exceed the iPod 4 KB limit and will be truncated."
+msgstr[0] "{count} nota supera el límite de 4 KB del iPod y se truncará."
+msgstr[1] "{count} notas superan el límite de 4 KB del iPod y se truncarán."
+
+msgid "…and {count} more"
+msgstr "…y {count} más"
+
+msgid "Already in equal or better quality: select to delete the incoming copy after verifying the library and its backup"
+msgstr "Ya están en igual o mejor calidad: selecciona para borrar la copia de entrada después de verificar la biblioteca y su respaldo"
+
+msgid "The incoming copy was kept because the library file or its verified backup is unavailable."
+msgstr "Se conservó la copia de entrada porque el archivo de la biblioteca o su respaldo verificado no está disponible."
+
+msgid "Enable iPod writing in the device summary before making changes."
+msgstr "Activa la escritura del iPod en su resumen antes de hacer cambios."
+
+msgid "The iPod backup failed; nothing was written: {error}"
+msgstr "Falló el respaldo del iPod; no se escribió nada: {error}"
+
+msgid "Allow changes to iPods (a complete backup is required)"
+msgstr "Permitir cambios en los iPods (se requiere un respaldo completo)"
+
+msgid "iPod changes: {added} files to add, {updated} to replace, {removed} to remove. A complete verified backup will be saved before writing. Games, saved games and authorizations are preserved."
+msgstr "Cambios del iPod: {added} archivos para agregar, {updated} para reemplazar y {removed} para borrar. Se guardará un respaldo completo verificado antes de escribir. Se conservan juegos, partidas y autorizaciones."
+
+msgid "Confirm iPod changes"
+msgstr "Confirmar cambios del iPod"
+
+msgid "Back up and sync"
+msgstr "Respaldar y sincronizar"
+
+msgid "Streaming playlist helper is not installed."
+msgstr "El ayudante de listas de streaming no está instalado."
+
+msgid "Download missing songs from YouTube into the incoming folder (provisional quality)"
+msgstr "Descargar canciones faltantes de YouTube a la carpeta de entrada (calidad provisional)"

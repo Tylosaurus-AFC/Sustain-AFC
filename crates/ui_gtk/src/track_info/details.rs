@@ -6,7 +6,7 @@ use std::{cell::Cell, rc::Rc};
 use gtk::glib;
 use gtk::prelude::*;
 use sustain_app_runtime::{
-    FieldChange, MetadataChange, MusicalKey, PlayStatistics, Rating, TrackMetadata,
+    ContentAdvisory, FieldChange, MetadataChange, MusicalKey, PlayStatistics, Rating, TrackMetadata,
 };
 use sustain_i18n::{gettext, pgettext};
 
@@ -27,6 +27,8 @@ use super::{
 #[derive(Clone)]
 pub(super) struct DetailsPage {
     pub(super) widget: gtk::Box,
+    pub(super) sorting_widget: gtk::Box,
+    sort_entries: Vec<gtk::Entry>,
     title: gtk::Entry,
     artist: gtk::Entry,
     album: gtk::Entry,
@@ -40,6 +42,8 @@ pub(super) struct DetailsPage {
     disc_number: gtk::Entry,
     disc_total: gtk::Entry,
     compilation: gtk::CheckButton,
+    /// Sustain300e: selector «Contenido: Ninguno / Explícito / Limpio» (solo base).
+    content_advisory: gtk::DropDown,
     bpm: gtk::Entry,
     key: gtk::Entry,
     comments: gtk::TextView,
@@ -114,6 +118,17 @@ impl DetailsPage {
         ));
         compilation.set_active(initial.compilation.unwrap_or(false));
         grid.attach(&compilation, 1, row, 3, 1);
+        row += 1;
+
+        // Sustain300e: marca de contenido explícito (solo base, modo no tocar archivos).
+        let content_advisory = gtk::DropDown::from_strings(&[
+            &pgettext("content advisory", "None"),
+            &gettext("Explicit"),
+            &gettext("Clean"),
+        ]);
+        content_advisory.set_halign(gtk::Align::Start);
+        content_advisory.set_selected(advisory_to_index(initial.content_advisory));
+        attach_field(&grid, row, &gettext("Content"), &content_advisory);
         row += 1;
 
         let bpm = number_entry(initial.bpm, NUMBER_ENTRY_WIDTH_CHARS);
@@ -206,9 +221,35 @@ impl DetailsPage {
         labelled_by(comments.upcast_ref(), &[&comments_label]);
 
         widget.append(&grid);
+        // Sustain300e: etiquetas de ordenación persistentes ya admitidas por el dominio.
+        let sorting_widget = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        let sorting_grid = gtk::Grid::new();
+        sorting_grid.set_row_spacing(8);
+        sorting_grid.set_column_spacing(12);
+        let sort_entries: Vec<_> = [
+            (gettext("Sort title"), initial.title_sort.as_deref()),
+            (gettext("Sort artist"), initial.artist_sort.as_deref()),
+            (gettext("Sort album"), initial.album_sort.as_deref()),
+            (
+                gettext("Sort album artist"),
+                initial.album_artist_sort.as_deref(),
+            ),
+            (gettext("Sort composer"), initial.composer_sort.as_deref()),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(row, (label, value))| {
+            let entry = text_entry(value);
+            attach_field(&sorting_grid, row as i32, &label, &entry);
+            entry
+        })
+        .collect();
+        sorting_widget.append(&sorting_grid);
 
         Self {
             widget,
+            sorting_widget,
+            sort_entries,
             title,
             artist,
             album,
@@ -222,6 +263,7 @@ impl DetailsPage {
             disc_number,
             disc_total,
             compilation,
+            content_advisory,
             bpm,
             key,
             comments,
@@ -241,6 +283,15 @@ impl DetailsPage {
         rating: Rating,
         statistics: &PlayStatistics,
     ) {
+        for (entry, value) in self.sort_entries.iter().zip([
+            metadata.title_sort.as_deref(),
+            metadata.artist_sort.as_deref(),
+            metadata.album_sort.as_deref(),
+            metadata.album_artist_sort.as_deref(),
+            metadata.composer_sort.as_deref(),
+        ]) {
+            set_text(entry, value);
+        }
         set_text(&self.title, metadata.title.as_deref());
         set_text(&self.artist, metadata.artist.as_deref());
         set_text(&self.album, metadata.album.as_deref());
@@ -255,6 +306,8 @@ impl DetailsPage {
         set_optional_number(&self.disc_total, metadata.disc_total);
         self.compilation
             .set_active(metadata.compilation.unwrap_or(false));
+        self.content_advisory
+            .set_selected(advisory_to_index(metadata.content_advisory));
         set_optional_number(&self.bpm, metadata.bpm);
         set_text(&self.key, metadata.key.map(MusicalKey::short_code));
         self.comments
@@ -285,6 +338,17 @@ impl DetailsPage {
         let disc_number = &self.disc_number;
         let disc_total = &self.disc_total;
         Ok(MetadataChange {
+            title_sort: text_diff(initial.title_sort.as_deref(), &self.sort_entries[0].text()),
+            artist_sort: text_diff(initial.artist_sort.as_deref(), &self.sort_entries[1].text()),
+            album_sort: text_diff(initial.album_sort.as_deref(), &self.sort_entries[2].text()),
+            album_artist_sort: text_diff(
+                initial.album_artist_sort.as_deref(),
+                &self.sort_entries[3].text(),
+            ),
+            composer_sort: text_diff(
+                initial.composer_sort.as_deref(),
+                &self.sort_entries[4].text(),
+            ),
             title: text_diff(initial.title.as_deref(), &self.title.text()),
             artist: text_diff(initial.artist.as_deref(), &self.artist.text()),
             album: text_diff(initial.album.as_deref(), &self.album.text()),
@@ -308,6 +372,10 @@ impl DetailsPage {
                 signed_number_diff(&gettext("Year"), initial.year, text)
             })?,
             compilation: bool_diff(initial.compilation, self.compilation.is_active()),
+            content_advisory: advisory_diff(
+                initial.content_advisory,
+                advisory_from_index(self.content_advisory.selected()),
+            ),
             bpm: read(&self.bpm, |text| bpm_diff(initial.bpm, text))?,
             key: read(&self.key, |text| key_diff(initial.key, text))?,
             comments: text_diff_preserve_newlines(
@@ -315,7 +383,6 @@ impl DetailsPage {
                 &self.text_view_text(&self.comments),
             ),
             lyrics: FieldChange::Unchanged,
-            ..MetadataChange::default()
         })
     }
 
@@ -330,6 +397,33 @@ impl DetailsPage {
     fn text_view_text(&self, view: &gtk::TextView) -> glib::GString {
         let buffer = view.buffer();
         buffer.text(&buffer.start_iter(), &buffer.end_iter(), false)
+    }
+}
+
+fn advisory_to_index(advisory: ContentAdvisory) -> u32 {
+    match advisory {
+        ContentAdvisory::None => 0,
+        ContentAdvisory::Explicit => 1,
+        ContentAdvisory::Clean => 2,
+    }
+}
+
+fn advisory_from_index(index: u32) -> ContentAdvisory {
+    match index {
+        1 => ContentAdvisory::Explicit,
+        2 => ContentAdvisory::Clean,
+        _ => ContentAdvisory::None,
+    }
+}
+
+fn advisory_diff(
+    initial: ContentAdvisory,
+    selected: ContentAdvisory,
+) -> FieldChange<ContentAdvisory> {
+    if selected == initial {
+        FieldChange::Unchanged
+    } else {
+        FieldChange::Set(selected)
     }
 }
 
@@ -370,6 +464,30 @@ mod tests {
     use sustain_app_runtime::{FieldChange, PlayStatistics, Rating, TrackMetadata};
 
     use super::DetailsPage;
+
+    #[test]
+    fn sorting_edits_are_saved_and_reloaded_for_each_track() {
+        crate::test_support::with_gtk(|| {
+            let initial = TrackMetadata {
+                artist_sort: Some("Beatles, The".to_owned()),
+                ..TrackMetadata::default()
+            };
+            let page = DetailsPage::new(
+                &initial,
+                Rating::unrated(),
+                &PlayStatistics::default(),
+                Vec::new(),
+            );
+            page.sort_entries[1].set_text("");
+            page.sort_entries[0].set_text("Example");
+            let change = page.metadata_diff(&initial).ok().expect("valid sorting");
+            assert_eq!(change.artist_sort, FieldChange::Clear);
+            assert_eq!(change.title_sort, FieldChange::Set("Example".to_owned()));
+            page.reload(&initial, Rating::unrated(), &PlayStatistics::default());
+            assert_eq!(page.sort_entries[1].text(), "Beatles, The");
+            assert_eq!(page.metadata_diff(&initial).ok(), Some(Default::default()));
+        });
+    }
 
     #[test]
     fn the_rating_is_operable_from_the_keyboard() {
@@ -418,6 +536,39 @@ mod tests {
                 .expect("a well-formed year is accepted");
             assert_eq!(change.year, FieldChange::Set(2005));
             assert_eq!(change.title, FieldChange::Set("Edited".to_owned()));
+        });
+    }
+
+    #[test]
+    fn content_advisory_selector_diffs_and_reloads() {
+        crate::test_support::with_gtk(|| {
+            let initial = TrackMetadata {
+                content_advisory: sustain_app_runtime::ContentAdvisory::Explicit,
+                ..TrackMetadata::default()
+            };
+            let page = DetailsPage::new(
+                &initial,
+                Rating::unrated(),
+                &PlayStatistics::default(),
+                Vec::new(),
+            );
+            assert_eq!(page.content_advisory.selected(), 1);
+            assert_eq!(page.metadata_diff(&initial).ok(), Some(Default::default()));
+
+            page.content_advisory.set_selected(2);
+            let change = page.metadata_diff(&initial).ok().expect("valid advisory");
+            assert_eq!(
+                change.content_advisory,
+                FieldChange::Set(sustain_app_runtime::ContentAdvisory::Clean)
+            );
+
+            let none_track = TrackMetadata::default();
+            page.reload(&none_track, Rating::unrated(), &PlayStatistics::default());
+            assert_eq!(page.content_advisory.selected(), 0);
+            assert_eq!(
+                page.metadata_diff(&none_track).ok(),
+                Some(Default::default())
+            );
         });
     }
 }

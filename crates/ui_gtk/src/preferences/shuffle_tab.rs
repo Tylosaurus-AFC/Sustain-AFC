@@ -11,7 +11,7 @@ use super::super::{
     date_format::format_system_time_short, status_bar::grouped,
 };
 use super::setting_scale::connect_setting_scale;
-use super::{HELPER_MAX_WIDTH_CHARS, HELPER_MIN_WIDTH_CHARS};
+use super::{HELPER_MAX_WIDTH_CHARS, HELPER_MIN_WIDTH_CHARS, section_heading};
 use sustain_app_runtime::{SmartShuffleEntropy, SmartShuffleIndexMetadata};
 use sustain_i18n::{gettext, ngettext, tr_format};
 
@@ -19,11 +19,14 @@ pub(super) fn build(
     window: &gtk::Window,
     command_controller: SharedCommandController,
 ) -> gtk::Widget {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 18);
-    content.set_margin_top(24);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    content.set_margin_top(20);
     content.set_margin_end(24);
     content.set_margin_bottom(24);
     content.set_margin_start(24);
+
+    // Sustain300e: sección Smart Shuffle dentro de Reproducción.
+    content.append(&section_heading(&gettext("Smart Shuffle")));
 
     content.append(&build_intro_paragraph());
 

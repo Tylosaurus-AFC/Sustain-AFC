@@ -17,6 +17,8 @@ pub struct Track {
     // the Track row itself remains SQLite library metadata, not a filesystem
     // cache. Import hashes bytes transiently for dedup and copy verification.
     pub metadata: TrackMetadata,
+    /// Sustain300e: casilla de la biblioteca; nunca se escribe en el archivo.
+    pub checked: bool,
     pub rating: Rating,
     pub statistics: PlayStatistics,
     /// On-disk size of the audio file in bytes, captured at scan time.

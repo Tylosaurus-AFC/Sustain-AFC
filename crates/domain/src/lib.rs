@@ -3,6 +3,10 @@
 
 #![forbid(unsafe_code)]
 
+mod album_rating;
+pub use album_rating::{AlbumRating, AlbumRatingKey, album_ratings};
+mod song_options;
+pub use song_options::{MediaType, SongOptions};
 mod acoustic;
 mod analyzer_versions;
 mod beat_grid;
@@ -12,19 +16,27 @@ mod clock;
 mod command;
 mod device_sync;
 mod duplicate_consolidation;
+pub mod equalizer;
 mod id;
+pub mod identity;
+mod itunes_dj;
 mod library_statistics;
 mod managed_library;
 mod metadata;
 mod musical_key;
 mod playback;
 mod playback_session;
+mod podcast;
+pub use podcast::clean_podcast_description;
+pub use podcast::{PodcastDefaults, PodcastEpisode, PodcastFeed, podcast_sync_selection};
 mod playlist;
 mod playlist_folder;
 mod playlist_tree;
 mod rating;
 mod recording_identity;
+mod rich_statistics;
 mod settings;
+pub mod smart_json;
 mod smart_playlist;
 mod smart_playlist_defaults;
 mod smart_playlist_evaluation;
@@ -48,7 +60,7 @@ pub use command::{ApplicationCommand, ArtworkRevision};
 pub use device_sync::{
     AnlzRecord, CatalogueDatabase, CatalogueRecord, DeviceArtistSelection, DeviceKind,
     DeviceLayout, DeviceRelativePath, DeviceSelection, FilesPerFolderCap, SyncDevice, SyncDeviceId,
-    SyncManifestEntry,
+    SyncManifestEntry, SyncManifestSourceState,
 };
 pub use duplicate_consolidation::{
     DuplicateArtworkQuality, DuplicateAudioQuality, DuplicateConsolidationError,
@@ -60,6 +72,10 @@ pub use duplicate_consolidation::{
     highest_rated_duplicate_track_id, plan_duplicate_consolidation,
 };
 pub use id::{PlaylistFolderId, PlaylistId, SmartPlaylistId, TrackId};
+pub use itunes_dj::{
+    ITUNES_DJ_MAX_RECENT_HISTORY, ItunesDjCandidate, ItunesDjEntry, ItunesDjEntryOrigin,
+    ItunesDjQueue, ItunesDjSnapshot, rating_weight,
+};
 pub use library_statistics::{
     DecadeCount, GenreBreakdown, GenreDistribution, GenrePlayCount, GenreRating, GenreShare,
     LibraryStatistics, OtherGenres, QualityBucket, QualityDistribution, QualityRange, YearCount,
@@ -69,7 +85,9 @@ pub use managed_library::{
     ManagedTrackPathCandidates, ManagedTrackPathError, ManagedTrackPathInput, ManagedTrackPathPlan,
     ManagedTrackPathPlanner,
 };
-pub use metadata::{FieldChange, KeyOrigin, MetadataChange, TrackAudioProperties, TrackMetadata};
+pub use metadata::{
+    ContentAdvisory, FieldChange, KeyOrigin, MetadataChange, TrackAudioProperties, TrackMetadata,
+};
 pub use musical_key::MusicalKey;
 pub use playback::{
     LazyPickContext, PlayableId, PlaybackCommand, PlaybackLocation, PlaybackOptions, PlaybackQueue,
@@ -82,11 +100,18 @@ pub use playlist_folder::{PlaylistFolder, PlaylistItem};
 pub use playlist_tree::{PlaylistTree, PlaylistTreeNode};
 pub use rating::Rating;
 pub use recording_identity::{RecordingIdentity, RecordingProfile, compare_recordings};
+pub use rich_statistics::{
+    DevicePlayComparison, ListeningStreak, LocalCalendarDate, RankedDecadeStat, RankedStat,
+    RankedTrackStat, RediscoveredTrack, RichListeningStatistics, YearInMusic,
+    compute_rich_statistics,
+};
 pub use settings::{
     AnalysisSettings, BackgroundJobsSettings, BackgroundResourceUsage, BpmRange, CdEncodingProfile,
-    CdReadMode, DEFAULT_PLAYBACK_VOLUME_PERCENT, EncodingSettings, LibraryManagementMode,
-    LibrarySettings, OnlineSettings, PlaybackSettings, SmartShuffleEntropy, UiSettings,
-    UiSidebarSelection, UiWindowSize, UserSettings,
+    CdReadMode, DEFAULT_PLAYBACK_VOLUME_PERCENT, DeviceAlbumSelection, DeviceSyncOptions,
+    DeviceVideoSyncMode, EncodingSettings, ITUNES_DJ_RECENT_CHOICES, ITUNES_DJ_UPCOMING_CHOICES,
+    ItunesDjSettings, ItunesDjSource, LastfmSettings, LibraryManagementMode, LibrarySettings,
+    OnlineSettings, PlaybackSettings, SafetySettings, SharingSettings, SmartShuffleEntropy,
+    UiSettings, UiSidebarSelection, UiWindowSize, UserSettings,
 };
 pub use smart_playlist::{
     SmartPlaylist, SmartPlaylistBoolField, SmartPlaylistBoolRule, SmartPlaylistDateField,
@@ -96,7 +121,7 @@ pub use smart_playlist::{
 };
 pub use smart_playlist_defaults::default_smart_playlists;
 pub use smart_playlist_evaluation::{SmartPlaylistMatcher, matching_tracks, track_matches_rule};
-pub use statistics::PlayStatistics;
+pub use statistics::{PlayEvent, PlaySource, PlayStatistics};
 pub use synced_lyrics::{SyncedLyrics, SyncedLyricsLine};
 pub use text::{
     CollationKey, Spellings, compare_optional_text, effective_sort_key, normalize_search_text,

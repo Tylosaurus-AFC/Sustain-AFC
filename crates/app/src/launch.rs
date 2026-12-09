@@ -19,8 +19,6 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use directories::BaseDirs;
-
 /// File names used inside an override scope. The database and settings
 /// land directly under the scope base; derived caches go in a sibling
 /// directory, so a developer can wipe caches without touching their dev
@@ -40,6 +38,11 @@ Developer-isolation options (default: XDG config/data/cache locations):
       --dev           directory (sustain.toml, sustain.sqlite, sustain.cache/).
   --profile           Print developer performance landmarks to stderr.
 
+Sustain options:
+  --elegir-biblioteca Choose or create a library database before opening.
+  --no-tocar-archivos Never rewrite, move or trash library audio files:
+                      edits stay in SQLite only (also SUSTAIN_NO_TOCAR_ARCHIVOS=1).
+
 Maintenance options:
   --force-backfill    Rewrite editable track metadata and ratings from SQLite
                       to the audio file tags, then exit. Useful after manually
@@ -55,6 +58,7 @@ instance is fully self-contained in the overridden paths.";
 /// Parsed command-line flags.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub(crate) struct Cli {
+    pub(crate) choose_library: bool,
     pub(crate) config: Option<PathBuf>,
     pub(crate) database: Option<PathBuf>,
     pub(crate) local_scope: bool,
@@ -64,6 +68,8 @@ pub(crate) struct Cli {
     /// Useful after direct database edits or bulk external imports leave
     /// SQLite and the audio files out of sync (#143).
     pub(crate) force_backfill: bool,
+    /// Modo "no tocar archivos" (Sustain300e).
+    pub(crate) no_touch_files: bool,
 }
 
 /// Parsed Sustain flags plus the deliberately minimal argv forwarded to GTK.
@@ -112,7 +118,9 @@ where
             "--help" | "-h" if inline.is_none() => return Ok(None),
             "--local-scope" | "--dev" if inline.is_none() => cli.local_scope = true,
             "--profile" if inline.is_none() => cli.profile = true,
+            "--elegir-biblioteca" if inline.is_none() => cli.choose_library = true,
             "--force-backfill" if inline.is_none() => cli.force_backfill = true,
+            "--no-tocar-archivos" if inline.is_none() => cli.no_touch_files = true,
             "--config" => cli.config = Some(take_value("--config", inline, &mut arguments)?),
             "--database" => cli.database = Some(take_value("--database", inline, &mut arguments)?),
             _ => return Err(CliError::Unknown(argument)),
@@ -199,7 +207,7 @@ impl fmt::Display for PathError {
 /// The default XDG artwork-cache directory: `<cache_dir>/sustain`.
 /// `None` when the platform cache directory cannot be derived.
 pub(crate) fn default_cache_dir() -> Option<PathBuf> {
-    Some(BaseDirs::new()?.cache_dir().join("sustain"))
+    sustain_domain::identity::cache_dir()
 }
 
 /// Resolve the config, database, and cache-directory paths from the
@@ -305,6 +313,27 @@ mod tests {
     }
 
     #[test]
+    fn choose_library_flag_is_consumed_before_gtk_and_database_remains_explicit() {
+        // Sustain300e: el selector no debe filtrar su opción a GApplication.
+        let parsed = parse_process_args(args(&[
+            "sustain",
+            "--elegir-biblioteca",
+            "--database=/prueba/otra.sqlite",
+        ]))
+        .expect("argumentos válidos")
+        .expect("no es ayuda");
+        assert!(parsed.cli.choose_library);
+        assert_eq!(parsed.gtk_arguments, vec!["sustain"]);
+        assert_eq!(
+            resolve_paths(&parsed.cli, None, &xdg_defaults())
+                .expect("rutas válidas")
+                .database,
+            PathBuf::from("/prueba/otra.sqlite")
+        );
+        assert!(parse_args(args(&["--elegir-biblioteca=si"])).is_err());
+    }
+
+    #[test]
     fn process_parser_consumes_sustain_flags_before_gtk_argument_forwarding() {
         let parsed = parse_process_args(args(&[
             "sustain",
@@ -325,6 +354,8 @@ mod tests {
                 local_scope: true,
                 profile: false,
                 force_backfill: false,
+                no_touch_files: false,
+                choose_library: false,
             }
         );
     }
@@ -353,6 +384,8 @@ mod tests {
             local_scope: false,
             profile: false,
             force_backfill: false,
+            no_touch_files: false,
+            choose_library: false,
         };
         assert_eq!(spaced, expected);
         assert_eq!(inlined, expected);
@@ -480,6 +513,8 @@ mod tests {
             local_scope: true,
             profile: false,
             force_backfill: false,
+            no_touch_files: false,
+            choose_library: false,
         };
         let resolved = resolve_paths(&cli, Some(Path::new("/work")), &xdg_defaults())
             .expect("working dir present");
@@ -501,6 +536,8 @@ mod tests {
             local_scope: false,
             profile: false,
             force_backfill: false,
+            no_touch_files: false,
+            choose_library: false,
         };
         let resolved = resolve_paths(&cli, Some(Path::new("/work")), &xdg_defaults())
             .expect("anchored on the database directory");
@@ -557,5 +594,13 @@ mod tests {
             resolve_paths(&cli, None, &xdg_defaults()),
             Err(PathError::WorkingDirectoryUnavailable)
         );
+    }
+
+    #[test]
+    fn parses_no_touch_files_flag() {
+        let cli = parse_args(["--no-tocar-archivos".to_owned()])
+            .expect("valid")
+            .expect("not help");
+        assert!(cli.no_touch_files);
     }
 }

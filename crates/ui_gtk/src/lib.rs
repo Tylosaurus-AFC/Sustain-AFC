@@ -5,8 +5,8 @@
 
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
-use gtk::glib;
 use gtk::prelude::*;
+use gtk::{gio, glib};
 use main_window::build_main_window;
 
 pub use sustain_app_runtime::{
@@ -22,15 +22,20 @@ pub use sustain_app_runtime::{
 };
 
 mod accent;
+mod album_rating;
 mod albums;
 mod app_css;
 mod artwork_color;
 mod artwork_loader;
 mod backdrop_blur;
+mod bottom_controls;
+mod cast_output;
 mod cd_import_panel;
 mod cell_registry;
 mod centered_bar;
 mod chart;
+mod column_browser;
+mod column_browser_model;
 mod command_controller;
 mod confirmation;
 mod content_stack;
@@ -38,12 +43,28 @@ mod date_format;
 mod device_panel;
 mod duplicate_consolidation;
 mod duplicates;
+mod equalizer;
 mod flexible_width;
 mod frame_profile;
+mod games_dialog;
+mod genius_dialog;
+mod genius_mixes_dialog;
+mod genius_sidebar;
+mod genius_updater;
 mod import_failures_dialog;
+mod incoming_dialog;
+mod ipod_card;
+mod itunes_dj;
 mod leading_icon;
 mod library_consolidation;
+mod library_exchange;
 mod library_import;
+mod library_picker;
+mod startup_maintenance;
+mod visualizer;
+pub use library_picker::choose_library_at_startup;
+mod audiobooks;
+mod create_version;
 mod library_scan;
 mod library_view_update;
 mod local_time_zone_monitor;
@@ -52,16 +73,23 @@ mod metadata_diff;
 mod missing_track;
 mod now_playing;
 mod playlists_header;
+mod podcasts;
 mod preferences;
+mod primary_window;
+mod print_dialog;
 mod queue_view;
 mod rating_stars;
 mod shortcuts;
 mod shuffle_icon;
 mod sidebar;
 mod sidebar_context;
+mod sleep_monitor;
+mod smart_json_dialog;
 mod smart_playlist_editor;
 mod statistics;
+mod statistics_charts;
 mod status_bar;
+mod streaming_dialog;
 mod suggestion_entry;
 mod table_cell;
 #[cfg(test)]
@@ -74,9 +102,11 @@ mod track_summary;
 mod track_table;
 mod util;
 mod verified_duplicates;
+mod videos;
 mod wall_clock_alarm;
 mod window_chrome;
 mod youtube_audio_replacement;
+mod youtube_music;
 
 const TITLEBAR_HEIGHT: i32 = 72;
 const TITLEBAR_LEFT_PADDING: i32 = 48;
@@ -93,13 +123,17 @@ const NOW_PLAYING_SIDE_WIDTH: i32 = 58;
 const NOW_PLAYING_WIDTH: i32 = 600;
 /// How narrow the now-playing area gets in a narrow window.
 const NOW_PLAYING_MIN_WIDTH: i32 = NOW_PLAYING_WIDTH / 2;
-const PREFERENCES_WIDTH: i32 = 560;
+// Sustain300e: seis categorías legibles en español dentro de 1366 × 768.
+const PREFERENCES_WIDTH: i32 = 720;
 const SMART_PLAYLIST_EDITOR_WIDTH: i32 = 620;
-const SMART_PLAYLIST_EDITOR_HEIGHT: i32 = 360;
+// Sustain300e: 240 (antes 360): crece con las reglas; vacío se veía hueco.
+const SMART_PLAYLIST_EDITOR_HEIGHT: i32 = 240;
 const RESIZE_CORNER_SIZE: i32 = 18;
 const RESIZE_EDGE_THICKNESS: i32 = 6;
-const SIDEBAR_DEFAULT_WIDTH: i32 = 220;
-const SIDEBAR_MIN_WIDTH: i32 = 150;
+// Sustain300e: 240 en 1366 px (los nombres largos necesitan espacio).
+const SIDEBAR_DEFAULT_WIDTH: i32 = 240;
+// Sustain300e: con 150 px el contenido (expulsar, nombres) se recortaba por la izquierda.
+const SIDEBAR_MIN_WIDTH: i32 = 190;
 const SIDEBAR_MAX_WIDTH: i32 = 300;
 const VOLUME_WIDTH: i32 = 192;
 /// How narrow the volume slider gets in a narrow window.
@@ -117,7 +151,7 @@ const WINDOW_SHADOW_MARGIN: i32 = 24;
 /// value derived from the resolved database path (see
 /// `sustain-app`'s `instance_lock` module). Do not reuse `APP_ID` for
 /// `gtk::Application::application_id`.
-const APP_ID: &str = "io.github.open_sustain.sustain";
+const APP_ID: &str = sustain_domain::identity::APP_ID;
 const SONGS_VIEW: &str = "songs";
 const ALBUMS_VIEW: &str = "albums";
 const STATISTICS_VIEW: &str = "statistics";
@@ -125,6 +159,7 @@ const PLAYLISTS_VIEW: &str = "playlists";
 const DEVICES_VIEW: &str = "devices";
 const CD_IMPORT_VIEW: &str = "cd-import";
 const DUPLICATES_VIEW: &str = "duplicates";
+const ITUNES_DJ_VIEW: &str = "itunes-dj";
 /// Style class for a view's main `ScrolledWindow`: the status bar floats
 /// over the bottom of the content (#316), and `app.css` ends the scrolled
 /// content with the bar's height of padding so the last row can scroll
@@ -287,17 +322,18 @@ pub fn run(
     let (online_progress_tx, online_progress_rx) =
         async_channel::unbounded::<sustain_app_runtime::OnlineProgress>();
     runtime.set_online_progress_sink(online_progress_tx);
-    if runtime.library_hydration_state() == LibraryHydrationState::Ready {
-        start_background_schedulers(&mut runtime);
-        sustain_profiler::profile_mark!(run_profile, "background schedulers started");
-    } else {
-        sustain_profiler::profile_mark!(
-            run_profile,
-            "background schedulers deferred until library hydration"
-        );
-    }
 
     let runtime = Rc::new(RefCell::new(runtime));
+    // Sustain300e: recuperar la cola inmediatamente cuando vuelve la red.
+    let lastfm_runtime = Rc::downgrade(&runtime);
+    gio::NetworkMonitor::default().connect_network_changed(move |_, available| {
+        if available
+            && let Some(runtime) = lastfm_runtime.upgrade()
+            && let Some(service) = runtime.borrow().lastfm()
+        {
+            service.wake();
+        }
+    });
 
     // Spawn the MPRIS worker. `start` returns immediately: the session-bus
     // connection and name acquisition run on the worker thread, off the
@@ -310,6 +346,7 @@ pub fn run(
     let (mpris_command_tx, mpris_command_rx) =
         async_channel::unbounded::<sustain_desktop::MprisCommand>();
     sustain_profiler::profile_mark!(run_profile, "MPRIS start requested");
+    sustain_app_runtime::startup_trace::event("MPRIS: iniciar hilo por eventos");
     let mpris_service = match start_mpris(mpris_command_tx) {
         Ok(service) => Some(Rc::new(service)),
         Err(error) => {
@@ -341,17 +378,15 @@ pub fn run(
     )));
 
     sustain_profiler::profile_mark!(run_profile, "connect_activate installation starting");
+    // Sustain300e: la identidad de la ventana no depende del foco de diálogos o mini.
+    let primary_window = primary_window::PrimaryWindow::default();
     app.connect_activate({
         let runtime = runtime.clone();
         move |app| {
             let activate_profile = sustain_profiler::ProfileScope::start();
             sustain_profiler::profile_mark!(activate_profile, "activate: entered");
             let Some(receivers) = pending_receivers.borrow_mut().take() else {
-                // The main window exists: raise the application's window
-                // the user focused last.
-                if let Some(window) = app.active_window() {
-                    window.present();
-                }
+                primary_window.present();
                 return;
             };
             let main_window = build_main_window(
@@ -370,6 +405,7 @@ pub fn run(
                 );
             }
             frame_profile::install(&main_window.window);
+            primary_window.set(&main_window.window);
             main_window.window.present();
             if let Some(profile) = activate_profile {
                 sustain_profiler::profile!(
@@ -408,6 +444,9 @@ pub fn run(
     // pending file-tag intent are already durable in SQLite, so deferred
     // retries safely resume next launch instead of extending shutdown.
     let mut runtime_guard = runtime.borrow_mut();
+    let _ = runtime_guard.on_playback_tick();
+    // Sustain300e: retirar el anuncio Avahi antes de que main llame process::exit.
+    runtime_guard.shutdown_sharing();
     runtime_guard.shutdown_library_hydration();
     runtime_guard.shutdown_device_plan_scheduler();
     runtime_guard.shutdown_device_sync_scheduler();
@@ -420,16 +459,18 @@ pub fn run(
 }
 
 /// Quit by closing every window. Each window's close handler runs — the
-/// main window's saves the UI session — and the application ends with
-/// its last window. [`gtk::prelude::GtkApplicationExt`]'s `quit` would
-/// end the main loop without running them.
+/// main window's saves the UI session — then terminate the main loop.
+/// Sustain300e: las ventanas ocultas siguen registradas en la aplicación.
 pub(crate) fn quit_application(app: &gtk::Application) {
     for window in app.windows() {
         window.close();
     }
+    // Sustain300e: cerrar oculta; Salir sí termina el proceso.
+    app.quit();
 }
 
 pub(crate) fn start_background_schedulers(runtime: &mut ApplicationRuntime) {
+    sustain_app_runtime::startup_trace::event("iniciar planificadores de audio y metadatos");
     if let Err(error) = runtime.start_analysis_scheduler() {
         // The only legitimate failure here is "no library store installed",
         // which would be an internal misconfiguration. Log and continue;
@@ -560,3 +601,5 @@ mod activation_tests {
         );
     }
 }
+
+mod burn_cd;

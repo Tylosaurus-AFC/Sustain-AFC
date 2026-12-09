@@ -41,6 +41,31 @@ pub(super) fn sidebar_action_callback(
         SidebarContextAction::SmartPlaylist => {
             open_new_smart_playlist_editor(&parent, command_controller.clone(), &runtime, &sidebar);
         }
+        SidebarContextAction::StreamingPlaylist => {
+            crate::streaming_dialog::open_streaming_dialog(
+                parent.upcast_ref(),
+                &runtime,
+                &command_controller,
+                &sidebar,
+            );
+        }
+        SidebarContextAction::ImportSmartPlaylistJson => {
+            crate::smart_json_dialog::import_dialog(
+                parent.upcast_ref(),
+                &runtime,
+                &command_controller,
+                &sidebar,
+            );
+        }
+        SidebarContextAction::ReviewDownloads => crate::incoming_dialog::review_now(),
+        SidebarContextAction::UpdateStreamingPlaylists => {
+            crate::streaming_dialog::sync_playlists(
+                &runtime,
+                &command_controller,
+                &sidebar,
+                crate::streaming_dialog::load_registry(),
+            );
+        }
     })
 }
 

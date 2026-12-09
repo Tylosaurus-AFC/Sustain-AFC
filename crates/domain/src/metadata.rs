@@ -23,6 +23,71 @@ pub enum KeyOrigin {
     Measured,
 }
 
+/// Sustain300e: marca de contenido explícito como iTunes (`rtng`, `ITUNESADVISORY`, `mhit +0x11c`).
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum ContentAdvisory {
+    #[default]
+    None,
+    Explicit,
+    Clean,
+}
+
+impl ContentAdvisory {
+    /// Valor entero guardado en SQLite (`0 = ninguno, 1 = explícito, 2 = limpio`).
+    pub const fn to_sqlite(self) -> i64 {
+        match self {
+            Self::None => 0,
+            Self::Explicit => 1,
+            Self::Clean => 2,
+        }
+    }
+
+    pub const fn from_sqlite(value: i64) -> Self {
+        match value {
+            1 => Self::Explicit,
+            2 => Self::Clean,
+            _ => Self::None,
+        }
+    }
+
+    /// Valor para `explicit_flag` de iPod (`mhit +0x11c` y `content_rating` del nano).
+    pub const fn ipod_flag(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Explicit => 1,
+            Self::Clean => 2,
+        }
+    }
+
+    /// Etiqueta MP4 `rtng`: 1 = explícito, 2 = versión limpia, 4 = explícito antiguo.
+    pub const fn from_mp4_rtng(value: u32) -> Self {
+        match value {
+            1 | 4 => Self::Explicit,
+            2 => Self::Clean,
+            _ => Self::None,
+        }
+    }
+
+    /// Etiqueta de texto ID3 `TXXX:ITUNESADVISORY` o Vorbis `ITUNESADVISORY`.
+    pub fn from_itunes_advisory_str(value: &str) -> Option<Self> {
+        match value.trim() {
+            "1" | "4" => Some(Self::Explicit),
+            "2" => Some(Self::Clean),
+            "0" => Some(Self::None),
+            _ => None,
+        }
+    }
+
+    /// Letra para la insignia en la tabla de canciones (`E` / `C`), estilo iTunes.
+    pub const fn badge(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Explicit => Some("E"),
+            Self::Clean => Some("C"),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TrackMetadata {
     pub title: Option<String>,
@@ -38,6 +103,8 @@ pub struct TrackMetadata {
     pub disc_total: Option<u32>,
     pub year: Option<i32>,
     pub compilation: Option<bool>,
+    /// Sustain300e: marca de contenido explícito o versión limpia (iTunes).
+    pub content_advisory: ContentAdvisory,
     pub bpm: Option<Bpm>,
     /// Whether the user typed `bpm` in Sustain. Tempo analysis replaces
     /// any other BPM — read from file tags or measured before — with its
@@ -150,6 +217,11 @@ impl TrackMetadata {
         apply_field_change(&mut self.disc_total, &change.disc_total);
         apply_field_change(&mut self.year, &change.year);
         apply_field_change(&mut self.compilation, &change.compilation);
+        match change.content_advisory {
+            FieldChange::Unchanged => {}
+            FieldChange::Set(value) => self.content_advisory = value,
+            FieldChange::Clear => self.content_advisory = ContentAdvisory::None,
+        }
         apply_field_change(&mut self.bpm, &change.bpm);
         match change.bpm {
             FieldChange::Unchanged => {}
@@ -229,6 +301,11 @@ impl TrackMetadata {
         fill_missing_field(&mut self.disc_total, &change.disc_total);
         fill_missing_field(&mut self.year, &change.year);
         fill_missing_field(&mut self.compilation, &change.compilation);
+        if self.content_advisory == ContentAdvisory::None
+            && let FieldChange::Set(value) = change.content_advisory
+        {
+            self.content_advisory = value;
+        }
         fill_missing_field(&mut self.bpm, &change.bpm);
         if self.key.is_none() && matches!(change.key, FieldChange::Set(_)) {
             self.key_origin = KeyOrigin::Imported;
@@ -337,6 +414,8 @@ pub struct MetadataChange {
     pub disc_total: FieldChange<u32>,
     pub year: FieldChange<i32>,
     pub compilation: FieldChange<bool>,
+    /// Sustain300e: cambio de contenido explícito (solo base).
+    pub content_advisory: FieldChange<ContentAdvisory>,
     pub bpm: FieldChange<Bpm>,
     pub key: FieldChange<MusicalKey>,
     pub comments: FieldChange<String>,
@@ -934,5 +1013,48 @@ mod tests {
         assert_eq!(metadata.artist.as_deref(), Some("The New Artist"));
         assert_eq!(metadata.artist_sort.as_deref(), Some("New Artist (The)"));
         assert_eq!(metadata.title_sort.as_deref(), Some("Explicit Title Sort"));
+    }
+
+    #[test]
+    fn content_advisory_conversions_and_changes() {
+        use super::ContentAdvisory;
+
+        assert_eq!(ContentAdvisory::from_mp4_rtng(0), ContentAdvisory::None);
+        assert_eq!(ContentAdvisory::from_mp4_rtng(1), ContentAdvisory::Explicit);
+        assert_eq!(ContentAdvisory::from_mp4_rtng(2), ContentAdvisory::Clean);
+        assert_eq!(ContentAdvisory::from_mp4_rtng(4), ContentAdvisory::Explicit);
+        assert_eq!(
+            ContentAdvisory::from_itunes_advisory_str("1"),
+            Some(ContentAdvisory::Explicit)
+        );
+        assert_eq!(
+            ContentAdvisory::from_itunes_advisory_str("2"),
+            Some(ContentAdvisory::Clean)
+        );
+        assert_eq!(
+            ContentAdvisory::from_itunes_advisory_str("4"),
+            Some(ContentAdvisory::Explicit)
+        );
+        assert_eq!(
+            ContentAdvisory::from_itunes_advisory_str("0"),
+            Some(ContentAdvisory::None)
+        );
+        assert_eq!(ContentAdvisory::from_itunes_advisory_str("invalid"), None);
+
+        assert_eq!(ContentAdvisory::None.badge(), None);
+        assert_eq!(ContentAdvisory::Explicit.badge(), Some("E"));
+        assert_eq!(ContentAdvisory::Clean.badge(), Some("C"));
+
+        let mut metadata = TrackMetadata::default();
+        metadata.apply_change(&MetadataChange {
+            content_advisory: FieldChange::Set(ContentAdvisory::Explicit),
+            ..MetadataChange::default()
+        });
+        assert_eq!(metadata.content_advisory, ContentAdvisory::Explicit);
+        metadata.apply_change(&MetadataChange {
+            content_advisory: FieldChange::Clear,
+            ..MetadataChange::default()
+        });
+        assert_eq!(metadata.content_advisory, ContentAdvisory::None);
     }
 }

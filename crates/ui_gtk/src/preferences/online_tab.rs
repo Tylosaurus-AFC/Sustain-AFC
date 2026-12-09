@@ -7,13 +7,42 @@ use sustain_i18n::gettext;
 
 use super::super::{ApplicationCommand, command_controller::SharedCommandController};
 use super::switch_row::{build_switch_row, connect_setting_switch};
+use super::{HELPER_MAX_WIDTH_CHARS, HELPER_MIN_WIDTH_CHARS, section_separator};
 
 pub(super) fn build(command_controller: SharedCommandController) -> gtk::Widget {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 18);
-    content.set_margin_top(24);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    content.set_margin_top(20);
     content.set_margin_end(24);
     content.set_margin_bottom(24);
     content.set_margin_start(24);
+
+    // Sustain300e: cabecera estilo pestaña Tienda/En línea de iTunes 11.
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    header.add_css_class("sharing-header");
+    let icon = gtk::Image::from_icon_name("network-transmit-receive-symbolic");
+    icon.set_pixel_size(32);
+    icon.add_css_class("sharing-header-icon");
+    header.append(&icon);
+
+    let header_text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    header_text.set_valign(gtk::Align::Center);
+    let title = gtk::Label::new(Some(&gettext("Automatic Metadata Downloads")));
+    title.set_xalign(0.0);
+    title.add_css_class("sharing-header-title");
+    let subtitle = gtk::Label::new(Some(&gettext(
+        "Automatically fill missing artwork, tags and lyrics from online music databases.",
+    )));
+    subtitle.set_xalign(0.0);
+    subtitle.set_wrap(true);
+    subtitle.set_width_chars(HELPER_MIN_WIDTH_CHARS);
+    subtitle.set_max_width_chars(HELPER_MAX_WIDTH_CHARS);
+    subtitle.add_css_class("preference-helper");
+    header_text.append(&title);
+    header_text.append(&subtitle);
+    header.append(&header_text);
+    content.append(&header);
+
+    content.append(&section_separator());
 
     let initial = command_controller.runtime().borrow().settings().online;
 

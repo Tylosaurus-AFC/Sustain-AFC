@@ -134,7 +134,9 @@ const SECONDARY_MIN_DISTANCE: f64 = 60.0;
 /// achieve against the dominant background. Lower than the AA body-text
 /// threshold (4.5) because this colour is used for muted accents, not
 /// primary copy.
-const SECONDARY_MIN_CONTRAST: f64 = 2.2;
+// Sustain300e: 4.5 (texto normal, WCAG AA; regla de docs/ESTETICA.md). Con
+// 2.2 salía, p. ej., rojo sobre naranja ilegible en el detalle de álbum.
+const SECONDARY_MIN_CONTRAST: f64 = 4.5;
 /// When no artwork-derived secondary survives the distance + contrast
 /// filters, blend the strict-contrast foreground this far toward the
 /// background to soften it. Keeps the muted text on-palette without
@@ -572,14 +574,14 @@ mod tests {
         let buckets = vec![
             bucket(20, 40, 200, 100),
             bucket(25, 45, 195, 80),
-            bucket(220, 80, 30, 50),
+            bucket(250, 220, 60, 50),
         ];
         let background = RgbColor::new(20, 40, 200);
         let foreground = readable_foreground(background);
 
         let secondary = pick_secondary(&buckets, background, foreground);
 
-        assert_eq!(secondary, RgbColor::new(220, 80, 30));
+        assert_eq!(secondary, RgbColor::new(250, 220, 60));
     }
 
     #[test]
@@ -592,14 +594,14 @@ mod tests {
         let buckets = vec![
             bucket(10, 10, 10, 200),
             bucket(248, 248, 248, 120),
-            bucket(180, 60, 60, 40),
+            bucket(240, 120, 120, 40),
         ];
         let background = RgbColor::new(10, 10, 10);
         let foreground = readable_foreground(background);
 
         let secondary = pick_secondary(&buckets, background, foreground);
 
-        assert_eq!(secondary, RgbColor::new(180, 60, 60));
+        assert_eq!(secondary, RgbColor::new(240, 120, 120));
     }
 
     #[test]

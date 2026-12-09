@@ -744,6 +744,20 @@ fn show_queue_row_track(
     let resolved = {
         let runtime = runtime.borrow();
         match track_id {
+            PlayableId::PodcastEpisode { id } => runtime.podcast_episode(id).map(|track| {
+                (
+                    track.episode.title.clone(),
+                    display_artist(&track.metadata),
+                    None,
+                )
+            }),
+            PlayableId::YoutubeMusic { id } => runtime.youtube_music_track(id).map(|track| {
+                (
+                    track.entry.title.clone(),
+                    display_artist(&track.metadata),
+                    None,
+                )
+            }),
             PlayableId::Library(track_id) => runtime.library_track(track_id).map(|track| {
                 let source = track_artwork_source(&runtime, track);
                 (
@@ -917,6 +931,8 @@ fn clear_queue_drop_indicator(row: &gtk::Widget) {
 /// within the queue and is rejected by playlist/sidebar drop targets.
 fn queue_drag_payload(track_id: PlayableId) -> String {
     match track_id {
+        PlayableId::PodcastEpisode { id } => format!("queue-podcast:{id}"),
+        PlayableId::YoutubeMusic { id } => format!("queue-youtube-music:{id}"),
         PlayableId::Library(track_id) => format!("queue-track:{}", track_id.get()),
         PlayableId::AudioCdTrack { number } => format!("queue-cd-track:{number}"),
     }
@@ -926,6 +942,16 @@ fn parse_queue_payload(text: &str) -> Option<PlayableId> {
     let (kind, id) = text.split_once(':')?;
     let id = id.trim();
     match kind {
+        "queue-podcast" => id
+            .parse::<i64>()
+            .ok()
+            .filter(|id| *id > 0)
+            .map(|id| PlayableId::PodcastEpisode { id }),
+        "queue-youtube-music" => id
+            .parse::<u64>()
+            .ok()
+            .filter(|id| *id > 0)
+            .map(|id| PlayableId::YoutubeMusic { id }),
         "queue-track" => id
             .parse::<i64>()
             .ok()
