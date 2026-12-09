@@ -38,7 +38,7 @@ pub(crate) struct DuplicatesView {
     inline_edit: BeginEditCallback,
     runtime: SharedRuntime,
     command_controller: SharedCommandController,
-    strict: gtk::Switch,
+    strict: gtk::CheckButton,
     status: gtk::Label,
     merge_verified: gtk::Button,
     /// The groups the rows show, for the verified-merge preview.
@@ -70,29 +70,38 @@ impl DuplicatesView {
         inline_edit: BeginEditCallback,
     ) -> Self {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        root.add_css_class("duplicates-page");
         root.set_hexpand(true);
         root.set_vexpand(true);
 
-        let header = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        header.set_margin_top(8);
-        header.set_margin_end(10);
-        header.set_margin_bottom(8);
-        header.set_margin_start(10);
+        // Sustain300e: cabecera compacta; la tabla conserva bandas por grupo y acento común.
+        let header = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        header.add_css_class("duplicates-header");
+        let title = gtk::Label::new(Some(&gettext("Duplicates")));
+        title.add_css_class("playlists-header-title");
+        title.set_xalign(0.0);
+        header.append(&title);
         let status = gtk::Label::new(Some(&gettext("Open Duplicates to scan the library.")));
+        status.add_css_class("duplicates-summary");
         status.set_xalign(0.0);
+        status.set_wrap(true);
         status.set_hexpand(true);
         let merge_verified = gtk::Button::with_label(&gettext("Merge Verified Duplicates\u{2026}"));
         merge_verified.set_sensitive(false);
         merge_verified.set_tooltip_text(Some(&gettext(
             "Preview and merge the groups whose audio shows them to be copies of one recording",
         )));
-        let strict_label = gtk::Label::new(Some(&gettext("Strict matching")));
-        let strict = gtk::Switch::new();
+        let strict = gtk::CheckButton::with_label(&gettext("Show Exact Duplicates"));
+        strict.set_tooltip_text(Some(&gettext(
+            "Match title, artist and album, with durations within two seconds. Audio verification is shown separately.",
+        )));
         strict.set_valign(gtk::Align::Center);
+        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        strict.set_hexpand(true);
         header.append(&status);
-        header.append(&merge_verified);
-        header.append(&strict_label);
-        header.append(&strict);
+        controls.append(&strict);
+        controls.append(&merge_verified);
+        header.append(&controls);
         root.append(&header);
 
         let view = Self {
@@ -221,6 +230,10 @@ impl DuplicatesView {
             None,
             Some(self.inline_edit.clone()),
         );
+        table.set_album_rating_controller(&self.command_controller);
+        table.set_checked_changed(crate::main_window::checked_changed_callback(
+            &self.command_controller,
+        ));
         table.disable_sorting_and_column_reordering();
         self.root.append(&table.widget());
         self.table.borrow_mut().replace(table.clone());
@@ -341,6 +354,7 @@ impl DuplicatesView {
                             if let Some(track) = runtime.library_track(*track_id) {
                                 rows.push(
                                     TrackTableRow::from_track(track, honor_sort_tags)
+                                        .with_album_rating(runtime.album_rating(&track.metadata))
                                         .with_group_band(group_index % 2 == 0),
                                 );
                             }

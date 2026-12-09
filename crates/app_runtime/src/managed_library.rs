@@ -116,6 +116,9 @@ impl ApplicationRuntime {
         self.insert_library_tracks(tracks);
         self.refresh_playback_queue_track_ids();
         self.wake_background_sweeps();
+        if summary.imported_tracks > 0 {
+            self.request_genius_update();
+        }
         self.finish_library_task(LibraryTaskKind::Import);
         let body = notifications::library_import_outcome_text(&summary);
         if failures.is_empty() {
@@ -610,6 +613,7 @@ mod tests {
             statistics: PlayStatistics::default(),
             file_size_bytes: None,
             has_embedded_artwork: None,
+            checked: true,
             file_modified_at: None,
         };
         store.save_track(track.clone()).expect("save track");

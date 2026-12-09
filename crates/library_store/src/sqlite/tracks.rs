@@ -7,10 +7,35 @@ use super::*;
 use sustain_domain::{MusicalKey, TrackMetadata};
 
 pub(super) fn save_track(connection: &Connection, track: &Track) -> StoreResult<()> {
-    execute_full_track(connection, SAVE_TRACK_SQL.as_str(), track)
+    execute_full_track(connection, SAVE_TRACK_SQL.as_str(), track)?;
+    // Sustain300e: los archivos .m4v y .mp4 se importan como video por omisión.
+    if let Some(ext) = track
+        .location
+        .relative_path
+        .as_path()
+        .extension()
+        .and_then(|e| e.to_str())
+    {
+        let media = sustain_domain::MediaType::from_extension(ext);
+        if media.is_video() {
+            connection
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO song_options (track_id, media_type) VALUES (?1, ?2)",
+                )
+                .and_then(|mut stmt| stmt.execute(params![track.id.get(), media.as_db_str()]))
+                .map_err(StoreError::from)?;
+        }
+    }
+    Ok(())
 }
 
 fn execute_full_track(connection: &Connection, sql: &str, track: &Track) -> StoreResult<()> {
+    // Sustain300e: clasificar solo al importar; un cambio manual sobrevive al reescaneo.
+    let exists: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM tracks WHERE id=?1)",
+        [track.id.get()],
+        |r| r.get(0),
+    )?;
     let metadata = &track.metadata;
     let statistics = &track.statistics;
     let relative_path = relative_path_bytes(&track.location.relative_path);
@@ -60,10 +85,35 @@ fn execute_full_track(connection: &Connection, sql: &str, track: &Track) -> Stor
                 metadata.bit_depth.map(i64::from),
                 metadata.bpm_set_by_user,
                 key_origin_to_db(metadata.key_origin),
+                track.checked,
+                metadata.content_advisory.to_sqlite(),
             ])
         })
         .map(|_| ())
-        .map_err(StoreError::from)
+        .map_err(StoreError::from)?;
+    if !exists {
+        let ext = track.location.path().extension();
+        let audiobook = ext.is_some_and(|ext| ext.eq_ignore_ascii_case("m4b"))
+            || track.metadata.genre.as_deref().is_some_and(|genre| {
+                matches!(
+                    genre.trim().to_lowercase().as_str(),
+                    "audiobook" | "audiolibro"
+                )
+            });
+        let media_type = if !audiobook
+            && ext.is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("m4v") || ext.eq_ignore_ascii_case("mp4")
+            }) {
+            sustain_domain::MediaType::Movie.as_db_str()
+        } else {
+            sustain_domain::MediaType::Music.as_db_str()
+        };
+        connection.execute(
+            "INSERT INTO song_options(track_id,audiobook,media_type) VALUES (?1,?2,?3)",
+            params![track.id.get(), audiobook, media_type],
+        )?;
+    }
+    Ok(())
 }
 
 pub(super) fn save_tracks(connection: &mut Connection, tracks: &[Track]) -> StoreResult<()> {
@@ -392,7 +442,8 @@ fn update_track_metadata(
                 album_artist_sort = ?22,
                 composer_sort = ?23,
                 bpm_set_by_user = ?24,
-                key_origin = ?25
+                key_origin = ?25,
+                content_advisory = ?26
             WHERE id = ?1
             "#,
             params![
@@ -421,6 +472,7 @@ fn update_track_metadata(
                 metadata_text_param(&metadata.composer_sort),
                 metadata.bpm_set_by_user,
                 key_origin_to_db(metadata.key_origin),
+                metadata.content_advisory.to_sqlite(),
             ],
         )
         .map(|_| ())

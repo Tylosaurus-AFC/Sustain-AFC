@@ -42,6 +42,55 @@ fn a_new_store_is_empty() {
 }
 
 #[test]
+fn lastfm_handover_recovers_only_plays_unseen_by_external_sender() {
+    let store = SqliteLibraryStore::open_in_memory().expect("base sintética");
+    store.save_track(track(1, "test.flac")).expect("pista");
+    {
+        let connection = store.connection_guard().expect("conexión");
+        connection.execute_batch("INSERT INTO play_events(track_id,played_at_unix,source,play_count,lastfm_state,lastfm_sent_count) VALUES(1,2000000,'ipod',4,'sent',4),(1,2000001,'laptop',1,'sent',1); INSERT INTO lastfm_handover_tracks VALUES(1,12,2);").expect("historial de migración");
+    }
+    store
+        .import_legacy_scrobbles(&[], &[(1, 9)])
+        .expect("traspaso");
+    let events = store.pending_scrobbles(2_000_010).expect("cola");
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].remaining, 2);
+    assert_eq!(events[1].remaining, 1);
+    store
+        .import_legacy_scrobbles(&[], &[(1, 0)])
+        .expect("no repetir traspaso");
+    assert_eq!(store.scrobble_status().expect("estado").pending, 3);
+    assert_eq!(
+        store.play_events().expect("historial sin duplicar").len(),
+        2
+    );
+}
+
+#[test]
+fn lastfm_statistics_and_event_rollback_together() {
+    let store = SqliteLibraryStore::open_in_memory().expect("base sintética");
+    let track = track(1, "test.flac");
+    store.save_track(track.clone()).expect("pista");
+    store.connection_guard().expect("conexión").execute_batch("CREATE TRIGGER fail_event BEFORE INSERT ON play_events BEGIN SELECT RAISE(ABORT,'fallo simulado'); END;").expect("fallo de prueba");
+    let mut statistics = track.statistics.clone();
+    statistics.record_play(SystemTime::now());
+    assert!(
+        store
+            .record_play_with_statistics(track.id, &statistics, 2_000_000, true)
+            .is_err()
+    );
+    assert_eq!(
+        store
+            .track(track.id)
+            .expect("pista")
+            .expect("existe")
+            .statistics,
+        track.statistics
+    );
+    assert!(store.play_events().expect("sin evento parcial").is_empty());
+}
+
+#[test]
 fn sqlite_store_rejects_whole_row_replacement_by_id() {
     let store = SqliteLibraryStore::open_in_memory().expect("store");
     let first = track(1, "old.flac");
@@ -780,6 +829,8 @@ fn sqlite_store_cascade_deletes_folder_and_contents() {
         Some(folder.id),
         0,
         SmartPlaylistRuleSet {
+            frozen_track_ids: None,
+            checked_only: false,
             match_kind: SmartPlaylistMatchKind::All,
             rules: vec![SmartPlaylistRule::DateInLast {
                 field: SmartPlaylistDateField::DateAdded,
@@ -827,9 +878,19 @@ fn sqlite_store_round_trips_every_rule_variant() {
         None,
         0,
         SmartPlaylistRuleSet {
+            frozen_track_ids: None,
+            checked_only: false,
             match_kind: SmartPlaylistMatchKind::Any,
             limit: None,
             rules: vec![
+                SmartPlaylistRule::MediaKind {
+                    mask: 33,
+                    equals: true,
+                },
+                SmartPlaylistRule::MediaKind {
+                    mask: 4,
+                    equals: false,
+                },
                 SmartPlaylistRule::Text {
                     field: SmartPlaylistTextField::Artist,
                     operator: SmartPlaylistTextOperator::Contains,
@@ -917,6 +978,8 @@ fn sqlite_store_persists_rule_order() {
         None,
         0,
         SmartPlaylistRuleSet {
+            frozen_track_ids: None,
+            checked_only: false,
             match_kind: SmartPlaylistMatchKind::All,
             limit: None,
             rules: rules.clone(),
@@ -940,6 +1003,8 @@ fn sqlite_store_persists_smart_playlist_limit() {
         None,
         0,
         SmartPlaylistRuleSet {
+            frozen_track_ids: None,
+            checked_only: false,
             match_kind: SmartPlaylistMatchKind::All,
             limit: Some(SmartPlaylistLimit {
                 count: NonZeroU32::new(25).expect("positive limit"),
@@ -965,6 +1030,8 @@ fn sqlite_store_persists_match_kind_any() {
         None,
         0,
         SmartPlaylistRuleSet {
+            frozen_track_ids: None,
+            checked_only: false,
             match_kind: SmartPlaylistMatchKind::Any,
             limit: None,
             rules: vec![SmartPlaylistRule::Text {
@@ -2791,6 +2858,7 @@ fn track(id: i64, path: &str) -> Track {
         statistics: PlayStatistics::default(),
         file_size_bytes: None,
         has_embedded_artwork: None,
+        checked: true,
         file_modified_at: None,
     }
 }
@@ -2874,6 +2942,8 @@ fn smart_playlist_with_rules(
 
 fn simple_text_rule_set() -> SmartPlaylistRuleSet {
     SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: false,
         match_kind: SmartPlaylistMatchKind::All,
         rules: vec![SmartPlaylistRule::Text {
             field: SmartPlaylistTextField::Artist,
@@ -4063,4 +4133,429 @@ fn a_mirror_with_nothing_to_write_is_not_queued() {
 
     assert!(!filled);
     assert!(store.tag_mirrors_due(0, 10).expect("pending").is_empty());
+}
+
+#[test]
+fn checkboxes_persist_without_tag_mirror_and_survive_rescan() {
+    let store = SqliteLibraryStore::open_in_memory().expect("store");
+    let a = track(1, "a.flac");
+    let b = track(2, "b.flac");
+    store.save_tracks(&[a.clone(), b.clone()]).expect("save");
+    store
+        .update_tracks_checked(&[a.id, b.id], false)
+        .expect("uncheck batch");
+    assert!(
+        store
+            .tracks()
+            .expect("tracks")
+            .iter()
+            .all(|track| !track.checked)
+    );
+    store
+        .reconcile_scanned_tracks(&[a.clone(), b.clone()])
+        .expect("rescan");
+    assert!(!store.track(a.id).expect("read").expect("track").checked);
+    assert!(store.tag_mirrors_due(0, 10).expect("mirrors").is_empty());
+    store.update_tracks_checked(&[b.id], true).expect("check");
+    assert!(store.track(b.id).expect("read").expect("track").checked);
+    let rules = SmartPlaylistRuleSet {
+        frozen_track_ids: None,
+        checked_only: true,
+        rules: vec![SmartPlaylistRule::Bool(SmartPlaylistBoolRule {
+            field: SmartPlaylistBoolField::Checked,
+            equals: true,
+        })],
+        ..SmartPlaylistRuleSet::default()
+    };
+    let playlist = SmartPlaylist {
+        id: SmartPlaylistId::new(1).expect("id"),
+        name: "Checked".into(),
+        parent_folder_id: None,
+        position: 0,
+        rules,
+    };
+    store
+        .save_smart_playlist(playlist.clone())
+        .expect("save smart playlist");
+    assert_eq!(
+        store.smart_playlist(playlist.id).expect("read"),
+        Some(playlist)
+    );
+}
+
+// Sustain300e: solo SQLite; no etiquetas ni archivos de audio.
+#[test]
+fn equalizer_preset_round_trips_updates_clears_and_cascades() {
+    let store = SqliteLibraryStore::open_in_memory().expect("dato de prueba válido");
+    let track = track(1, "eq.flac");
+    store
+        .save_track(track.clone())
+        .expect("dato de prueba válido");
+    assert_eq!(
+        store
+            .track_eq_preset(track.id)
+            .expect("dato de prueba válido"),
+        None
+    );
+    store
+        .set_track_eq_preset(track.id, Some("Rock"))
+        .expect("dato de prueba válido");
+    assert_eq!(
+        store
+            .track_eq_preset(track.id)
+            .expect("dato de prueba válido")
+            .as_deref(),
+        Some("Rock")
+    );
+    store
+        .set_track_eq_preset(track.id, Some("Propio"))
+        .expect("dato de prueba válido");
+    assert_eq!(
+        store
+            .track_eq_preset(track.id)
+            .expect("dato de prueba válido")
+            .as_deref(),
+        Some("Propio")
+    );
+    assert_eq!(
+        store.track(track.id).expect("dato de prueba válido"),
+        Some(track.clone())
+    );
+    store
+        .set_track_eq_preset(track.id, None)
+        .expect("dato de prueba válido");
+    assert_eq!(
+        store
+            .track_eq_preset(track.id)
+            .expect("dato de prueba válido"),
+        None
+    );
+    store
+        .set_track_eq_preset(track.id, Some("Jazz"))
+        .expect("dato de prueba válido");
+    store.delete_track(track.id).expect("dato de prueba válido");
+    assert_eq!(
+        store
+            .track_eq_preset(track.id)
+            .expect("dato de prueba válido"),
+        None
+    );
+    assert!(store.set_track_eq_preset(track.id, Some("Rock")).is_err());
+}
+
+// Sustain300e: guardar opciones no pisa la posición ni los metadatos.
+#[test]
+fn audiobook_import_override_rescan_and_bookmark() {
+    let store = SqliteLibraryStore::open_in_memory().expect("base sintética");
+    for (index, path, genre) in [
+        (1, "book.M4B", None),
+        (2, "chapter.mp3", Some(" Audiolibro ")),
+        (3, "other.m4a", Some("AUDIOBOOK")),
+        (4, "music.flac", Some("Rock")),
+    ] {
+        let mut track = track(index, path);
+        track.metadata.genre = genre.map(str::to_owned);
+        store.save_track(track.clone()).expect("importar");
+        let options = store.song_options(track.id).expect("opciones");
+        assert_eq!(options.audiobook, index != 4);
+        assert_eq!(options.skip_shuffle(), index != 4);
+        if index == 1 {
+            store
+                .save_song_bookmark(track.id, 12345)
+                .expect("marcador automático");
+            let mut options = options;
+            options.audiobook = false;
+            store
+                .save_song_options(track.id, options)
+                .expect("cambiar tipo");
+            store
+                .reconcile_scanned_tracks(&[track.clone()])
+                .expect("reescanear");
+            let saved = store.song_options(track.id).expect("conservado");
+            assert!(!saved.audiobook);
+            assert_eq!(saved.bookmark_ms, 12345);
+        }
+    }
+    assert_eq!(
+        store.shuffle_exclusions().expect("exclusiones"),
+        vec![TrackId::new(2).expect("id"), TrackId::new(3).expect("id")]
+    );
+}
+
+#[test]
+fn song_options_persist_validate_and_preserve_bookmark() {
+    let store = SqliteLibraryStore::open_in_memory().expect("base sintética");
+    let track = track(1, "options.flac");
+    let id = track.id;
+    store.save_track(track.clone()).expect("canción");
+    assert_eq!(
+        store.song_options(id).expect("sin opciones"),
+        Default::default()
+    );
+    let mut options = sustain_domain::SongOptions {
+        start_ms: Some(1000),
+        stop_ms: Some(9000),
+        remember_position: true,
+        skip_shuffle: true,
+        gapless_album: true,
+        volume_percent: -25,
+        ..Default::default()
+    };
+    store
+        .save_song_options(id, options.clone())
+        .expect("opciones");
+    store.save_song_bookmark(id, 4000).expect("marcador");
+    options.volume_percent = 100;
+    store
+        .save_song_options(id, options.clone())
+        .expect("edición sin pisar marcador");
+    options.bookmark_ms = 4000;
+    assert_eq!(store.song_options(id).expect("leer"), options);
+    assert_eq!(store.track(id).expect("canción conservada"), Some(track));
+    assert_eq!(store.shuffle_exclusions().expect("exclusiones"), vec![id]);
+    options.volume_percent = 101;
+    assert!(store.save_song_options(id, options.clone()).is_err());
+    options.volume_percent = 0;
+    options.stop_ms = Some(500);
+    assert!(store.save_song_options(id, options).is_err());
+}
+
+// Sustain300e: los .m4v/.mp4 se importan como video y se filtran por tipo de medio.
+#[test]
+fn video_files_import_as_movie_and_tv_show_metadata_persists() {
+    use sustain_domain::{MediaType, SongOptions};
+    let store = SqliteLibraryStore::open_in_memory().expect("base sintética");
+    let movie = track(10, "peli.m4v");
+    let mp4 = track(11, "clip.mp4");
+    let song = track(12, "tema.mp3");
+    store.save_track(movie.clone()).expect("m4v");
+    store.save_track(mp4.clone()).expect("mp4");
+    store.save_track(song.clone()).expect("mp3");
+    assert_eq!(
+        store.song_options(movie.id).expect("m4v opts").media_type,
+        MediaType::Movie
+    );
+    assert_eq!(
+        store.song_options(mp4.id).expect("mp4 opts").media_type,
+        MediaType::Movie
+    );
+    assert_eq!(
+        store.song_options(song.id).expect("mp3 opts").media_type,
+        MediaType::Music
+    );
+    assert_eq!(
+        store.tracks_by_media_type(MediaType::Movie).expect("pelis"),
+        vec![movie.id, mp4.id]
+    );
+
+    let tv_opts = SongOptions {
+        media_type: MediaType::TvShow,
+        tv_show: Some("Mi Serie".into()),
+        season_number: Some(1),
+        episode_number: Some(3),
+        ..Default::default()
+    };
+    store
+        .save_song_options(mp4.id, tv_opts.clone())
+        .expect("guardar serie");
+    assert_eq!(store.song_options(mp4.id).expect("leer serie"), tv_opts);
+    assert_eq!(
+        store
+            .tracks_by_media_type(MediaType::TvShow)
+            .expect("series"),
+        vec![mp4.id]
+    );
+    assert_eq!(
+        store.tracks_by_media_type(MediaType::Movie).expect("pelis"),
+        vec![movie.id]
+    );
+
+    let memo_opts = SongOptions {
+        media_type: MediaType::VoiceMemo,
+        ..Default::default()
+    };
+    store
+        .save_song_options(song.id, memo_opts.clone())
+        .expect("guardar nota de voz");
+    assert_eq!(
+        store.song_options(song.id).expect("leer nota de voz"),
+        memo_opts
+    );
+    assert_eq!(
+        store
+            .tracks_by_media_type(MediaType::VoiceMemo)
+            .expect("notas de voz"),
+        vec![song.id]
+    );
+}
+
+// Sustain300e: la valoración propia sobrevive al cierre sin modificar las canciones.
+#[test]
+fn album_rating_persists_normalizes_and_clears() {
+    let dir = unique_store_test_directory("album-rating");
+    std::fs::create_dir_all(&dir).expect("dato de prueba");
+    let path = dir.join("albums.sqlite");
+    let key = sustain_domain::AlbumRatingKey::new(" ÉCO ", " Record ");
+    let other = sustain_domain::AlbumRatingKey::new("Other", "Record");
+    {
+        let store = SqliteLibraryStore::open(&path, &dir).expect("dato de prueba");
+        store
+            .set_album_rating(&key, Rating::new(4))
+            .expect("dato de prueba");
+        store
+            .set_album_rating(&other, Rating::new(2))
+            .expect("dato de prueba");
+    }
+    let store = SqliteLibraryStore::open(&path, &dir).expect("dato de prueba");
+    let normalized = sustain_domain::AlbumRatingKey::new("e\u{301}co", "record");
+    assert_eq!(
+        store
+            .album_ratings()
+            .expect("dato de prueba")
+            .get(&normalized),
+        Rating::new(4).as_ref()
+    );
+    store
+        .set_album_rating(&normalized, None)
+        .expect("dato de prueba");
+    assert_eq!(
+        store.album_ratings().expect("dato de prueba"),
+        std::collections::HashMap::from([(other, Rating::new(2).expect("dato de prueba"))])
+    );
+    assert!(store.tracks().expect("dato de prueba").is_empty());
+    drop(store);
+    std::fs::remove_dir_all(dir).expect("dato de prueba");
+}
+
+// Sustain300e: distinguir actualización en vivo, lista fija vacía y selección ordenada.
+#[test]
+fn frozen_smart_playlist_round_trips() {
+    let store = SqliteLibraryStore::open_in_memory().expect("test store");
+    store.save_track(track(1, "one.flac")).expect("pista uno");
+    store.save_track(track(2, "two.flac")).expect("pista dos");
+    for frozen in [None, Some(vec![]), Some(vec![track_id(2), track_id(1)])] {
+        let mut rules = simple_text_rule_set();
+        rules.frozen_track_ids = frozen;
+        let playlist = smart_playlist_with_rules(20, "Fija", None, 0, rules);
+        store.save_smart_playlist(playlist.clone()).expect("save");
+        assert_eq!(
+            store.smart_playlist(smart_id(20)).expect("read"),
+            Some(playlist.clone())
+        );
+        assert!(
+            store
+                .smart_playlists()
+                .expect("read all")
+                .contains(&playlist)
+        );
+    }
+}
+
+// Sustain300e: distinguir lista vacia congelada de actualizacion en vivo al reabrir SQLite.
+#[test]
+fn frozen_smart_playlist_round_trip_preserves_order_and_empty_selection() {
+    let store = SqliteLibraryStore::open_in_memory().expect("base de prueba");
+    store
+        .save_track(track(1, "synthetic-one.flac"))
+        .expect("pista uno");
+    store
+        .save_track(track(2, "synthetic-two.flac"))
+        .expect("pista dos");
+    for ids in [
+        vec![
+            TrackId::new(2).expect("dato de prueba valido"),
+            TrackId::new(1).expect("dato de prueba valido"),
+        ],
+        vec![],
+    ] {
+        let mut rules = simple_text_rule_set();
+        rules.frozen_track_ids = Some(ids);
+        let smart = smart_playlist_with_rules(90, "Frozen", None, 0, rules);
+        store.save_smart_playlist(smart.clone()).expect("guardar");
+        assert_eq!(store.smart_playlist(smart.id).expect("leer"), Some(smart));
+    }
+}
+
+// Sustain300e: borrar una pista no permite que otra reutilice su pertenencia congelada.
+#[test]
+fn deleting_track_removes_frozen_membership_before_id_reuse() {
+    let store = SqliteLibraryStore::open_in_memory().expect("base de prueba");
+    store.save_track(track(1, "first.flac")).expect("pista");
+    let mut rules = simple_text_rule_set();
+    rules.frozen_track_ids = Some(vec![TrackId::new(1).expect("id")]);
+    let smart = smart_playlist_with_rules(90, "Frozen", None, 0, rules);
+    store.save_smart_playlist(smart.clone()).expect("guardar");
+    store
+        .delete_track(TrackId::new(1).expect("id"))
+        .expect("eliminar");
+    store
+        .save_track(track(1, "replacement.flac"))
+        .expect("otra pista");
+    assert_eq!(
+        store
+            .smart_playlist(smart.id)
+            .expect("leer")
+            .expect("lista")
+            .rules
+            .frozen_track_ids,
+        Some(vec![])
+    );
+}
+
+// Sustain300e: el respaldo previo conserva datos y WAL, sin modificar audio.
+#[test]
+fn batch_edit_backup_is_independent_and_includes_wal() {
+    let dir = std::env::temp_dir().join(format!(
+        "sustain_multi_backup_{}",
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("dato de prueba válido")
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("dato de prueba válido");
+    let store = SqliteLibraryStore::open(dir.join("test.sqlite"), dir.join("cache"))
+        .expect("dato de prueba válido");
+    let original = track(1, "test.flac");
+    store
+        .save_track(original.clone())
+        .expect("dato de prueba válido");
+    let backup = store
+        .backup_before_batch_edit()
+        .expect("dato de prueba válido");
+    let other = store
+        .backup_before_batch_edit()
+        .expect("dato de prueba válido");
+    assert_ne!(backup, other);
+    store
+        .apply_track_metadata_change(
+            original.id,
+            &MetadataChange {
+                artist: FieldChange::Set("Edited".into()),
+                ..MetadataChange::default()
+            },
+        )
+        .expect("dato de prueba válido");
+    let restored =
+        SqliteLibraryStore::open(&backup, dir.join("backup-cache")).expect("dato de prueba válido");
+    assert_eq!(
+        restored.track(original.id).expect("dato de prueba válido"),
+        Some(original)
+    );
+    assert_eq!(
+        restored
+            .connection_guard()
+            .expect("dato de prueba válido")
+            .query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0))
+            .expect("dato de prueba válido"),
+        "ok"
+    );
+    drop(restored);
+    drop(store);
+    std::fs::remove_dir_all(dir).expect("dato de prueba válido");
+}
+
+#[test]
+fn batch_edit_backup_rejects_nonpersistent_database() {
+    let store = SqliteLibraryStore::open_in_memory().expect("dato de prueba válido");
+    assert!(store.backup_before_batch_edit().is_err());
 }

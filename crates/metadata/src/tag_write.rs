@@ -242,7 +242,7 @@ const MAX_ID3V2_SYNCHSAFE_SIZE: usize = 0x0fff_ffff;
 /// the one at the start of the file, so that is the one checked. A file
 /// changed between this check and the save is refused by the save's
 /// version check.
-fn leading_id3v2_has_extended_header(path: &Path) -> MetadataResult<bool> {
+pub(crate) fn leading_id3v2_has_extended_header(path: &Path) -> MetadataResult<bool> {
     const EXTENDED_HEADER_FLAG: u8 = 0x40;
     let mut header = [0_u8; 6];
     let mut file = std::fs::File::open(path).map_err(|_| MetadataError::ReadFailed)?;

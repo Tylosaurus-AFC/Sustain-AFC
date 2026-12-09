@@ -65,6 +65,11 @@ impl ApplicationRuntime {
         )?;
 
         Ok(LibraryScanTask {
+            excluded_folders: {
+                let mut settings = self.settings.library.clone();
+                settings.path = Some(library_path.clone());
+                settings.resolved_excluded_folders()
+            },
             library_path,
             existing_tracks: self.library_tracks.clone(),
             library_store,
@@ -96,6 +101,9 @@ impl ApplicationRuntime {
         );
         // New tracks may have landed, and missing ones may be back.
         self.wake_background_sweeps();
+        if summary.added_tracks > 0 {
+            self.request_genius_update();
+        }
         // A scan is one of the events that genuinely changes the Smart
         // Shuffle index (new tracks, new genres). Rebuild on the
         // background worker — it is milliseconds of work and the
@@ -116,16 +124,24 @@ impl ApplicationRuntime {
 }
 
 pub fn run_library_scan_task(task: LibraryScanTask) -> ApplicationRuntimeResult<LibraryScanResult> {
+    // Sustain300e: consultar episodios antes de leer etiquetas o reparar archivos.
+    let podcast_paths = task
+        .library_store
+        .podcast_downloaded_paths()
+        .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+    let exclusions = sustain_metadata::ImportExclusions::new(task.excluded_folders, podcast_paths);
     let known_tracks = known_scan_tracks(&task.existing_tracks);
     let scan = LibraryScanner::new(task.metadata_service.as_ref())
         .with_malformed_tag_repair(task.repair_malformed_tags)
+        .with_exclusions(exclusions.clone())
         .scan(
             &task.library_path,
             task.cancellation_requested.as_ref(),
             &known_tracks,
         )
         .map_err(|_| ApplicationRuntimeError::LibraryScanFailed)?;
-    let result = reconcile_library_scan(&task.library_path, task.existing_tracks, scan)?;
+    let result =
+        reconcile_library_scan(&task.library_path, task.existing_tracks, scan, &exclusions)?;
 
     // Even on a cancelled scan, persist whatever was indexed before
     // the abort. The work has already been paid for and re-doing it
@@ -151,15 +167,39 @@ fn reconcile_library_scan(
     library_path: &Path,
     existing_tracks: Vec<Track>,
     scan: LibraryScan,
+    exclusions: &sustain_metadata::ImportExclusions,
 ) -> ApplicationRuntimeResult<LibraryScanResult> {
-    reconcile_library_scan_with_probe(library_path, existing_tracks, scan, probe_file_presence)
+    reconcile_library_scan_with_probe_and_exclusions(
+        library_path,
+        existing_tracks,
+        scan,
+        probe_file_presence,
+        exclusions,
+    )
 }
 
+#[cfg(test)]
 pub(crate) fn reconcile_library_scan_with_probe(
     library_path: &Path,
     existing_tracks: Vec<Track>,
     scan: LibraryScan,
     probe: impl Fn(&Path) -> FilePresence,
+) -> ApplicationRuntimeResult<LibraryScanResult> {
+    reconcile_library_scan_with_probe_and_exclusions(
+        library_path,
+        existing_tracks,
+        scan,
+        probe,
+        &Default::default(),
+    )
+}
+
+fn reconcile_library_scan_with_probe_and_exclusions(
+    library_path: &Path,
+    existing_tracks: Vec<Track>,
+    scan: LibraryScan,
+    probe: impl Fn(&Path) -> FilePresence,
+    exclusions: &sustain_metadata::ImportExclusions,
 ) -> ApplicationRuntimeResult<LibraryScanResult> {
     let skipped_unsupported_files = scan.skipped_unsupported_files;
     let failures = scan.failures;
@@ -204,10 +244,12 @@ pub(crate) fn reconcile_library_scan_with_probe(
         unchanged_tracks += 1;
     }
 
-    let unvisited_tracks = existing_tracks
+    // Sustain300e: conservar excluidas sin sondearlas; sus ids siguen reservados.
+    let (preserved, unvisited_tracks): (Vec<_>, Vec<_>) = existing_tracks
         .into_iter()
         .filter(|track| !scanned_paths.contains(&track.location.relative_path))
-        .collect::<Vec<_>>();
+        .partition(|track| exclusions.excludes(&track.location.absolute_path(library_path)));
+    tracks.extend(preserved);
     let probed_presence = complete_for_missing_reconciliation.then(|| {
         unvisited_tracks
             .iter()
@@ -323,6 +365,7 @@ fn track_from_scanned_track(
                 statistics: PlayStatistics::added_at(SystemTime::now()),
                 file_size_bytes: scanned_track.file_size_bytes,
                 has_embedded_artwork: Some(scanned_track.has_embedded_artwork),
+                checked: true,
                 file_modified_at: scanned_track.file_modified_at,
             })
         }
@@ -338,6 +381,7 @@ fn track_with_presence(track: Track, presence: FilePresence) -> Track {
         statistics,
         file_size_bytes,
         has_embedded_artwork,
+        checked,
         file_modified_at,
     } = track;
     let availability = match presence {
@@ -356,6 +400,7 @@ fn track_with_presence(track: Track, presence: FilePresence) -> Track {
         statistics,
         file_size_bytes,
         has_embedded_artwork,
+        checked,
         file_modified_at,
     }
 }

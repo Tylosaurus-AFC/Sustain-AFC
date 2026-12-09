@@ -19,7 +19,8 @@ const ALBUM_GROUPING: TrackFields = TrackFields::ARTIST
     .union(TrackFields::ALBUM)
     .union(TrackFields::ALBUM_ARTIST)
     .union(TrackFields::YEAR)
-    .union(TrackFields::COMPILATION);
+    .union(TrackFields::COMPILATION)
+    .union(TrackFields::ALBUM_RATING);
 
 /// The fields an album shows of each of its tracks, outside the grouping.
 /// The location gives the file its artwork is read from, whether the
@@ -30,7 +31,8 @@ const ALBUM_TRACK: TrackFields = TrackFields::TITLE
     .union(TrackFields::TRACK_NUMBER)
     .union(TrackFields::TRACK_TOTAL)
     .union(TrackFields::DURATION)
-    .union(TrackFields::LOCATION);
+    .union(TrackFields::LOCATION)
+    .union(TrackFields::RATING);
 
 /// The fields that decide which tracks are duplicate candidates. Audio
 /// analysis decides it too: it verifies candidates or tells them apart,

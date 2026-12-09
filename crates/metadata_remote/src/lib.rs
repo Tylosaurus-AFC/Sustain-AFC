@@ -56,6 +56,7 @@ pub mod itunes;
 pub mod lrclib;
 mod mbid;
 pub mod musicbrainz;
+pub mod podcasts;
 pub mod service;
 
 pub use acoustid::{AcoustIdClient, AcoustIdMatch, AudioFingerprint};

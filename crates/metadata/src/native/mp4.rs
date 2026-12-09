@@ -24,7 +24,7 @@ use lofty::{
     mp4::{Atom, AtomData, AtomIdent, DataType, Ilst},
     picture::Picture,
 };
-use sustain_domain::{Bpm, Rating};
+use sustain_domain::{Bpm, ContentAdvisory, Rating};
 
 use super::fields::{
     Carriage, NativeFields, NumberPair, Numbers, TextField, date_in_year, parse_date, parse_flag,
@@ -45,6 +45,8 @@ const TRACK: AtomIdent<'static> = AtomIdent::Fourcc(*b"trkn");
 const DISC: AtomIdent<'static> = AtomIdent::Fourcc(*b"disk");
 const DATE: AtomIdent<'static> = AtomIdent::Fourcc(*b"\xa9day");
 const COMPILATION: AtomIdent<'static> = AtomIdent::Fourcc(*b"cpil");
+/// Sustain300e: átomo MP4 de contenido explícito (`1 = explícito, 2 = limpio, 4 = explícito antiguo`).
+const ADVISORY: AtomIdent<'static> = AtomIdent::Fourcc(*b"rtng");
 const BPM: AtomIdent<'static> = AtomIdent::Fourcc(*b"tmpo");
 const RATING: AtomIdent<'static> = AtomIdent::Fourcc(*b"rate");
 const COVER: AtomIdent<'static> = AtomIdent::Fourcc(*b"covr");
@@ -248,6 +250,29 @@ impl NativeFields for Ilst {
 
     fn set_compilation(&mut self, compilation: Option<bool>) {
         set_atom(self, COMPILATION, compilation.map(AtomData::Bool));
+    }
+
+    fn content_advisory(&self) -> ContentAdvisory {
+        let Some(data) = self.get(&ADVISORY).and_then(|atom| atom.data().next()) else {
+            return ContentAdvisory::None;
+        };
+        match data {
+            AtomData::Bool(true) => ContentAdvisory::Explicit,
+            AtomData::Bool(false) => ContentAdvisory::None,
+            AtomData::Unknown { data, .. } => match data.as_slice() {
+                [byte] => ContentAdvisory::from_mp4_rtng(u32::from(*byte)),
+                [hi, lo] => {
+                    ContentAdvisory::from_mp4_rtng(u32::from(u16::from_be_bytes([*hi, *lo])))
+                }
+                [a, b, c, d] => {
+                    ContentAdvisory::from_mp4_rtng(u32::from_be_bytes([*a, *b, *c, *d]))
+                }
+                _ => ContentAdvisory::None,
+            },
+            data => atom_integer(data)
+                .map(ContentAdvisory::from_mp4_rtng)
+                .unwrap_or(ContentAdvisory::None),
+        }
     }
 
     fn bpm(&self) -> Option<Bpm> {

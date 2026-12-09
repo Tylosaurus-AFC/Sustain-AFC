@@ -23,6 +23,7 @@ mod playlists;
 mod smart_playlists;
 mod smart_shuffle;
 mod source_fingerprints;
+mod sync_prep_cache;
 mod synced_lyrics;
 mod tag_mirror;
 mod tracks;
@@ -51,6 +52,186 @@ impl SqliteLibraryStore {
 }
 
 impl LibraryStore for SqliteLibraryStore {
+    fn backup_before_batch_edit(&self) -> StoreResult<std::path::PathBuf> {
+        let connection = self.connection_guard()?;
+        let source = connection
+            .path()
+            .filter(|path| !path.is_empty())
+            .ok_or(StoreError::StoreUnavailable)?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| StoreError::StoreUnavailable)?
+            .as_nanos();
+        let mut name = std::ffi::OsString::from(source);
+        name.push(format!(".before-multi-edit-{stamp}.sqlite"));
+        let destination = std::path::PathBuf::from(name);
+        // Sustain300e: VACUUM incluye el WAL y no sobrescribe respaldos existentes.
+        connection
+            .execute(
+                "VACUUM main INTO ?1",
+                [destination.to_str().ok_or(StoreError::StoreUnavailable)?],
+            )
+            .map_err(StoreError::from)?;
+        Ok(destination)
+    }
+
+    fn podcast_downloaded_paths(&self) -> StoreResult<Vec<std::path::PathBuf>> {
+        let connection = self.connection_guard()?;
+        let mut statement = connection.prepare("SELECT DISTINCT downloaded_path FROM podcast_episodes WHERE downloaded_path IS NOT NULL AND downloaded_path <> ''")?;
+        Ok(statement
+            .query_map([], |row| {
+                row.get::<_, String>(0).map(std::path::PathBuf::from)
+            })?
+            .collect::<Result<Vec<_>, _>>()?)
+    }
+
+    fn album_ratings(&self) -> StoreResult<HashMap<sustain_domain::AlbumRatingKey, Rating>> {
+        let connection = self.connection_guard()?;
+        let mut statement = connection.prepare("SELECT artist, album, stars FROM album_ratings")?;
+        let rows = statement.query_map([], |row| {
+            let stars: u8 = row.get(2)?;
+            Ok((
+                sustain_domain::AlbumRatingKey::new(
+                    &row.get::<_, String>(0)?,
+                    &row.get::<_, String>(1)?,
+                ),
+                Rating::new(stars).expect("restricción de estrellas"),
+            ))
+        })?;
+        rows.collect::<Result<_, _>>().map_err(StoreError::from)
+    }
+    fn set_album_rating(
+        &self,
+        key: &sustain_domain::AlbumRatingKey,
+        rating: Option<Rating>,
+    ) -> StoreResult<()> {
+        let key = sustain_domain::AlbumRatingKey::new(&key.artist, &key.album);
+        let connection = self.connection_guard()?;
+        if let Some(rating) = rating.filter(|rating| rating.stars() > 0) {
+            connection.execute("INSERT INTO album_ratings(artist, album, stars) VALUES (?1,?2,?3) ON CONFLICT(artist,album) DO UPDATE SET stars=excluded.stars", params![key.artist, key.album, rating.stars()])?;
+        } else {
+            connection.execute(
+                "DELETE FROM album_ratings WHERE artist=?1 AND album=?2",
+                params![key.artist, key.album],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn track_loudness(&self, id: TrackId, versions: AnalyzerVersions) -> StoreResult<Option<f32>> {
+        self.connection_guard()?.query_row("SELECT integrated_lufs FROM track_acoustics JOIN track_analysis USING(track_id) WHERE track_id=?1 AND audio_analyzer_version=?2",params![id.get(),versions.audio],|r| r.get(0)).optional().map_err(StoreError::from)
+    }
+    fn shuffle_exclusions(&self) -> StoreResult<Vec<TrackId>> {
+        let c = self.connection_guard()?;
+        let mut statement =
+            c.prepare("SELECT track_id FROM song_options WHERE skip_shuffle=1 OR audiobook=1")?;
+        let ids = statement
+            .query_map([], |r| r.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(ids.into_iter().filter_map(TrackId::new).collect())
+    }
+
+    fn song_options(&self, id: TrackId) -> StoreResult<sustain_domain::SongOptions> {
+        self.connection_guard()?
+            .query_row(
+                "SELECT start_ms,stop_ms,remember_position,skip_shuffle,gapless_album,volume_percent,bookmark_ms,audiobook,media_type,tv_show,season_number,episode_number FROM song_options WHERE track_id=?1",
+                [id.get()],
+                |r| {
+                    let media: String = r.get(8)?;
+                    Ok(sustain_domain::SongOptions {
+                        start_ms: r.get(0)?,
+                        stop_ms: r.get(1)?,
+                        remember_position: r.get(2)?,
+                        skip_shuffle: r.get(3)?,
+                        gapless_album: r.get(4)?,
+                        volume_percent: r.get(5)?,
+                        bookmark_ms: r.get(6)?,
+                        audiobook: r.get(7)?,
+                        media_type: sustain_domain::MediaType::from_db_str(&media),
+                        tv_show: r.get(9)?,
+                        season_number: r.get(10)?,
+                        episode_number: r.get(11)?,
+                        ..Default::default()
+                    })
+                },
+            )
+            .optional()
+            .map(|value| value.unwrap_or_default())
+            .map_err(StoreError::from)
+    }
+    fn save_song_options(&self, id: TrackId, o: sustain_domain::SongOptions) -> StoreResult<()> {
+        let tv_show = o
+            .tv_show
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        self.connection_guard()?.execute(
+            "INSERT INTO song_options(track_id,start_ms,stop_ms,remember_position,skip_shuffle,gapless_album,volume_percent,bookmark_ms,audiobook,media_type,tv_show,season_number,episode_number) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) ON CONFLICT(track_id) DO UPDATE SET start_ms=excluded.start_ms,stop_ms=excluded.stop_ms,remember_position=excluded.remember_position,skip_shuffle=excluded.skip_shuffle,gapless_album=excluded.gapless_album,volume_percent=excluded.volume_percent,audiobook=excluded.audiobook,media_type=excluded.media_type,tv_show=excluded.tv_show,season_number=excluded.season_number,episode_number=excluded.episode_number",
+            params![
+                id.get(),
+                o.start_ms,
+                o.stop_ms,
+                o.remember_position,
+                o.skip_shuffle,
+                o.gapless_album,
+                o.volume_percent,
+                o.bookmark_ms,
+                o.audiobook,
+                o.media_type.as_db_str(),
+                tv_show,
+                o.season_number,
+                o.episode_number,
+            ],
+        )?;
+        Ok(())
+    }
+    fn tracks_by_media_type(
+        &self,
+        media_type: sustain_domain::MediaType,
+    ) -> StoreResult<Vec<TrackId>> {
+        let c = self.connection_guard()?;
+        let mut statement = c.prepare("SELECT track_id FROM song_options WHERE media_type=?1")?;
+        let ids = statement
+            .query_map([media_type.as_db_str()], |r| r.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(ids.into_iter().filter_map(TrackId::new).collect())
+    }
+    fn save_song_bookmark(&self, id: TrackId, position_ms: u32) -> StoreResult<()> {
+        self.connection_guard()?.execute("UPDATE song_options SET bookmark_ms=?2 WHERE track_id=?1 AND (remember_position=1 OR audiobook=1) AND bookmark_ms<>?2", params![id.get(),position_ms])?;
+        Ok(())
+    }
+
+    fn podcast_command(
+        &self,
+        command: podcasts::PodcastStoreCommand,
+    ) -> StoreResult<podcasts::PodcastStoreReply> {
+        self.execute_podcast_command(command)
+    }
+    fn track_eq_preset(&self, track_id: TrackId) -> StoreResult<Option<String>> {
+        let connection = self.connection_guard()?;
+        connection
+            .query_row(
+                "SELECT eq_preset FROM track_equalizer WHERE track_id = ?1",
+                [track_id.get()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(StoreError::from)
+    }
+    fn set_track_eq_preset(&self, track_id: TrackId, preset: Option<&str>) -> StoreResult<()> {
+        let connection = self.connection_guard()?;
+        if let Some(preset) = preset {
+            connection.execute("INSERT INTO track_equalizer(track_id, eq_preset) VALUES (?1, ?2) ON CONFLICT(track_id) DO UPDATE SET eq_preset=excluded.eq_preset", params![track_id.get(), preset])?;
+        } else {
+            connection.execute(
+                "DELETE FROM track_equalizer WHERE track_id=?1",
+                [track_id.get()],
+            )?;
+        }
+        Ok(())
+    }
+
     fn save_track(&self, track: Track) -> StoreResult<()> {
         let connection = self.connection_guard()?;
         tracks::save_track(&connection, &track)
@@ -137,6 +318,20 @@ impl LibraryStore for SqliteLibraryStore {
         )
     }
 
+    fn update_tracks_checked(&self, track_ids: &[TrackId], checked: bool) -> StoreResult<()> {
+        let mut connection = self.connection_guard()?;
+        let transaction = connection.transaction().map_err(StoreError::from)?;
+        for id in track_ids {
+            transaction
+                .execute(
+                    "UPDATE tracks SET checked = ?1 WHERE id = ?2",
+                    params![checked, id.get()],
+                )
+                .map_err(StoreError::from)?;
+        }
+        transaction.commit().map_err(StoreError::from)
+    }
+
     fn update_track_rating(&self, track_id: TrackId, rating: Rating) -> StoreResult<()> {
         let connection = self.connection_guard()?;
         tracks::update_track_rating(&connection, track_id, rating)
@@ -158,6 +353,21 @@ impl LibraryStore for SqliteLibraryStore {
     ) -> StoreResult<()> {
         let connection = self.connection_guard()?;
         tracks::update_track_statistics(&connection, track_id, statistics)
+    }
+
+    fn record_play_with_statistics(
+        &self,
+        track_id: TrackId,
+        statistics: &PlayStatistics,
+        timestamp: i64,
+        scrobble: bool,
+    ) -> StoreResult<()> {
+        let mut connection = self.connection_guard()?;
+        let transaction = connection.transaction()?;
+        tracks::update_track_statistics(&transaction, track_id, statistics)?;
+        transaction.execute("INSERT INTO play_events(track_id,played_at_unix,source,play_count,lastfm_state) VALUES(?1,?2,'laptop',1,?3)", params![track_id.get(), timestamp, if scrobble { "pending" } else { "skipped" }])?;
+        transaction.commit()?;
+        Ok(())
     }
 
     fn apply_track_metadata_change(
@@ -718,6 +928,222 @@ impl LibraryStore for SqliteLibraryStore {
     fn device_catalogue(&self, id: &SyncDeviceId) -> StoreResult<CatalogueRecord> {
         let connection = self.connection_guard()?;
         devices::device_catalogue(&connection, id)
+    }
+
+    fn record_play_event(
+        &self,
+        track_id: TrackId,
+        played_at_unix: i64,
+        source: PlaySource,
+        play_count: u64,
+    ) -> StoreResult<()> {
+        self.record_play_event_for_scrobble(track_id, played_at_unix, source, play_count, true)
+    }
+
+    fn record_play_event_for_scrobble(
+        &self,
+        track_id: TrackId,
+        played_at_unix: i64,
+        source: PlaySource,
+        play_count: u64,
+        scrobble: bool,
+    ) -> StoreResult<()> {
+        if play_count == 0 {
+            return Ok(());
+        }
+        let connection = self.connection_guard()?;
+        let count_i64 = i64::try_from(play_count).unwrap_or(i64::MAX);
+        connection
+            .execute(
+                "INSERT INTO play_events (track_id, played_at_unix, source, play_count, lastfm_state) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![track_id.get(), played_at_unix, source.as_str(), count_i64, if scrobble { "pending" } else { "skipped" }],
+            )
+            .map_err(StoreError::from)?;
+        Ok(())
+    }
+
+    fn play_events(&self) -> StoreResult<Vec<PlayEvent>> {
+        let connection = self.connection_guard()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT track_id, played_at_unix, source, play_count
+                 FROM play_events
+                 ORDER BY played_at_unix ASC, id ASC",
+            )
+            .map_err(StoreError::from)?;
+        let rows = statement
+            .query_map([], |row| {
+                let track_id: i64 = row.get(0)?;
+                let played_at_unix: i64 = row.get(1)?;
+                let source_str: String = row.get(2)?;
+                let play_count: i64 = row.get(3)?;
+                Ok((track_id, played_at_unix, source_str, play_count))
+            })
+            .map_err(StoreError::from)?;
+        let mut events = Vec::new();
+        for row in rows {
+            let (raw_track_id, played_at_unix, source_str, raw_count) =
+                row.map_err(StoreError::from)?;
+            let Some(track_id) = TrackId::new(raw_track_id) else {
+                continue;
+            };
+            let Some(source) = PlaySource::parse(&source_str) else {
+                continue;
+            };
+            let play_count = u64::try_from(raw_count).unwrap_or(1).max(1);
+            events.push(PlayEvent {
+                track_id,
+                played_at_unix,
+                source,
+                play_count,
+            });
+        }
+        Ok(events)
+    }
+
+    fn pending_scrobbles(&self, now: i64) -> StoreResult<Vec<crate::PendingScrobble>> {
+        let connection = self.connection_guard()?;
+        connection.execute("UPDATE play_events SET lastfm_state='expired' WHERE lastfm_state='pending' AND played_at_unix < ?1", [now - 14 * 86400])?;
+        let mut statement = connection.prepare("SELECT id, track_id, played_at_unix, play_count-lastfm_sent_count FROM play_events WHERE lastfm_state='pending' AND played_at_unix<=?1 ORDER BY played_at_unix,id LIMIT 50")?;
+        let rows = statement.query_map([now], |row| {
+            Ok(crate::PendingScrobble {
+                id: row.get(0)?,
+                track_id: TrackId::new(row.get(1)?).expect("id válido"),
+                timestamp: row.get(2)?,
+                remaining: row.get::<_, i64>(3)? as u64,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(StoreError::from)
+    }
+
+    fn finish_scrobble(&self, id: i64, count: u64, state: &str, now: i64) -> StoreResult<()> {
+        let connection = self.connection_guard()?;
+        connection.execute("UPDATE play_events SET lastfm_sent_count=lastfm_sent_count+?2, lastfm_state=CASE WHEN ?3='sent' AND lastfm_sent_count+?2<play_count THEN 'pending' ELSE ?3 END, lastfm_sent_at=CASE WHEN ?3='sent' THEN ?4 ELSE lastfm_sent_at END WHERE id=?1 AND lastfm_state='pending'", params![id, count as i64, state, now])?;
+        Ok(())
+    }
+
+    fn scrobble_status(&self) -> StoreResult<crate::ScrobbleStatus> {
+        let connection = self.connection_guard()?;
+        connection.query_row("SELECT COALESCE(SUM(pending),0), MAX(sent_at) FROM (SELECT CASE WHEN lastfm_state='pending' THEN play_count-lastfm_sent_count ELSE 0 END AS pending, lastfm_sent_at AS sent_at FROM play_events UNION ALL SELECT CASE WHEN state='pending' THEN 1 ELSE 0 END, sent_at FROM lastfm_legacy_queue)", [], |row| Ok(crate::ScrobbleStatus { pending: row.get::<_, i64>(0)? as u64, last_sent: row.get(1)? })).map_err(StoreError::from)
+    }
+
+    fn legacy_scrobbles_imported(&self) -> StoreResult<bool> {
+        self.connection_guard()?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM lastfm_legacy_import)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(StoreError::from)
+    }
+
+    fn import_legacy_scrobbles(
+        &self,
+        events: &[crate::LegacyScrobble],
+        seen: &[(i64, u64)],
+    ) -> StoreResult<()> {
+        let mut connection = self.connection_guard()?;
+        let transaction = connection.transaction()?;
+        let imported: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM lastfm_legacy_import)",
+            [],
+            |row| row.get(0),
+        )?;
+        if !imported {
+            for event in events {
+                transaction.execute("INSERT INTO lastfm_legacy_queue(id,artist,title,album,duration,timestamp) VALUES(?1,?2,?3,?4,?5,?6)", params![event.id,event.artist,event.title,event.album,event.duration,event.timestamp])?;
+            }
+            // Sustain300e: recuperar también lo escuchado tras la última lectura del script.
+            for &(track_id, total) in seen {
+                let snapshot: Option<(i64, i64)> = transaction
+                    .query_row(
+                        "SELECT play_count,event_id FROM lastfm_handover_tracks WHERE track_id=?1",
+                        [track_id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?;
+                let Some((count, cutoff)) = snapshot else {
+                    continue;
+                };
+                let mut remaining = (count as u64).saturating_sub(total);
+                let mut statement = transaction.prepare("SELECT id,play_count FROM play_events WHERE track_id=?1 AND id<=?2 AND lastfm_state='sent' AND lastfm_sent_at IS NULL ORDER BY played_at_unix DESC,id DESC")?;
+                let rows = statement
+                    .query_map(params![track_id, cutoff], |row| {
+                        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                for (id, count) in rows {
+                    if remaining == 0 {
+                        break;
+                    }
+                    let pending = remaining.min(count as u64);
+                    transaction.execute("UPDATE play_events SET lastfm_state='pending',lastfm_sent_count=play_count-?2 WHERE id=?1", params![id,pending as i64])?;
+                    remaining -= pending;
+                }
+            }
+            transaction.execute("INSERT INTO lastfm_legacy_import VALUES(1)", [])?;
+            transaction.execute("DELETE FROM lastfm_handover_tracks", [])?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    fn pending_legacy_scrobbles(&self, now: i64) -> StoreResult<Vec<crate::LegacyScrobble>> {
+        let connection = self.connection_guard()?;
+        connection.execute(
+            "UPDATE lastfm_legacy_queue SET state='expired' WHERE state='pending' AND timestamp<?1",
+            [now - 14 * 86400],
+        )?;
+        let mut statement = connection.prepare("SELECT id,artist,title,album,duration,timestamp FROM lastfm_legacy_queue WHERE state='pending' AND timestamp<=?1 ORDER BY timestamp,id LIMIT 50")?;
+        statement
+            .query_map([now], |row| {
+                Ok(crate::LegacyScrobble {
+                    id: row.get(0)?,
+                    artist: row.get(1)?,
+                    title: row.get(2)?,
+                    album: row.get(3)?,
+                    duration: row.get(4)?,
+                    timestamp: row.get(5)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(StoreError::from)
+    }
+
+    fn finish_legacy_scrobble(&self, id: i64, state: &str, now: i64) -> StoreResult<()> {
+        self.connection_guard()?.execute("UPDATE lastfm_legacy_queue SET state=?2, sent_at=CASE WHEN ?2='sent' THEN ?3 ELSE sent_at END WHERE id=?1 AND state='pending'", params![id,state,now])?;
+        Ok(())
+    }
+
+    fn load_sync_prep_cache(
+        &self,
+        profile_key: &str,
+    ) -> StoreResult<HashMap<TrackId, SyncPrepCacheEntry>> {
+        let connection = self.connection_guard()?;
+        sync_prep_cache::load_sync_prep_cache(&connection, profile_key)
+    }
+
+    fn save_sync_prep_cache_batch(&self, entries: &[SyncPrepCacheEntry]) -> StoreResult<()> {
+        let mut connection = self.connection_guard()?;
+        sync_prep_cache::save_sync_prep_cache_batch(&mut connection, entries)
+    }
+
+    fn load_sync_cover_cache(
+        &self,
+        edge: u32,
+    ) -> StoreResult<HashMap<[u8; 32], CachedPreparedCover>> {
+        let connection = self.connection_guard()?;
+        sync_prep_cache::load_sync_cover_cache(&connection, edge)
+    }
+
+    fn save_sync_cover_cache_batch(
+        &self,
+        edge: u32,
+        covers: &[([u8; 32], CachedPreparedCover)],
+    ) -> StoreResult<()> {
+        let mut connection = self.connection_guard()?;
+        sync_prep_cache::save_sync_cover_cache_batch(&mut connection, edge, covers)
     }
 }
 

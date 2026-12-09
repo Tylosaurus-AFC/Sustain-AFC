@@ -10,7 +10,9 @@
 //! and only when the file does not already read as the value to write.
 
 use lofty::{config::ParsingMode, picture::Picture, tag::items::Timestamp};
-use sustain_domain::{Bpm, FieldChange, MetadataChange, MusicalKey, Rating, TrackMetadata};
+use sustain_domain::{
+    Bpm, ContentAdvisory, FieldChange, MetadataChange, MusicalKey, Rating, TrackMetadata,
+};
 
 use super::changed;
 use crate::MetadataResult;
@@ -60,6 +62,8 @@ pub(super) trait NativeFields {
     fn set_year(&mut self, year: Option<u16>);
     fn compilation(&self) -> Option<bool>;
     fn set_compilation(&mut self, compilation: Option<bool>);
+    /// Sustain300e: marca de contenido explícito (`rtng` / `ITUNESADVISORY`).
+    fn content_advisory(&self) -> ContentAdvisory;
     fn bpm(&self) -> Option<Bpm>;
     /// Writes a tempo the tag can hold (see [`Carriage`]).
     fn set_bpm(&mut self, bpm: Option<Bpm>);
@@ -92,6 +96,7 @@ pub(super) fn read_metadata(tag: &impl NativeFields) -> TrackMetadata {
         disc_total,
         year: tag.year(),
         compilation: tag.compilation(),
+        content_advisory: tag.content_advisory(),
         bpm: tag.bpm(),
         // A key tag that is not a key in any notation (free text, a URL)
         // is no key.
@@ -134,6 +139,7 @@ pub(super) fn change_setting(metadata: &TrackMetadata) -> MetadataChange {
         disc_total: set(&metadata.disc_total),
         year: set(&metadata.year),
         compilation: set(&metadata.compilation),
+        content_advisory: FieldChange::Unchanged,
         bpm: set(&metadata.bpm),
         key: set(&metadata.key),
         comments: set(&metadata.comments),
@@ -302,6 +308,7 @@ impl Carriage {
                 (0..=LARGEST_YEAR).contains(&year).then_some(year)
             }),
             compilation: change.compilation,
+            content_advisory: FieldChange::Unchanged,
             bpm: self.carried(change.bpm, |bpm| {
                 if self.whole_bpm {
                     Bpm::from_whole(bpm.whole())

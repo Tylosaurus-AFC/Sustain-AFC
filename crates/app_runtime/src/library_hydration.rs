@@ -101,6 +101,7 @@ pub(crate) fn load_snapshot(
     let mut checked_library_root = store
         .checked_library_root()
         .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+    let _trace = crate::startup_trace::task("comprobar archivos y cargar biblioteca");
     let availability_check_started = std::time::Instant::now();
     let availability_at_open =
         settle_availability_at_open(store, &mut tracks, library_root, &mut checked_library_root);

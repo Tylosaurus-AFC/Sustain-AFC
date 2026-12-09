@@ -180,6 +180,9 @@ pub enum TrackMatchSource {
     /// Match came from AcoustID fingerprint lookup, then verified
     /// against MusicBrainz.
     AcoustIdFingerprint,
+    /// Sustain300e: búsqueda de canciones de la iTunes Store (México), primera fuente de metadatos.
+    /// Ya trae año, género y álbum: no necesita la segunda consulta.
+    ItunesStore,
 }
 
 /// Cover image bytes and the provider they came from. The bytes are
@@ -482,6 +485,11 @@ fn pick_genre_source(
 
 impl RemoteMetadataService for ComposedRemoteMetadataService {
     fn identify_track(&self, query: &TrackQuery) -> RemoteResult<Option<TrackMatch>> {
+        // Sustain300e: la iTunes Store primero (nombres limpios, buena cobertura de música latina); si no la
+        // encuentra o falla, MusicBrainz y AcoustID como antes.
+        if let Ok(Some(track_match)) = self.itunes.identify_track(query) {
+            return Ok(Some(track_match));
+        }
         if let Some(track_match) = self.identify_via_musicbrainz(query)? {
             return Ok(Some(track_match));
         }
@@ -489,6 +497,9 @@ impl RemoteMetadataService for ComposedRemoteMetadataService {
     }
 
     fn enrich_match(&self, track_match: &TrackMatch) -> RemoteResult<TrackMatch> {
+        if track_match.source == TrackMatchSource::ItunesStore {
+            return Ok(track_match.clone());
+        }
         // The lookup-by-id endpoint returns the canonical record with the
         // fields the text-search winner lacks (first-release-date,
         // curated genres). If it 404s (race against an MB merge/delete)
@@ -517,7 +528,17 @@ impl RemoteMetadataService for ComposedRemoteMetadataService {
                 identified.as_ref()
             }
         };
+        // Sustain300e: la carátula de la iTunes Store primero (1200×1200).
+        if let Some(album) = query.album_cover_query()
+            && let Ok(Some(bytes)) = self.itunes.fetch_album_cover(&album)
+        {
+            return Ok(Some(FetchedArtwork {
+                bytes,
+                provider: ArtworkProvider::Itunes,
+            }));
+        }
         if let Some(track_match) = track_match
+            && track_match.source != TrackMatchSource::ItunesStore
             && let Some(bytes) = self.cover_art_archive_front(track_match)?
         {
             return Ok(Some(FetchedArtwork {

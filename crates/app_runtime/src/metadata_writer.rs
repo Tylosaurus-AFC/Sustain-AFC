@@ -16,7 +16,8 @@
 //! foundation for managed-library retarget operations.
 
 use std::{
-    path::PathBuf,
+    fs,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::AtomicBool,
@@ -133,6 +134,8 @@ pub struct YoutubeAudioReplacementResult {
     pub track_id: TrackId,
     pub outcome: Result<(), ApplicationRuntimeError>,
     pub original_retained: bool,
+    /// Sustain300e: el reemplazo vino de "Reemplazar archivo…".
+    pub local_file: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -196,6 +199,12 @@ enum MetadataWriterCommand {
     ReplaceTrackAudioFromYoutube {
         track_id: TrackId,
         staged: StagedYoutubeAudio,
+        management_mode: LibraryManagementMode,
+    },
+    /// Sustain300e: "Reemplazar archivo…" con un archivo que eligió el usuario.
+    ReplaceTrackAudioFromFile {
+        track_id: TrackId,
+        source: PathBuf,
         management_mode: LibraryManagementMode,
     },
     SetLibraryPath(Option<PathBuf>),
@@ -307,6 +316,21 @@ impl MetadataWriter {
             .is_ok()
     }
 
+    pub(crate) fn replace_track_audio_from_file(
+        &self,
+        track_id: TrackId,
+        source: PathBuf,
+        management_mode: LibraryManagementMode,
+    ) -> bool {
+        self.sender
+            .send(MetadataWriterCommand::ReplaceTrackAudioFromFile {
+                track_id,
+                source,
+                management_mode,
+            })
+            .is_ok()
+    }
+
     pub(crate) fn replace_track_audio_from_youtube(
         &self,
         track_id: TrackId,
@@ -411,7 +435,8 @@ fn worker_loop(
             }
             cleanup_pending = false;
         }
-        let outcome = active.then(|| {
+        // Modo "no tocar archivos": la réplica a etiquetas queda en cola.
+        let outcome = (active && !sustain_metadata::files_read_only()).then(|| {
             drain_due_batch(
                 metadata_service.as_ref(),
                 library_store.as_ref(),
@@ -583,6 +608,12 @@ fn apply_command(
     active: &mut bool,
     result_sink: &Mutex<Option<async_channel::Sender<MetadataWriterEvent>>>,
 ) -> bool {
+    if sustain_metadata::files_read_only()
+        && let Some(event) = refused_while_read_only(&command)
+    {
+        emit_event(result_sink, event);
+        return true;
+    }
     match command {
         MetadataWriterCommand::Nudge => {
             *active = true;
@@ -735,6 +766,44 @@ fn apply_command(
                     track_id,
                     outcome: outcome.map(|_| ()),
                     original_retained,
+                    local_file: false,
+                }),
+            );
+            *active = true;
+            true
+        }
+        MetadataWriterCommand::ReplaceTrackAudioFromFile {
+            track_id,
+            source,
+            management_mode,
+        } => {
+            let outcome = library_path
+                .as_deref()
+                .ok_or(ApplicationRuntimeError::LibraryPathUnavailable)
+                .and_then(|library_path| {
+                    let staged = stage_chosen_file(&source)?;
+                    replace_track_audio_from_youtube(
+                        library_path,
+                        management_mode,
+                        library_store,
+                        metadata_service,
+                        track_id,
+                        staged,
+                        // Sustain300e: el archivo viejo se borra después de confirmar (el
+                        // nuevo ya se copió y verificó por su hash).
+                        |path, _capability| fs::remove_file(path),
+                    )
+                });
+            let original_retained = outcome
+                .as_ref()
+                .is_ok_and(|outcome| outcome.original_retained);
+            emit_event(
+                result_sink,
+                MetadataWriterEvent::YoutubeAudioReplacement(YoutubeAudioReplacementResult {
+                    track_id,
+                    outcome: outcome.map(|_| ()),
+                    original_retained,
+                    local_file: true,
                 }),
             );
             *active = true;
@@ -745,6 +814,64 @@ fn apply_command(
             true
         }
         MetadataWriterCommand::Shutdown => false,
+    }
+}
+
+/// Sustain300e: copia el archivo elegido a una carpeta temporal, para que
+/// el reemplazo trabaje sobre la copia y nunca sobre el archivo del usuario.
+fn stage_chosen_file(source: &Path) -> Result<StagedYoutubeAudio, ApplicationRuntimeError> {
+    let extension = source
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .ok_or(ApplicationRuntimeError::ReplacementUnreadable)?;
+    let directory = tempfile::Builder::new()
+        .prefix("sustain300e-reemplazo")
+        .tempdir()
+        .map_err(|_| ApplicationRuntimeError::YoutubeAudioReplacementFailed)?;
+    let path = directory.path().join(format!("audio.{extension}"));
+    fs::copy(source, &path).map_err(|_| ApplicationRuntimeError::ReplacementUnreadable)?;
+    Ok(StagedYoutubeAudio {
+        _directory: directory,
+        path,
+        local_file: true,
+    })
+}
+
+/// Respuesta a una orden que movería, reescribiría o mandaría a la papelera
+/// archivos mientras el modo "no tocar archivos" está activo. `None` para
+/// las órdenes que no tocan archivos.
+fn refused_while_read_only(command: &MetadataWriterCommand) -> Option<MetadataWriterEvent> {
+    fn refused<T>() -> Result<T, ApplicationRuntimeError> {
+        Err(ApplicationRuntimeError::FilesReadOnly)
+    }
+    match command {
+        MetadataWriterCommand::RetargetManagedMetadata { track_id, change } => Some(
+            MetadataWriterEvent::ManagedRetarget(ManagedMetadataRetargetResult {
+                track_id: *track_id,
+                outcome: refused(),
+                empty_directory_cleanup_failed: false,
+                releases_to_analysis: change.releases_to_analysis(),
+            }),
+        ),
+        MetadataWriterCommand::RelocateMissingTrack { track_id, .. } => Some(
+            MetadataWriterEvent::MissingTrackRelocation(MissingTrackRelocationResult {
+                track_id: *track_id,
+                outcome: refused(),
+                empty_directory_cleanup_failed: false,
+            }),
+        ),
+        MetadataWriterCommand::ConsolidateDuplicateTracks { .. } => {
+            Some(MetadataWriterEvent::DuplicateConsolidation(
+                DuplicateConsolidationWriterResult { outcome: refused() },
+            ))
+        }
+        MetadataWriterCommand::ConsolidateVerifiedDuplicates { .. } => {
+            Some(MetadataWriterEvent::VerifiedDuplicateConsolidation(
+                VerifiedDuplicateBatchResult { outcome: refused() },
+            ))
+        }
+        _ => None,
     }
 }
 
@@ -973,6 +1100,7 @@ pub(crate) fn metadata_mirror(metadata: &TrackMetadata, fields: TrackFields) -> 
         } else {
             FieldChange::Unchanged
         },
+        content_advisory: FieldChange::Unchanged,
         bpm: if field(TrackFields::BPM) {
             mirror_analysed_field(&metadata.bpm, metadata.bpm_set_by_user)
         } else {
@@ -1129,6 +1257,7 @@ mod tests {
                 statistics: Default::default(),
                 file_size_bytes: None,
                 has_embedded_artwork: None,
+                checked: true,
                 file_modified_at: None,
             })
             .expect("save track");
@@ -1210,6 +1339,7 @@ mod tests {
                 statistics: Default::default(),
                 file_size_bytes: None,
                 has_embedded_artwork: None,
+                checked: true,
                 file_modified_at: None,
             })
             .expect("save track");
@@ -1293,6 +1423,7 @@ mod tests {
                 statistics: Default::default(),
                 file_size_bytes: None,
                 has_embedded_artwork: None,
+                checked: true,
                 file_modified_at: None,
             })
             .expect("save track");
@@ -1353,6 +1484,7 @@ mod tests {
                 statistics: Default::default(),
                 file_size_bytes: None,
                 has_embedded_artwork: None,
+                checked: true,
                 file_modified_at: None,
             })
             .expect("save track");
@@ -1456,6 +1588,7 @@ mod tests {
                 statistics: Default::default(),
                 file_size_bytes: None,
                 has_embedded_artwork: None,
+                checked: true,
                 file_modified_at: None,
             })
             .expect("save track");
@@ -1527,6 +1660,7 @@ mod tests {
                     statistics: Default::default(),
                     file_size_bytes: None,
                     has_embedded_artwork: None,
+                    checked: true,
                     file_modified_at: None,
                 })
                 .expect("save track");
@@ -1590,6 +1724,7 @@ mod tests {
                 statistics: Default::default(),
                 file_size_bytes: None,
                 has_embedded_artwork: None,
+                checked: true,
                 file_modified_at: None,
             })
             .expect("save track");
@@ -1710,6 +1845,7 @@ mod tests {
                 statistics: Default::default(),
                 file_size_bytes: None,
                 has_embedded_artwork: None,
+                checked: true,
                 file_modified_at: None,
             })
             .expect("save track");
@@ -1789,6 +1925,7 @@ mod tests {
                 statistics: Default::default(),
                 file_size_bytes: None,
                 has_embedded_artwork: None,
+                checked: true,
                 file_modified_at: None,
             })
             .expect("save track");
@@ -1995,6 +2132,7 @@ mod tests {
                     statistics: Default::default(),
                     file_size_bytes: None,
                     has_embedded_artwork: None,
+                    checked: true,
                     file_modified_at: None,
                 })
                 .expect("save track");

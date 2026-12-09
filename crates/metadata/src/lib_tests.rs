@@ -211,6 +211,7 @@ fn every_field(set: bool) -> MetadataChange {
         disc_total: field_change(set, values.disc_total),
         year: field_change(set, values.year),
         compilation: field_change(set, values.compilation),
+        content_advisory: FieldChange::Unchanged,
         bpm: field_change(set, values.bpm),
         key: field_change(set, values.key),
         comments: field_change(set, values.comments),

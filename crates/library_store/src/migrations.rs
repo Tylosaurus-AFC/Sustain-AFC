@@ -26,7 +26,7 @@ use crate::{
     },
 };
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 27;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 46;
 
 #[derive(Clone, Copy)]
 struct Migration {
@@ -183,6 +183,143 @@ const MIGRATIONS: &[Migration] = &[
         description: "name the device catalogue record for every layout that keeps one",
         step: MigrationStep::Sql(RENAME_SYNC_CATALOGUE_RECORD_SQL),
     },
+    Migration {
+        version: 28,
+        description: "Sustain300e: preset de ecualizador por canción",
+        step: MigrationStep::Sql(
+            "CREATE TABLE track_equalizer (track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE, eq_preset TEXT NOT NULL);",
+        ),
+    },
+    // Sustain300e: conserva canciones y opciones de dispositivos al actualizar.
+    Migration {
+        version: 29,
+        description: "persist track checkboxes and per-device checked-only sync",
+        step: MigrationStep::Sql(
+            "ALTER TABLE tracks ADD COLUMN checked INTEGER NOT NULL DEFAULT 1 CHECK (checked IN (0, 1)); ALTER TABLE sync_devices ADD COLUMN checked_only INTEGER NOT NULL DEFAULT 0 CHECK (checked_only IN (0, 1)); ALTER TABLE smart_playlists ADD COLUMN checked_only INTEGER NOT NULL DEFAULT 0 CHECK (checked_only IN (0, 1));",
+        ),
+    },
+    Migration {
+        version: 30,
+        description: "Sustain300e: suscripciones y episodios de podcasts",
+        step: MigrationStep::Sql(crate::podcasts::SCHEMA_SQL),
+    },
+    Migration {
+        version: 31,
+        description: "Sustain300e: autor y descripción del podcast",
+        step: MigrationStep::Sql(
+            "ALTER TABLE podcast_subscriptions ADD COLUMN author TEXT NOT NULL DEFAULT ''; ALTER TABLE podcast_subscriptions ADD COLUMN description TEXT NOT NULL DEFAULT '';",
+        ),
+    },
+    Migration {
+        version: 32,
+        description: "Sustain300e: descripción de episodios y orden por programa",
+        step: MigrationStep::Sql(
+            "ALTER TABLE podcast_episodes ADD COLUMN description TEXT NOT NULL DEFAULT ''; ALTER TABLE podcast_subscriptions ADD COLUMN oldest_first INTEGER NOT NULL DEFAULT 0 CHECK(oldest_first IN (0,1));",
+        ),
+    },
+    Migration {
+        version: 33,
+        description: "Sustain300e: conservación y selección de episodios",
+        step: MigrationStep::Sql(
+            "ALTER TABLE podcast_subscriptions ADD COLUMN keep_limit INTEGER NOT NULL DEFAULT 0 CHECK(keep_limit >= -1); ALTER TABLE podcast_episodes ADD COLUMN checked INTEGER NOT NULL DEFAULT 1 CHECK(checked IN (0,1)); ALTER TABLE podcast_episodes ADD COLUMN explicit INTEGER CHECK(explicit IN (0,1));",
+        ),
+    },
+    Migration {
+        version: 34,
+        description: "Sustain300e: opciones por canción",
+        step: MigrationStep::Sql(
+            "CREATE TABLE song_options (track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE, start_ms INTEGER CHECK(start_ms >= 0), stop_ms INTEGER CHECK(stop_ms > COALESCE(start_ms,0)), remember_position INTEGER NOT NULL DEFAULT 0 CHECK(remember_position IN (0,1)), skip_shuffle INTEGER NOT NULL DEFAULT 0 CHECK(skip_shuffle IN (0,1)), gapless_album INTEGER NOT NULL DEFAULT 0 CHECK(gapless_album IN (0,1)), volume_percent INTEGER NOT NULL DEFAULT 0 CHECK(volume_percent BETWEEN -100 AND 100), bookmark_ms INTEGER NOT NULL DEFAULT 0 CHECK(bookmark_ms >= 0));",
+        ),
+    },
+    // Sustain300e: no modifica estrellas de canciones ni archivos.
+    Migration {
+        version: 35,
+        description: "Sustain300e: valoración propia de álbum",
+        step: MigrationStep::Sql(
+            "CREATE TABLE album_ratings (artist TEXT NOT NULL, album TEXT NOT NULL, stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5), PRIMARY KEY(artist, album));",
+        ),
+    },
+    Migration {
+        version: 36,
+        description: "Sustain300e: tipo de medio audiolibro",
+        step: MigrationStep::Sql(
+            "ALTER TABLE song_options ADD COLUMN audiobook INTEGER NOT NULL DEFAULT 0 CHECK(audiobook IN (0,1));",
+        ),
+    },
+    // Sustain300e: tipo de medio (película, serie, video musical, video casero) y datos de serie.
+    Migration {
+        version: 37,
+        description: "Sustain300e: tipo de medio y metadatos de serie en song_options",
+        step: MigrationStep::Sql(
+            "ALTER TABLE song_options ADD COLUMN media_type TEXT NOT NULL DEFAULT 'music' CHECK(media_type IN ('music','music_video','movie','tv_show','home_video')); ALTER TABLE song_options ADD COLUMN tv_show TEXT; ALTER TABLE song_options ADD COLUMN season_number INTEGER CHECK(season_number >= 0); ALTER TABLE song_options ADD COLUMN episode_number INTEGER CHECK(episode_number >= 0);",
+        ),
+    },
+    // Sustain300e: historial local de reproducciones (laptop e iPod) para estadísticas enriquecidas.
+    Migration {
+        version: 38,
+        description: "Sustain300e: tabla play_events para historial de reproducciones",
+        step: MigrationStep::Sql(
+            "CREATE TABLE IF NOT EXISTS play_events (id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, played_at_unix INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('laptop', 'ipod')), play_count INTEGER NOT NULL DEFAULT 1 CHECK(play_count > 0)); CREATE INDEX IF NOT EXISTS idx_play_events_played_at ON play_events(played_at_unix); CREATE INDEX IF NOT EXISTS idx_play_events_track_time ON play_events(track_id, played_at_unix);",
+        ),
+    },
+    // Sustain300e: caché incremental de preparación de sincronización (huella, conversión y carátula).
+    Migration {
+        version: 39,
+        description: "Sustain300e: caché incremental de preparación de sincronización",
+        step: MigrationStep::Sql(
+            "CREATE TABLE IF NOT EXISTS sync_prep_cache (track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, profile_key TEXT NOT NULL, format_version INTEGER NOT NULL, options_hash TEXT NOT NULL, source_path TEXT NOT NULL, source_size_bytes INTEGER NOT NULL, source_modified_at_ns INTEGER NOT NULL, prepared_path TEXT NOT NULL, prepared_extension TEXT NOT NULL, prepared_sample_rate_hz INTEGER NOT NULL, prepared_bit_depth INTEGER NOT NULL, prepared_bitrate_kbps INTEGER, sound_check INTEGER NOT NULL DEFAULT 0, fp_device INTEGER NOT NULL, fp_inode INTEGER NOT NULL, fp_size_bytes INTEGER NOT NULL, fp_modified_at_ns INTEGER NOT NULL, fp_changed_at_ns INTEGER NOT NULL, fp_sha256 TEXT NOT NULL, cover_hash BLOB, PRIMARY KEY (track_id, profile_key)); CREATE TABLE IF NOT EXISTS sync_cover_cache (cover_hash BLOB NOT NULL, edge INTEGER NOT NULL, source_bytes INTEGER NOT NULL, prepared_jpeg BLOB NOT NULL, PRIMARY KEY (cover_hash, edge));",
+        ),
+    },
+    // Sustain300e: estado del archivo origen y opciones en sync_manifest para no reconvertir lo que ya está en el iPod.
+    Migration {
+        version: 40,
+        description: "Sustain300e: columnas source_size_bytes, source_modified_at_ns y options_hash en sync_manifest",
+        step: MigrationStep::Sql(
+            "ALTER TABLE sync_manifest ADD COLUMN source_size_bytes INTEGER; ALTER TABLE sync_manifest ADD COLUMN source_modified_at_ns INTEGER; ALTER TABLE sync_manifest ADD COLUMN options_hash TEXT;",
+        ),
+    },
+    Migration {
+        version: 41,
+        description: "Sustain300e: selección fija de listas inteligentes",
+        step: MigrationStep::Sql("ALTER TABLE smart_playlists ADD COLUMN frozen_track_ids TEXT;"),
+    },
+    // Sustain300e: convertir la seleccion de v41 sin cambiar migraciones publicadas.
+    Migration {
+        version: 42,
+        description: "Sustain300e: unificar miembros fijos de listas inteligentes",
+        step: MigrationStep::Sql(
+            "ALTER TABLE smart_playlists ADD COLUMN live_updating INTEGER NOT NULL DEFAULT 1 CHECK(live_updating IN (0, 1)); CREATE TABLE smart_playlist_frozen_tracks (smart_playlist_id INTEGER NOT NULL REFERENCES smart_playlists(id) ON DELETE CASCADE, track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, position INTEGER NOT NULL, PRIMARY KEY(smart_playlist_id, position), UNIQUE(smart_playlist_id, track_id)); CREATE INDEX idx_smart_playlist_frozen_track ON smart_playlist_frozen_tracks(track_id); UPDATE smart_playlists SET live_updating=0 WHERE frozen_track_ids IS NOT NULL; INSERT INTO smart_playlist_frozen_tracks(smart_playlist_id, track_id, position) SELECT s.id, t.id, min(CAST(j.key AS INTEGER)) FROM smart_playlists AS s, json_each(s.frozen_track_ids) AS j JOIN tracks AS t ON t.id=j.value GROUP BY s.id, t.id; ALTER TABLE smart_playlists DROP COLUMN frozen_track_ids;",
+        ),
+    },
+    Migration {
+        version: 43,
+        description: "Sustain300e: imagen propia por episodio de podcast",
+        step: MigrationStep::Sql("ALTER TABLE podcast_episodes ADD COLUMN artwork_url TEXT;"),
+    },
+    // Sustain300e: marca de contenido explícito (0 = ninguno, 1 = explícito, 2 = limpio).
+    Migration {
+        version: 44,
+        description: "Sustain300e: marca de contenido explicito en tracks",
+        step: MigrationStep::Sql(
+            "ALTER TABLE tracks ADD COLUMN content_advisory INTEGER NOT NULL DEFAULT 0 CHECK(content_advisory IN (0, 1, 2));",
+        ),
+    },
+    // Sustain300e: el historial previo pertenece al remitente externo; no reenviarlo.
+    Migration {
+        version: 45,
+        description: "Sustain300e: cola persistente de Last.fm",
+        step: MigrationStep::Sql(
+            "ALTER TABLE play_events ADD COLUMN lastfm_state TEXT NOT NULL DEFAULT 'pending' CHECK(lastfm_state IN ('pending','sent','expired','skipped','rejected')); ALTER TABLE play_events ADD COLUMN lastfm_sent_count INTEGER NOT NULL DEFAULT 0; ALTER TABLE play_events ADD COLUMN lastfm_sent_at INTEGER; UPDATE play_events SET lastfm_state='sent', lastfm_sent_count=play_count; CREATE INDEX idx_play_events_lastfm ON play_events(lastfm_state, played_at_unix); CREATE TABLE lastfm_legacy_import (id INTEGER PRIMARY KEY CHECK(id=1)); CREATE TABLE lastfm_handover_tracks(track_id INTEGER PRIMARY KEY, play_count INTEGER NOT NULL, event_id INTEGER NOT NULL); INSERT INTO lastfm_handover_tracks SELECT id,play_count,COALESCE((SELECT MAX(id) FROM play_events),0) FROM tracks WHERE play_count>0 AND EXISTS(SELECT 1 FROM play_events WHERE play_events.track_id=tracks.id); CREATE TABLE lastfm_legacy_queue (id INTEGER PRIMARY KEY, artist TEXT NOT NULL, title TEXT NOT NULL, album TEXT NOT NULL, duration INTEGER NOT NULL, timestamp INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'pending', sent_at INTEGER);",
+        ),
+    },
+    // Sustain300e: permitir tipo de medio 'voice_memo' en song_options conservando los datos previos.
+    Migration {
+        version: 46,
+        description: "Sustain300e: tipo de medio nota de voz en song_options",
+        step: MigrationStep::Sql(
+            "CREATE TABLE song_options_new (track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE, start_ms INTEGER CHECK(start_ms >= 0), stop_ms INTEGER CHECK(stop_ms > COALESCE(start_ms,0)), remember_position INTEGER NOT NULL DEFAULT 0 CHECK(remember_position IN (0,1)), skip_shuffle INTEGER NOT NULL DEFAULT 0 CHECK(skip_shuffle IN (0,1)), gapless_album INTEGER NOT NULL DEFAULT 0 CHECK(gapless_album IN (0,1)), volume_percent INTEGER NOT NULL DEFAULT 0 CHECK(volume_percent BETWEEN -100 AND 100), bookmark_ms INTEGER NOT NULL DEFAULT 0 CHECK(bookmark_ms >= 0), audiobook INTEGER NOT NULL DEFAULT 0 CHECK(audiobook IN (0,1)), media_type TEXT NOT NULL DEFAULT 'music' CHECK(media_type IN ('music','music_video','movie','tv_show','home_video','voice_memo')), tv_show TEXT, season_number INTEGER CHECK(season_number >= 0), episode_number INTEGER CHECK(episode_number >= 0)); INSERT INTO song_options_new (track_id,start_ms,stop_ms,remember_position,skip_shuffle,gapless_album,volume_percent,bookmark_ms,audiobook,media_type,tv_show,season_number,episode_number) SELECT track_id,start_ms,stop_ms,remember_position,skip_shuffle,gapless_album,volume_percent,bookmark_ms,audiobook,media_type,tv_show,season_number,episode_number FROM song_options; DROP TABLE song_options; ALTER TABLE song_options_new RENAME TO song_options;",
+        ),
+    },
 ];
 
 const _: () = {
@@ -238,6 +375,11 @@ fn migrate(
         return Err(StoreError::UnversionedDatabaseNotEmpty);
     }
 
+    // Sustain300e: respaldo coherente, incluido WAL, antes de modificar el esquema.
+    if current > 0 && current < supported {
+        backup_before_migration(connection, supported)?;
+    }
+
     let mut pending = migrations
         .iter()
         .filter(|migration| migration.version > current);
@@ -250,6 +392,74 @@ fn migrate(
     pending.try_for_each(|migration| {
         in_transaction(connection, || run_migration(connection, migration))
     })
+}
+
+// Sustain300e: vN es la version de destino; conservar la primera copia de cada N.
+// Se publica mediante enlace duro solo despues de completar y sincronizar la copia.
+fn backup_before_migration(connection: &Connection, version: u32) -> StoreResult<()> {
+    use std::{
+        fs,
+        io::ErrorKind,
+        path::PathBuf,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+    static NEXT_BACKUP: AtomicU64 = AtomicU64::new(0);
+
+    let Some(path) = connection.path().filter(|path| !path.is_empty()) else {
+        return Ok(()); // Las bases en memoria no tienen archivo que respaldar.
+    };
+    let destination = PathBuf::from(format!("{path}.antes-migracion-v{version}"));
+    let backup = || -> Result<(), Box<dyn std::error::Error>> {
+        match fs::symlink_metadata(&destination) {
+            Ok(metadata) if metadata.is_file() => return Ok(()),
+            Ok(_) => return Err("el destino del respaldo no es un archivo regular".into()),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        let (temporary, file) = loop {
+            let sequence = NEXT_BACKUP.fetch_add(1, Ordering::Relaxed);
+            let temporary = PathBuf::from(format!(
+                "{}.tmp-{}-{sequence}",
+                destination.display(),
+                std::process::id()
+            ));
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)
+            {
+                Ok(file) => break (temporary, file),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+        };
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            let mut target = Connection::open(&temporary)?;
+            {
+                let snapshot = rusqlite::backup::Backup::new(connection, &mut target)?;
+                snapshot.run_to_completion(128, std::time::Duration::from_millis(10), None)?;
+            }
+            target.close().map_err(|(_, error)| error)?;
+            file.sync_all()?;
+            match fs::hard_link(&temporary, &destination) {
+                Ok(()) => Ok(()),
+                Err(error)
+                    if error.kind() == ErrorKind::AlreadyExists
+                        && fs::symlink_metadata(&destination)?.is_file() =>
+                {
+                    Ok(())
+                }
+                Err(error) => Err(error.into()),
+            }
+        })();
+        drop(file);
+        let _ = fs::remove_file(&temporary);
+        result
+    };
+    backup().map_err(|error| StoreError::Database(format!(
+        "no se pudo crear el respaldo previo a la migracion v{version} en {}: {error}; no se aplicaron migraciones",
+        destination.display()
+    )))
 }
 
 fn run_migration(connection: &Connection, migration: &Migration) -> StoreResult<()> {
@@ -429,21 +639,33 @@ mod tests {
     use super::*;
 
     const EXPECTED_TABLES: &[&str] = &[
+        "album_ratings",
         "checked_library_root",
+        "lastfm_handover_tracks",
+        "lastfm_legacy_import",
+        "lastfm_legacy_queue",
+        "play_events",
         "playlist_entries",
         "playlist_folders",
         "playlists",
+        "podcast_device_policy",
+        "podcast_episodes",
+        "podcast_subscriptions",
+        "smart_playlist_frozen_tracks",
         "smart_playlist_rules",
         "smart_playlists",
         "smart_shuffle_index",
+        "song_options",
         "source_fingerprint_cache",
         "sync_catalogue_artwork",
         "sync_catalogue_databases",
+        "sync_cover_cache",
         "sync_device_artists",
         "sync_device_playlists",
         "sync_devices",
         "sync_manifest",
         "sync_playlist_files",
+        "sync_prep_cache",
         "tag_mirror_outbox",
         "track_acoustics",
         "track_analysis",
@@ -454,10 +676,38 @@ mod tests {
         "track_column_sort_default",
         "track_column_sort_playlist_override",
         "track_column_sort_smart_playlist_override",
+        "track_equalizer",
         "track_online_status",
         "track_synced_lyrics",
         "tracks",
     ];
+
+    // Sustain300e: la migración del ecualizador conserva la biblioteca anterior.
+    #[test]
+    fn upgrade_from_v27_adds_equalizer_without_changing_tracks() {
+        let connection = Connection::open_in_memory().expect("base de prueba");
+        apply_pending_from_registry(&connection, &MIGRATIONS[..27]).expect("esquema anterior");
+        connection.execute(
+            "INSERT INTO tracks(id, relative_path, title, rating, play_count) VALUES(1, X'65712e666c6163', 'Prueba', 4, 17)", [],
+        ).expect("canción sintética");
+        apply_pending(&connection).expect("migración del ecualizador");
+        let previous: (String, i64, i64) = connection
+            .query_row(
+                "SELECT title, rating, play_count FROM tracks WHERE id=1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("datos conservados");
+        assert_eq!(previous, ("Prueba".to_owned(), 4, 17));
+        let count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM track_equalizer", [], |row| row.get(0))
+            .expect("sin asignaciones iniciales");
+        assert_eq!(count, 0);
+        assert_eq!(
+            user_version(&connection).expect("versión"),
+            CURRENT_SCHEMA_VERSION
+        );
+    }
 
     #[test]
     fn a_library_whose_creation_fails_is_left_without_a_schema() {
@@ -476,6 +726,82 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM smart_playlists", [], |row| row.get(0))
             .expect("count smart playlists");
         assert_eq!(starter, 7);
+    }
+
+    #[test]
+    fn podcast_metadata_upgrade_preserves_subscriptions_and_progress() {
+        let connection = Connection::open_in_memory().expect("base temporal");
+        apply_pending_from_registry(&connection, &MIGRATIONS[..30]).expect("versión anterior");
+        connection.execute("INSERT INTO podcast_subscriptions(id,feed_url,title,auto_download,delete_after_days) VALUES (1,'https://example.org/rss','Programa',5,7)", []).expect("programa");
+        connection.execute("INSERT INTO podcast_episodes(subscription_id,guid,title,media_url,published,position_seconds,listened,downloaded_path,feed_order) VALUES (1,'one','Uno','https://example.org/one.mp3','',42,1,'/tmp/test.mp3',0)", []).expect("episodio");
+        apply_pending(&connection).expect("actualizar");
+        let values: (String, String, i32, i32, i64, bool, String) = connection.query_row("SELECT author,podcast_subscriptions.description,auto_download,delete_after_days,position_seconds,listened,downloaded_path FROM podcast_subscriptions JOIN podcast_episodes ON subscription_id=podcast_subscriptions.id", [], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?))).expect("leer");
+        assert_eq!(
+            values,
+            (
+                String::new(),
+                String::new(),
+                5,
+                7,
+                42,
+                true,
+                "/tmp/test.mp3".into()
+            )
+        );
+    }
+
+    #[test]
+    fn checkboxes_upgrade_every_supported_version_without_losing_tracks() {
+        for version in 1..CURRENT_SCHEMA_VERSION as usize {
+            let connection = Connection::open_in_memory().expect("connection");
+            apply_pending_from_registry(&connection, &MIGRATIONS[..version]).expect("old schema");
+            connection.execute("INSERT INTO tracks (id, relative_path, play_count, rating) VALUES (1, X'612E6D7033', 42, 4)", []).expect("track");
+            connection.execute("INSERT INTO sync_devices (id, label, kind, layout, sub_path, files_per_folder_cap) VALUES ('d', 'Drive', 0, 0, '', 0)", []).expect("device");
+            // Sustain300e: al actualizar desde master se conserva el preset de la v28.
+            if version >= 28 {
+                connection
+                    .execute(
+                        "INSERT INTO track_equalizer (track_id, eq_preset) VALUES (1, 'Rock')",
+                        [],
+                    )
+                    .expect("preset");
+            }
+            apply_pending(&connection).expect("upgrade");
+            assert_eq!(
+                connection
+                    .query_row("SELECT count(*) FROM album_ratings", [], |row| row
+                        .get::<_, i64>(0))
+                    .expect("album ratings"),
+                0
+            );
+            if version >= 28 {
+                let preset: String = connection
+                    .query_row(
+                        "SELECT eq_preset FROM track_equalizer WHERE track_id=1",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .expect("preset preserved");
+                assert_eq!(preset, "Rock");
+            }
+            let values: (bool, i64, i64) = connection
+                .query_row(
+                    "SELECT checked, play_count, rating FROM tracks WHERE id=1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .expect("track preserved");
+            assert_eq!(values, (true, 42, 4));
+            assert!(
+                !connection
+                    .query_row(
+                        "SELECT checked_only FROM sync_devices WHERE id='d'",
+                        [],
+                        |row| row.get::<_, bool>(0)
+                    )
+                    .expect("device preserved")
+            );
+        }
     }
 
     #[test]
@@ -2477,6 +2803,25 @@ WHERE track_id IN (SELECT id FROM tracks WHERE musical_key IS NOT NULL);
         0x58747e3863d8be1c,
         0x370d1352548850b5,
         0xb12528bf671282f3,
+        0x621f2acd4a1128b3,
+        0xfb83f605296c89ae,
+        0x60320fac4abf5503,
+        0x67d19bb8c4d09df4,
+        0xe8340a715e8ac3e1,
+        0x11a26b1ce6be81c0,
+        0xbd524beb8ca9cdcf,
+        0xa72e138aa54a0fad,
+        0x846a5665de3b1d08,
+        0x3fb8f72a77c7ae9e,
+        0x8f662464ccc7b252,
+        0xaacba18f950daca1,
+        0xbc90b3328e91b970,
+        0x617251216751bf45,
+        0xe4d888cba371a430,
+        0x1aaa3c219eebc747,
+        0xfc9c9b31d8fee0e2,
+        0xb62482046d9d20a1,
+        0x6680bf6dff0f9b8c,
     ];
 
     fn migration_fingerprint(migration: &Migration) -> u64 {
@@ -2516,3 +2861,8 @@ WHERE track_id IN (SELECT id FROM tracks WHERE musical_key IS NOT NULL);
         );
     }
 }
+
+// Sustain300e: regresión de todas las versiones publicadas con datos sintéticos.
+#[cfg(test)]
+#[path = "migration_regression_tests.rs"]
+mod regression_tests;

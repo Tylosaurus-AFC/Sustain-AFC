@@ -8,7 +8,7 @@ use std::{
 
 use rusqlite::{Connection, Row, params};
 use sustain_domain::{
-    Bpm, CalendarDate, KeyOrigin, MusicalKey, PlayStatistics, PlaylistEntry,
+    Bpm, CalendarDate, ContentAdvisory, KeyOrigin, MusicalKey, PlayStatistics, PlaylistEntry,
     SmartPlaylistBoolField, SmartPlaylistBoolRule, SmartPlaylistDateField, SmartPlaylistLimit,
     SmartPlaylistLimitSelection, SmartPlaylistMatchKind, SmartPlaylistNumberField,
     SmartPlaylistNumberOperator, SmartPlaylistRule, SmartPlaylistTextField,
@@ -47,6 +47,10 @@ pub(crate) fn track_from_row(row: &Row<'_>) -> StoreResult<Track> {
             compilation: row
                 .get(track_column::COMPILATION)
                 .map_err(StoreError::from)?,
+            content_advisory: ContentAdvisory::from_sqlite(
+                row.get(track_column::CONTENT_ADVISORY)
+                    .map_err(StoreError::from)?,
+            ),
             bpm: optional_bpm(row, track_column::BPM)?,
             bpm_set_by_user: row
                 .get(track_column::BPM_SET_BY_USER)
@@ -79,6 +83,7 @@ pub(crate) fn track_from_row(row: &Row<'_>) -> StoreResult<Track> {
                 .get(track_column::COMPOSER_SORT)
                 .map_err(StoreError::from)?,
         },
+        checked: row.get(track_column::CHECKED).map_err(StoreError::from)?,
         rating: Rating::new(rating_value as u8).unwrap_or_else(Rating::unrated),
         statistics: PlayStatistics {
             play_count: row
@@ -378,6 +383,7 @@ fn text_field_name(field: SmartPlaylistTextField) -> &'static str {
         SmartPlaylistTextField::Genre => "Genre",
         SmartPlaylistTextField::FileName => "FileName",
         SmartPlaylistTextField::MusicalKey => "MusicalKey",
+        SmartPlaylistTextField::Comment => "Comment",
     }
 }
 
@@ -391,6 +397,7 @@ fn text_field_from_name(name: &str) -> StoreResult<SmartPlaylistTextField> {
         "Genre" => Ok(SmartPlaylistTextField::Genre),
         "FileName" => Ok(SmartPlaylistTextField::FileName),
         "MusicalKey" => Ok(SmartPlaylistTextField::MusicalKey),
+        "Comment" => Ok(SmartPlaylistTextField::Comment),
         other => Err(StoreError::InvalidStoredEnum(other.to_owned())),
     }
 }
@@ -488,12 +495,14 @@ fn date_field_from_name(name: &str) -> StoreResult<SmartPlaylistDateField> {
 fn bool_field_name(field: SmartPlaylistBoolField) -> &'static str {
     match field {
         SmartPlaylistBoolField::HasLyrics => "HasLyrics",
+        SmartPlaylistBoolField::Checked => "Checked",
     }
 }
 
 fn bool_field_from_name(name: &str) -> StoreResult<SmartPlaylistBoolField> {
     match name {
         "HasLyrics" => Ok(SmartPlaylistBoolField::HasLyrics),
+        "Checked" => Ok(SmartPlaylistBoolField::Checked),
         other => Err(StoreError::InvalidStoredEnum(other.to_owned())),
     }
 }
@@ -514,6 +523,12 @@ pub(crate) struct RuleColumns {
 
 pub(crate) fn rule_to_columns(rule: &SmartPlaylistRule) -> RuleColumns {
     match rule {
+        SmartPlaylistRule::MediaKind { mask, equals } => RuleColumns {
+            kind: "MediaKind",
+            number_value: Some(i64::from(*mask)),
+            bool_value: Some(*equals),
+            ..RuleColumns::default()
+        },
         SmartPlaylistRule::Text {
             field,
             operator,
@@ -726,6 +741,12 @@ fn rule_from_row(row: &Row<'_>) -> StoreResult<SmartPlaylistRule> {
     };
 
     match kind.as_str() {
+        "MediaKind" => Ok(SmartPlaylistRule::MediaKind {
+            mask: u32::try_from(require_number_value()?).map_err(|_| {
+                StoreError::InvalidStoredEnum("MediaKind mask fuera de rango".into())
+            })?,
+            equals: require_bool_value()?,
+        }),
         "Text" => Ok(SmartPlaylistRule::Text {
             field: text_field_from_name(rule_field_name()?)?,
             operator: require_text_operator()?,

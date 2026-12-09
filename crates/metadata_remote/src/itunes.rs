@@ -19,6 +19,7 @@ use crate::album_cover::{AlbumCoverQuery, validate_artwork};
 use crate::client::HttpClient;
 use crate::error::RemoteResult;
 use crate::http::url_encode;
+use crate::service::{GenreCandidate, TrackMatch, TrackMatchRelease, TrackMatchSource, TrackQuery};
 
 const SEARCH_URL: &str = "https://itunes.apple.com/search";
 
@@ -56,6 +57,218 @@ impl ItunesClient {
         self.http
             .get_bytes(&cover_url, MAX_ENCODED_ARTWORK_BYTES)
             .and_then(validate_artwork)
+    }
+}
+
+impl ItunesClient {
+    /// Sustain300e: la canción en la iTunes Store (México): mismo artista (alguno), mismo título (sin lo que va
+    /// entre paréntesis) y ±3 s. Prefiere la edición del mismo álbum; si no, el álbum original más antiguo.
+    pub fn identify_track(&self, query: &TrackQuery) -> RemoteResult<Option<TrackMatch>> {
+        let (Some(artist), Some(title)) = (query.artist.as_deref(), query.title.as_deref()) else {
+            return Ok(None);
+        };
+        let main_artist = artist.split([',', '&']).next().unwrap_or(artist).trim();
+        let bare_title = title.split(['(', '[']).next().unwrap_or(title).trim();
+        let url = format!(
+            "{SEARCH_URL}?term={}&entity=song&country=MX&lang=es_mx&limit=25",
+            url_encode(&format!("{main_artist} {bare_title}"))
+        );
+        let response: SongSearch = self.http.get_json(&url)?;
+        Ok(pick_song(query, response.results).map(song_to_match))
+    }
+}
+
+#[derive(Deserialize)]
+struct SongSearch {
+    results: Vec<StoreSong>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoreSong {
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    track_id: Option<u64>,
+    #[serde(default)]
+    collection_id: Option<u64>,
+    #[serde(default)]
+    artist_name: Option<String>,
+    #[serde(default)]
+    collection_name: Option<String>,
+    #[serde(default)]
+    collection_artist_name: Option<String>,
+    #[serde(default)]
+    track_name: Option<String>,
+    #[serde(default)]
+    track_time_millis: Option<u64>,
+    #[serde(default)]
+    release_date: Option<String>,
+    #[serde(default)]
+    primary_genre_name: Option<String>,
+    #[serde(default)]
+    track_number: Option<u32>,
+    #[serde(default)]
+    track_count: Option<u32>,
+    #[serde(default)]
+    disc_number: Option<u32>,
+}
+
+fn norm(text: &str) -> String {
+    let base = text.split(['(', '[']).next().unwrap_or(text);
+    let base = base.split(" - ").next().unwrap_or(base);
+    base.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            other => other,
+        })
+        .filter(char::is_ascii_alphanumeric)
+        .collect()
+}
+
+fn artist_set(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split([',', '&', '/'])
+        .filter_map(|part| part.split(" feat").next())
+        .flat_map(|part| part.split(" y "))
+        .map(norm)
+        .filter(|a| !a.is_empty())
+        .map(|a| if a == "pxndx" { "panda".to_owned() } else { a })
+        .collect()
+}
+
+const COMPILATION: [&str; 12] = [
+    "greatest",
+    "hits",
+    "best of",
+    "grandes",
+    "éxitos",
+    "exitos",
+    "collection",
+    "colección",
+    "lo mejor",
+    "the very best",
+    "anthology",
+    "edición especial",
+];
+
+fn pick_song(query: &TrackQuery, results: Vec<StoreSong>) -> Option<StoreSong> {
+    let mine: Vec<String> = artist_set(query.artist.as_deref().unwrap_or(""))
+        .into_iter()
+        .chain(artist_set(query.album_artist.as_deref().unwrap_or("")))
+        .collect();
+    let title = norm(query.title.as_deref().unwrap_or(""));
+    let good: Vec<StoreSong> = results
+        .into_iter()
+        .filter(|song| song.kind.as_deref() == Some("song"))
+        .filter(|song| {
+            artist_set(song.artist_name.as_deref().unwrap_or(""))
+                .iter()
+                .any(|a| mine.contains(a))
+        })
+        .filter(|song| norm(song.track_name.as_deref().unwrap_or("")) == title)
+        .filter(|song| match (query.duration_ms, song.track_time_millis) {
+            (Some(mine), Some(theirs)) => mine.abs_diff(theirs) <= 3_000,
+            _ => true,
+        })
+        .collect();
+    let oldest = |songs: Vec<StoreSong>| {
+        songs
+            .into_iter()
+            .min_by(|a, b| a.release_date.cmp(&b.release_date))
+    };
+    if let Some(album) = query.album.as_deref().map(norm).filter(|a| !a.is_empty()) {
+        let same: Vec<StoreSong> = good
+            .iter()
+            .filter(|s| norm(s.collection_name.as_deref().unwrap_or("")) == album)
+            .cloned()
+            .collect();
+        if !same.is_empty() {
+            return oldest(same);
+        }
+    }
+    let originals: Vec<StoreSong> = good
+        .iter()
+        .filter(|s| {
+            let name = s.collection_name.as_deref().unwrap_or("").to_lowercase();
+            !COMPILATION.iter().any(|c| name.contains(c))
+                && !s
+                    .collection_artist_name
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .contains("various")
+        })
+        .cloned()
+        .collect();
+    if originals.is_empty() {
+        oldest(good)
+    } else {
+        oldest(originals)
+    }
+}
+
+/// Sustain300e: géneros de la Store (México, en español) normalizados para la biblioteca.
+fn library_genre(store: &str) -> &str {
+    match store.to_lowercase().as_str() {
+        "música mexicana" | "regional mexicano" => "Regional mexicano",
+        "urbano latino" => "Urbano latino",
+        "pop en español" | "pop latino" => "Pop latino",
+        "alternativa y rock en español" | "rock en español" => "Rock en español",
+        "alternativa" | "rock indie" => "Alternativo",
+        "música latina" | "latina" => "Latina",
+        "hip-hop/rap" | "rap latino" => "Hip hop y rap",
+        "dance" | "electrónica" => "Electrónica y dance",
+        "r&b/soul" => "R&B y soul",
+        "salsa y tropical" => "Tropical",
+        "reggae" | "ska" => "Reggae y ska",
+        "rock" | "hard rock" | "punk" => "Rock",
+        "pop" | "pop indie" | "pop/rock" => "Pop",
+        "cantautores" | "folk" | "folk rock" | "country" => "Folk y cantautores",
+        "bandas sonoras" => "Bandas sonoras",
+        "baladas y boleros" => "Baladas y boleros",
+        "blues" => "Jazz",
+        _ => store,
+    }
+}
+
+fn song_to_match(song: StoreSong) -> TrackMatch {
+    let year = song
+        .release_date
+        .as_deref()
+        .and_then(|d| d.get(..4))
+        .and_then(|y| y.parse().ok());
+    TrackMatch {
+        recording_mbid: format!("itunes:{}", song.track_id.unwrap_or(0)),
+        title: song.track_name.clone(),
+        artist: song.artist_name.clone(),
+        first_release_year: year,
+        genres: song
+            .primary_genre_name
+            .as_deref()
+            .map(|g| {
+                vec![GenreCandidate {
+                    name: library_genre(g).to_owned(),
+                    vote_count: 1,
+                }]
+            })
+            .unwrap_or_default(),
+        releases: vec![TrackMatchRelease {
+            release_mbid: format!("itunes:{}", song.collection_id.unwrap_or(0)),
+            release_group_mbid: None,
+            title: song.collection_name.clone(),
+            year,
+            track_number: song.track_number,
+            track_total: song.track_count,
+            disc_number: song.disc_number,
+        }],
+        source: TrackMatchSource::ItunesStore,
     }
 }
 
@@ -156,5 +369,43 @@ mod tests {
             cover_url(&query("Daft Punk", "Discovery"), response(json)),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod song_tests {
+    use super::{SongSearch, library_genre, pick_song, song_to_match};
+    use crate::service::{TrackMatchSource, TrackQuery};
+
+    const SEARCH: &str = r#"{"results": [
+        {"kind": "song", "trackId": 1, "collectionId": 10, "artistName": "Banda Sintética", "trackName": "Horizonte Imaginario (En Vivo)",
+         "collectionName": "Concierto de Prueba", "trackTimeMillis": 260000, "releaseDate": "2011-01-01T00:00:00Z",
+         "primaryGenreName": "Alternativa y rock en español"},
+        {"kind": "song", "trackId": 2, "collectionId": 20, "artistName": "Banda Sintética", "trackName": "Horizonte Imaginario",
+         "collectionName": "Grandes Éxitos", "trackTimeMillis": 241000, "releaseDate": "2009-01-01T00:00:00Z",
+         "primaryGenreName": "Alternativa y rock en español"},
+        {"kind": "song", "trackId": 3, "collectionId": 30, "artistName": "Banda Sintética", "trackName": "Horizonte Imaginario",
+         "collectionName": "Álbum Original", "trackTimeMillis": 240000, "releaseDate": "2006-01-01T00:00:00Z",
+         "primaryGenreName": "Alternativa y rock en español", "trackNumber": 4, "trackCount": 12}
+    ]}"#;
+
+    #[test]
+    fn elige_el_album_original_con_la_misma_duracion_y_traduce_el_genero() {
+        let query = TrackQuery {
+            artist: Some("Banda Sintética".to_owned()),
+            title: Some("Horizonte Imaginario".to_owned()),
+            duration_ms: Some(241_500),
+            ..TrackQuery::default()
+        };
+        let results = serde_json::from_str::<SongSearch>(SEARCH)
+            .expect("json")
+            .results;
+        let song = pick_song(&query, results).expect("una canción");
+        let m = song_to_match(song);
+        assert_eq!(m.source, TrackMatchSource::ItunesStore);
+        assert_eq!(m.releases[0].title.as_deref(), Some("Álbum Original"));
+        assert_eq!(m.first_release_year, Some(2006));
+        assert_eq!(m.genres[0].name, "Rock en español");
+        assert_eq!(library_genre("Música mexicana"), "Regional mexicano");
     }
 }

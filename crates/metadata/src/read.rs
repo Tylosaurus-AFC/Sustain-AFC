@@ -134,7 +134,7 @@ pub(crate) fn container_format_mismatch(
     (detected != expected).then_some(MetadataError::ContainerFormatMismatch { expected, detected })
 }
 
-fn detected_audio_format_from_content(path: &Path) -> Option<AudioFormat> {
+pub(crate) fn detected_audio_format_from_content(path: &Path) -> Option<AudioFormat> {
     let probe = Probe::open(path).ok()?.guess_file_type().ok()?;
     audio_format_from_lofty_file_type(probe.file_type()?)
 }

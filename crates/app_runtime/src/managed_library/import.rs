@@ -128,6 +128,17 @@ struct LibraryImportContext<'a> {
 }
 
 impl LibraryImportContext<'_> {
+    fn import_exclusions(&self) -> ApplicationRuntimeResult<sustain_metadata::ImportExclusions> {
+        let files = self
+            .library_store
+            .podcast_downloaded_paths()
+            .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+        Ok(sustain_metadata::ImportExclusions::new(
+            self.settings.library.resolved_excluded_folders(),
+            files,
+        ))
+    }
+
     fn add_external_library_items(
         &mut self,
         paths: Vec<PathBuf>,
@@ -172,6 +183,7 @@ impl LibraryImportContext<'_> {
             &library_path,
             &HashSet::new(),
             self.cancellation_requested.as_ref(),
+            &self.import_exclusions()?,
         );
         let mut state = ManagedImportState {
             failures,
@@ -235,6 +247,7 @@ impl LibraryImportContext<'_> {
                         // The first scan after import fingerprints the file and
                         // records its mtime; until then it parses, which is correct
                         // and self-heals (#71).
+                        checked: true,
                         file_modified_at: None,
                     });
                     state.pending_copies.push(PendingCopy {
@@ -358,6 +371,7 @@ impl LibraryImportContext<'_> {
             &library_path,
             &known,
             self.cancellation_requested.as_ref(),
+            &self.import_exclusions()?,
         );
         let total_files = files.len();
         if self.cancellation_requested.load(Ordering::SeqCst) {
@@ -405,6 +419,7 @@ impl LibraryImportContext<'_> {
                         file_size_bytes,
                         has_embedded_artwork: Some(tags.has_embedded_artwork),
                         // Recorded by the first post-import scan; see above (#71).
+                        checked: true,
                         file_modified_at: None,
                     });
                 }
@@ -871,13 +886,21 @@ fn collect_supported_audio_files(
     library_path: &Path,
     known: &HashSet<PathBuf>,
     cancellation: &AtomicBool,
+    exclusions: &sustain_metadata::ImportExclusions,
 ) -> DiscoveredFiles {
-    let paths = import_roots(paths, library_path);
+    let paths = import_roots(paths, library_path)
+        .into_iter()
+        .filter(|path| !exclusions.excludes(path))
+        .collect::<Vec<_>>();
     let walk = sustain_metadata::walk::walk_files(&sustain_metadata::walk::WalkRequest {
         roots: &paths,
         known,
-        accept: &is_audio_name_for,
-        skip: &sustain_metadata::is_sustain_workspace_entry,
+        accept: &|path, own| {
+            is_audio_name_for(path, own) && !exclusions.excludes(path) && !exclusions.excludes(own)
+        },
+        skip: &|path| {
+            sustain_metadata::is_sustain_workspace_entry(path) || exclusions.excludes(path)
+        },
         cancellation,
     });
     let mut files: Vec<DiscoveredFile> = walk

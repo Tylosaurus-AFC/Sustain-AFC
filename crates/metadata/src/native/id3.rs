@@ -41,7 +41,7 @@ use lofty::{
     picture::{Picture, PictureType},
     tag::items::{Lang, UNKNOWN_LANGUAGE},
 };
-use sustain_domain::{Bpm, Rating};
+use sustain_domain::{Bpm, ContentAdvisory, Rating};
 
 use super::fields::{
     Carriage, NativeFields, NumberPair, Numbers, TextField, date_in_year, flag_text, parse_date,
@@ -304,6 +304,23 @@ impl NativeFields for Id3v2Tag {
             COMPILATION,
             compilation.map(|flag| flag_text(flag).to_owned()),
         );
+    }
+
+    fn content_advisory(&self) -> ContentAdvisory {
+        // Sustain300e: etiqueta ID3 `TXXX:ITUNESADVISORY` (1 = explícito, 2 = limpio, 4 = explícito antiguo).
+        self.into_iter()
+            .find_map(|frame| match frame {
+                Frame::UserText(text)
+                    if text.description.eq_ignore_ascii_case("ITUNESADVISORY") =>
+                {
+                    text.content
+                        .split(VALUE_SEPARATOR)
+                        .next()
+                        .and_then(ContentAdvisory::from_itunes_advisory_str)
+                }
+                _ => None,
+            })
+            .unwrap_or(ContentAdvisory::None)
     }
 
     fn bpm(&self) -> Option<Bpm> {

@@ -1513,3 +1513,59 @@ fn a_year_no_tag_can_hold_clears_the_year_rather_than_write_another() {
         }
     });
 }
+
+#[test]
+fn reads_content_advisory_from_mp4_id3_and_vorbis() {
+    use lofty::id3::v2::ExtendedTextFrame;
+    use sustain_domain::ContentAdvisory;
+
+    with_directory(|root| {
+        let service = LoftyMetadataService;
+
+        // MP4: rtng = 1 (explícito), 2 (limpio), 4 (explícito antiguo)
+        for (value, expected) in [
+            (1u8, ContentAdvisory::Explicit),
+            (2u8, ContentAdvisory::Clean),
+            (4u8, ContentAdvisory::Explicit),
+            (0u8, ContentAdvisory::None),
+        ] {
+            let m4a = root.join(format!("advisory-{value}.m4a"));
+            let mut ilst = Ilst::default();
+            ilst.insert(Atom::new(
+                AtomIdent::Fourcc(*b"rtng"),
+                AtomData::SignedInteger(i32::from(value)),
+            ));
+            write_m4a(&m4a, &ilst);
+            let read = service.read_persisted_tags(&m4a).expect("read m4a");
+            assert_eq!(read.metadata.content_advisory, expected, "mp4 rtng={value}");
+        }
+
+        // ID3: TXXX:ITUNESADVISORY (1 y 2)
+        for (value, expected) in [
+            ("1", ContentAdvisory::Explicit),
+            ("2", ContentAdvisory::Clean),
+        ] {
+            let mp3 = root.join(format!("advisory-{value}.mp3"));
+            let mut id3 = Id3v2Tag::new();
+            let _ = id3.insert(Frame::UserText(ExtendedTextFrame::new(
+                TextEncoding::UTF8,
+                "ITUNESADVISORY".to_owned(),
+                value.to_owned(),
+            )));
+            write_mp3(&mp3, &id3);
+            let read = service.read_persisted_tags(&mp3).expect("read mp3");
+            assert_eq!(read.metadata.content_advisory, expected, "id3={value}");
+        }
+
+        // Vorbis: ITUNESADVISORY (1 y 2)
+        for (value, expected) in [
+            ("1", ContentAdvisory::Explicit),
+            ("2", ContentAdvisory::Clean),
+        ] {
+            let flac = root.join(format!("advisory-{value}.flac"));
+            write_flac(&flac, &[("ITUNESADVISORY", value)]);
+            let read = service.read_persisted_tags(&flac).expect("read flac");
+            assert_eq!(read.metadata.content_advisory, expected, "vorbis={value}");
+        }
+    });
+}

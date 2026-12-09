@@ -63,7 +63,8 @@ fn update_survivor(connection: &Connection, track: &Track) -> StoreResult<()> {
                 has_embedded_artwork = ?25,
                 file_modified_at_unix = NULL,
                 bpm_set_by_user = ?27,
-                key_origin = ?28
+                key_origin = ?28,
+                content_advisory = ?29
             WHERE id = ?26
             "#,
             params![
@@ -98,6 +99,7 @@ fn update_survivor(connection: &Connection, track: &Track) -> StoreResult<()> {
                 track.id.get(),
                 metadata.bpm_set_by_user,
                 key_origin_to_db(metadata.key_origin),
+                metadata.content_advisory.to_sqlite(),
             ],
         )
         .map_err(StoreError::from)?;

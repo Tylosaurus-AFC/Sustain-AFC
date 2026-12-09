@@ -123,6 +123,61 @@ impl ApplicationRuntime {
         }
     }
 
+    // Sustain300e: persiste primero el lote; las vistas reciben los cambios habituales.
+    pub(super) fn set_tracks_checked(
+        &mut self,
+        track_ids: &[TrackId],
+        checked: bool,
+    ) -> ApplicationRuntimeResult<()> {
+        self.ensure_no_background_library_task()?;
+        let store = self
+            .library_store
+            .clone()
+            .ok_or(ApplicationRuntimeError::LibraryServicesUnavailable)?;
+        store
+            .update_tracks_checked(track_ids, checked)
+            .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+        for id in track_ids {
+            if let Some(index) = self.library_track_index(*id) {
+                let mut track = self.library_tracks[index].clone();
+                track.checked = checked;
+                self.store_library_track(index, track);
+            }
+        }
+        self.invalidate_device_sync_plan();
+        Ok(())
+    }
+
+    // Sustain300e: valoración del álbum solo en SQLite, nunca en etiquetas.
+    pub(super) fn set_album_rating(
+        &mut self,
+        track_id: TrackId,
+        rating: Option<Rating>,
+    ) -> ApplicationRuntimeResult<()> {
+        self.ensure_no_background_library_task()?;
+        let track = self
+            .library_track(track_id)
+            .ok_or(ApplicationRuntimeError::TrackUnavailable)?;
+        let key = sustain_domain::AlbumRatingKey::from_metadata(&track.metadata);
+        let store = self
+            .library_store
+            .as_ref()
+            .ok_or(ApplicationRuntimeError::LibraryServicesUnavailable)?;
+        let rating = rating.filter(|rating| rating.stars() > 0);
+        let previous_ratings = self.album_ratings_snapshot();
+        store
+            .set_album_rating(&key, rating)
+            .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+        if let Some(rating) = rating {
+            self.explicit_album_ratings.insert(key.clone(), rating);
+        } else {
+            self.explicit_album_ratings.remove(&key);
+        }
+        self.publish_album_rating_changes(&previous_ratings);
+        self.invalidate_device_sync_plan();
+        Ok(())
+    }
+
     pub(super) fn set_rating(
         &mut self,
         track_id: TrackId,
@@ -460,7 +515,7 @@ impl ApplicationRuntime {
         }
     }
 
-    fn ensure_no_background_library_task(&self) -> ApplicationRuntimeResult<()> {
+    pub(crate) fn ensure_no_background_library_task(&self) -> ApplicationRuntimeResult<()> {
         self.ensure_library_hydrated()?;
         if self.library_task.is_occupied() {
             return Err(ApplicationRuntimeError::BackgroundTaskRunning);

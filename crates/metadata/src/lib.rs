@@ -26,13 +26,31 @@ pub use sustain_domain::{
 
 mod atomic_file;
 use atomic_file::{SourceVersion, atomic_write_via_rename};
+mod exclusions;
 mod hash;
 mod mpeg_frame;
 mod native;
 mod read;
 mod scan;
+pub use exclusions::ImportExclusions;
 mod tag_write;
 pub mod walk;
+
+/// Modo "no tocar archivos" (Sustain300e): mientras esté activo, ningún
+/// archivo de audio de la biblioteca se reescribe. Las ediciones se guardan
+/// solo en SQLite y la réplica a etiquetas queda pendiente en la cola.
+static FILES_READ_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Activa o desactiva el modo "no tocar archivos" para todo el proceso.
+pub fn set_files_read_only(read_only: bool) {
+    FILES_READ_ONLY.store(read_only, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// `true` cuando el modo "no tocar archivos" está activo.
+#[must_use]
+pub fn files_read_only() -> bool {
+    FILES_READ_ONLY.load(std::sync::atomic::Ordering::SeqCst)
+}
 
 pub use hash::{copy_and_hash_reader_content, hash_file_content, hash_reader_content};
 pub use scan::{
@@ -70,6 +88,8 @@ pub enum MetadataError {
     /// the audio (#376). The write is refused and the file left as it is.
     Id3v2ExtendedHeader,
     ReadFailed,
+    /// El modo "no tocar archivos" está activo: no se escribió nada.
+    FilesReadOnly,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -338,6 +358,32 @@ pub enum LibraryScanError {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LoftyMetadataService;
 
+/// Sustain300e: crea una copia exclusiva para exportar al iPod y escribe su letra.
+/// Funciona en modo «no tocar archivos»: solo modifica el destino recién creado,
+/// nunca la fuente. Rechaza destinos existentes (también enlaces a la fuente).
+pub fn copy_with_ipod_lyrics(
+    source: &Path,
+    destination: &Path,
+    lyrics: &str,
+) -> MetadataResult<()> {
+    audio_format_from_path(destination)?;
+    let mut input = fs::File::open(source).map_err(|_| MetadataError::ReadFailed)?;
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)
+        .map_err(|_| MetadataError::WriteFailed)?;
+    io::copy(&mut input, &mut output).map_err(|_| MetadataError::WriteFailed)?;
+    drop(output);
+    let parsed = native::parse(destination, ParseOptions::new())?;
+    let mut tag = parsed.into_editable_tag()?;
+    tag.apply_change(&MetadataChange {
+        lyrics: FieldChange::Set(lyrics.to_owned()),
+        ..MetadataChange::default()
+    });
+    tag.save_ipod_copy(destination)
+}
+
 impl MetadataService for LoftyMetadataService {
     fn read_initial_tags(&self, path: &Path) -> MetadataResult<InitialTags> {
         read::read_initial_tags(path).map(|read| read.tags)
@@ -352,6 +398,9 @@ impl MetadataService for LoftyMetadataService {
     }
 
     fn write_metadata(&self, path: &Path, change: MetadataChange) -> MetadataResult<()> {
+        if files_read_only() {
+            return Err(MetadataError::FilesReadOnly);
+        }
         audio_format_from_path(path)?;
         let parsed = native::parse(path, ParseOptions::new())?;
         let read = parsed.version();
@@ -410,6 +459,10 @@ impl MetadataService for LoftyMetadataService {
     }
 
     fn repair_malformed_tags(&self, path: &Path, repair: MetadataRepair) -> MetadataResult<bool> {
+        // Modo "no tocar archivos": no se repara; la pista entra con lo leído.
+        if files_read_only() {
+            return Ok(false);
+        }
         tag_write::repair_malformed_tag_read_error(path, repair)
     }
 }
@@ -454,6 +507,11 @@ pub(crate) fn names_nothing(error: &io::Error) -> bool {
     ) || rustix::io::Errno::from_io_error(error) == Some(rustix::io::Errno::LOOP)
 }
 
+/// Sustain300e: identifica descargas de podcasts cuyo enlace no tiene extensión.
+pub fn audio_format_from_content(path: &Path) -> Option<AudioFormat> {
+    read::detected_audio_format_from_content(path)
+}
+
 pub fn audio_format_from_path(path: &Path) -> MetadataResult<AudioFormat> {
     match path
         .extension()
@@ -464,7 +522,8 @@ pub fn audio_format_from_path(path: &Path) -> MetadataResult<AudioFormat> {
         Some("mp3") => Ok(AudioFormat::Mp3),
         Some("ogg") | Some("oga") | Some("opus") => Ok(AudioFormat::Ogg),
         Some("flac") => Ok(AudioFormat::Flac),
-        Some("m4a") | Some("m4b") | Some("mp4") => Ok(AudioFormat::Mp4),
+        // Sustain300e: "m4v" = videos musicales comprados en iTunes (MPEG-4).
+        Some("m4a") | Some("m4b") | Some("mp4") | Some("m4v") => Ok(AudioFormat::Mp4),
         // WAV carries no native tag chunk, but lofty's primary tag for
         // WAV is ID3v2 (the same frames as MP3), so once a track is in
         // the library, edits — including POPM ratings, USLT lyrics, and

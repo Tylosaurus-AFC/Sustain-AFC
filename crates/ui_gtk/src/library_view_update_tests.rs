@@ -52,6 +52,7 @@ fn a_shown_track_field_patches_albums_in_place() {
         TrackFields::TRACK_TOTAL,
         TrackFields::DURATION,
         TrackFields::LOCATION,
+        TrackFields::RATING,
     ] {
         assert_eq!(
             update(&[(1, changed(field))]).albums,
@@ -85,11 +86,7 @@ fn fields_albums_does_not_show_leave_albums_and_duplicates_alone() {
     let update = update(&[(
         1,
         changed(
-            TrackFields::RATING
-                | TrackFields::STATISTICS
-                | TrackFields::GENRE
-                | TrackFields::LYRICS
-                | TrackFields::BPM,
+            TrackFields::STATISTICS | TrackFields::GENRE | TrackFields::LYRICS | TrackFields::BPM,
         ),
     )]);
 

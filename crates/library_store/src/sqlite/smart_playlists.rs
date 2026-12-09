@@ -31,16 +31,18 @@ pub(super) fn write_smart_playlist(
         .execute(
             r#"
                 INSERT INTO smart_playlists (
-                    id, name, parent_folder_id, position, match_kind, limit_count, limit_selection
+                    id, name, parent_folder_id, position, match_kind, limit_count, limit_selection, checked_only, live_updating
                 )
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name,
                     parent_folder_id = excluded.parent_folder_id,
                     position = excluded.position,
                     match_kind = excluded.match_kind,
                     limit_count = excluded.limit_count,
-                    limit_selection = excluded.limit_selection
+                    limit_selection = excluded.limit_selection,
+                    checked_only = excluded.checked_only,
+                    live_updating = excluded.live_updating
                 "#,
             params![
                 smart_playlist.id.get(),
@@ -50,6 +52,8 @@ pub(super) fn write_smart_playlist(
                 match_kind_name(smart_playlist.rules.match_kind),
                 limit_count,
                 limit_selection,
+                smart_playlist.rules.checked_only,
+                smart_playlist.rules.frozen_track_ids.is_none(),
             ],
         )
         .map_err(StoreError::from)?;
@@ -60,6 +64,22 @@ pub(super) fn write_smart_playlist(
             params![smart_playlist.id.get()],
         )
         .map_err(StoreError::from)?;
+
+    // Sustain300e: las claves foraneas retiran miembros al borrar pistas, sin reutilizar ids.
+    transaction
+        .execute(
+            "DELETE FROM smart_playlist_frozen_tracks WHERE smart_playlist_id = ?1",
+            params![smart_playlist.id.get()],
+        )
+        .map_err(StoreError::from)?;
+    if let Some(ids) = &smart_playlist.rules.frozen_track_ids {
+        for (position, id) in ids.iter().enumerate() {
+            transaction.execute(
+                "INSERT INTO smart_playlist_frozen_tracks(smart_playlist_id, track_id, position) VALUES(?1, ?2, ?3)",
+                params![smart_playlist.id.get(), id.get(), position as i64],
+            ).map_err(StoreError::from)?;
+        }
+    }
 
     for (position, rule) in smart_playlist.rules.rules.iter().enumerate() {
         let row = rule_to_columns(rule);
@@ -100,7 +120,7 @@ pub(super) fn smart_playlist(
     let mut statement = connection
             .prepare(
                 r#"
-                SELECT id, name, parent_folder_id, position, match_kind, limit_count, limit_selection
+                SELECT id, name, parent_folder_id, position, match_kind, limit_count, limit_selection, checked_only, live_updating
                 FROM smart_playlists
                 WHERE id = ?1
                 "#,
@@ -129,6 +149,8 @@ pub(super) fn smart_playlist(
         parent_folder_id,
         position,
         rules: SmartPlaylistRuleSet {
+            frozen_track_ids: load_frozen_ids(connection, row, id)?,
+            checked_only: row.get(7).map_err(StoreError::from)?,
             match_kind,
             rules,
             limit,
@@ -140,7 +162,7 @@ pub(super) fn smart_playlists(connection: &Connection) -> StoreResult<Vec<SmartP
     let mut statement = connection
             .prepare(
                 r#"
-                SELECT id, name, parent_folder_id, position, match_kind, limit_count, limit_selection
+                SELECT id, name, parent_folder_id, position, match_kind, limit_count, limit_selection, checked_only, live_updating
                 FROM smart_playlists
                 ORDER BY id
                 "#,
@@ -165,6 +187,8 @@ pub(super) fn smart_playlists(connection: &Connection) -> StoreResult<Vec<SmartP
             parent_folder_id,
             position,
             rules: SmartPlaylistRuleSet {
+                frozen_track_ids: load_frozen_ids(connection, row, id)?,
+                checked_only: row.get(7).map_err(StoreError::from)?,
                 match_kind,
                 rules,
                 limit,
@@ -186,4 +210,28 @@ pub(super) fn delete_smart_playlist(
         )
         .map(|_| ())
         .map_err(StoreError::from)
+}
+
+// Sustain300e: las bibliotecas anteriores siguen actualizando sus listas en vivo.
+fn load_frozen_ids(
+    connection: &Connection,
+    row: &rusqlite::Row<'_>,
+    id: SmartPlaylistId,
+) -> StoreResult<Option<Vec<TrackId>>> {
+    if row.get::<_, bool>(8).map_err(StoreError::from)? {
+        return Ok(None);
+    }
+    let mut statement = connection.prepare(
+        "SELECT track_id FROM smart_playlist_frozen_tracks WHERE smart_playlist_id = ?1 ORDER BY position",
+    ).map_err(StoreError::from)?;
+    let rows = statement
+        .query_map(params![id.get()], |row| row.get::<_, i64>(0))
+        .map_err(StoreError::from)?;
+    let ids = rows
+        .map(|id| {
+            let id = id.map_err(StoreError::from)?;
+            TrackId::new(id).ok_or(StoreError::InvalidStoredId(id))
+        })
+        .collect::<StoreResult<Vec<_>>>()?;
+    Ok(Some(ids))
 }

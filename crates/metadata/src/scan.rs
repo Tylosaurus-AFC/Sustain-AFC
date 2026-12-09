@@ -30,6 +30,7 @@ pub fn is_sustain_workspace_entry(path: &Path) -> bool {
 pub struct LibraryScanner<'a, S: ?Sized> {
     metadata_service: &'a S,
     repair_malformed_tags: bool,
+    exclusions: ImportExclusions,
 }
 
 /// What scanning one file needs to know and record.
@@ -48,11 +49,17 @@ impl<'a, S> LibraryScanner<'a, S>
 where
     S: MetadataService + ?Sized,
 {
-    pub const fn new(metadata_service: &'a S) -> Self {
+    pub fn new(metadata_service: &'a S) -> Self {
         Self {
             metadata_service,
             repair_malformed_tags: false,
+            exclusions: ImportExclusions::default(),
         }
+    }
+
+    pub fn with_exclusions(mut self, exclusions: ImportExclusions) -> Self {
+        self.exclusions = exclusions;
+        self
     }
 
     pub const fn with_malformed_tag_repair(mut self, repair_malformed_tags: bool) -> Self {
@@ -88,6 +95,9 @@ where
             return Err(LibraryScanError::LibraryPathUnavailable);
         }
 
+        if self.exclusions.excludes(library_path) {
+            return Ok(LibraryScan::default());
+        }
         let known: HashSet<PathBuf> = known_tracks
             .keys()
             .map(|track| track.resolve(library_path))
@@ -96,8 +106,12 @@ where
             &WalkRequest {
                 roots: &[library_path.to_path_buf()],
                 known: &known,
-                accept: &is_audio_name_for,
-                skip: &is_sustain_workspace_entry,
+                accept: &|path, own| {
+                    is_audio_name_for(path, own)
+                        && !self.exclusions.excludes(path)
+                        && !self.exclusions.excludes(own)
+                },
+                skip: &|path| is_sustain_workspace_entry(path) || self.exclusions.excludes(path),
                 cancellation,
             },
             filesystem,

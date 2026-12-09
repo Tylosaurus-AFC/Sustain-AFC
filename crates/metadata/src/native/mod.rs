@@ -208,6 +208,27 @@ impl EditableTag {
             Self::Mp4(tag) => tag.save_to_path(path, options),
         }
     }
+
+    // Sustain300e: solo sobre una copia exclusiva todavía sin publicar.
+    pub(crate) fn save_ipod_copy(&mut self, path: &Path) -> MetadataResult<()> {
+        if crate::tag_write::leading_id3v2_has_extended_header(path)? {
+            return Err(MetadataError::Id3v2ExtendedHeader);
+        }
+        let options = WriteOptions::default().use_id3v23(true);
+        match self {
+            Self::Id3v2(tag) => id3::prepare_for_save(tag),
+            Self::Mp4(tag) => mp4::reencode_utf16_text(tag),
+            Self::Vorbis(_) => {}
+        }
+        // La copia aún no está publicada; su dueño la descarta si falla.
+        // El guardado de archivos de biblioteca conserva su protección global.
+        match self {
+            Self::Id3v2(tag) => tag.save_to_path(path, options),
+            Self::Mp4(tag) => tag.save_to_path(path, options),
+            Self::Vorbis(tag) => tag.save_to_path(path, options),
+        }
+        .map_err(|_| MetadataError::WriteFailed)
+    }
 }
 
 /// A file as Sustain reads it: the tag it edits taken out of the file's

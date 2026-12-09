@@ -8,6 +8,7 @@ use super::*;
 use sustain_domain::{
     AnlzRecord, CatalogueDatabase, CatalogueRecord, DeviceKind, DeviceLayout, DeviceRelativePath,
     FilesPerFolderCap, PlaylistItem, SyncDevice, SyncDeviceId, SyncManifestEntry,
+    SyncManifestSourceState,
 };
 
 pub(super) fn save_sync_device(connection: &Connection, device: &SyncDevice) -> StoreResult<()> {
@@ -15,15 +16,16 @@ pub(super) fn save_sync_device(connection: &Connection, device: &SyncDevice) -> 
         .execute(
             r#"
                 INSERT INTO sync_devices
-                    (id, label, kind, layout, sub_path, files_per_folder_cap, volume_id)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                    (id, label, kind, layout, sub_path, files_per_folder_cap, volume_id, checked_only)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                 ON CONFLICT(id) DO UPDATE SET
                     label = excluded.label,
                     kind = excluded.kind,
                     layout = excluded.layout,
                     sub_path = excluded.sub_path,
                     files_per_folder_cap = excluded.files_per_folder_cap,
-                    volume_id = excluded.volume_id
+                    volume_id = excluded.volume_id,
+                    checked_only = excluded.checked_only
                 "#,
             params![
                 device.id.as_str(),
@@ -33,6 +35,7 @@ pub(super) fn save_sync_device(connection: &Connection, device: &SyncDevice) -> 
                 device.sub_path.as_str(),
                 device.files_per_folder_cap.as_db(),
                 device.volume_id,
+                device.checked_only,
             ],
         )
         .map(|_| ())
@@ -45,7 +48,7 @@ pub(super) fn sync_device(
 ) -> StoreResult<Option<SyncDevice>> {
     let mut statement = connection
         .prepare(
-            "SELECT id, label, kind, layout, sub_path, files_per_folder_cap, volume_id \
+            "SELECT id, label, kind, layout, sub_path, files_per_folder_cap, volume_id, checked_only \
              FROM sync_devices WHERE id = ?1",
         )
         .map_err(StoreError::from)?;
@@ -61,7 +64,7 @@ pub(super) fn sync_device(
 pub(super) fn sync_devices(connection: &Connection) -> StoreResult<Vec<SyncDevice>> {
     let mut statement = connection
         .prepare(
-            "SELECT id, label, kind, layout, sub_path, files_per_folder_cap, volume_id \
+            "SELECT id, label, kind, layout, sub_path, files_per_folder_cap, volume_id, checked_only \
              FROM sync_devices ORDER BY label, id",
         )
         .map_err(StoreError::from)?;
@@ -202,8 +205,9 @@ pub(super) fn save_device_manifest(
         let mut insert = transaction
             .prepare_cached(
                 "INSERT INTO sync_manifest \
-                 (device_id, track_id, on_device_path, fingerprint, anlz_path, anlz_digest) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                 (device_id, track_id, on_device_path, fingerprint, anlz_path, anlz_digest, \
+                  source_size_bytes, source_modified_at_ns, options_hash) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )
             .map_err(StoreError::from)?;
         for entry in entries {
@@ -215,6 +219,12 @@ pub(super) fn save_device_manifest(
                     entry.fingerprint,
                     entry.anlz.as_ref().map(|anlz| anlz.dat_path.as_str()),
                     entry.anlz.as_ref().map(|anlz| anlz.digest.as_str()),
+                    entry
+                        .source_state
+                        .as_ref()
+                        .map(|s| s.size_bytes.cast_signed()),
+                    entry.source_state.as_ref().map(|s| s.modified_at_ns),
+                    entry.source_state.as_ref().map(|s| s.options_hash.as_str()),
                 ])
                 .map_err(StoreError::from)?;
         }
@@ -230,11 +240,15 @@ pub(super) fn record_device_manifest_entry(
     connection
         .prepare_cached(
             "INSERT INTO sync_manifest \
-             (device_id, track_id, on_device_path, fingerprint, anlz_path, anlz_digest) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+             (device_id, track_id, on_device_path, fingerprint, anlz_path, anlz_digest, \
+              source_size_bytes, source_modified_at_ns, options_hash) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
              ON CONFLICT (device_id, on_device_path) DO UPDATE SET \
              track_id = excluded.track_id, fingerprint = excluded.fingerprint, \
-             anlz_path = excluded.anlz_path, anlz_digest = excluded.anlz_digest",
+             anlz_path = excluded.anlz_path, anlz_digest = excluded.anlz_digest, \
+             source_size_bytes = excluded.source_size_bytes, \
+             source_modified_at_ns = excluded.source_modified_at_ns, \
+             options_hash = excluded.options_hash",
         )
         .and_then(|mut upsert| {
             upsert.execute(params![
@@ -244,6 +258,12 @@ pub(super) fn record_device_manifest_entry(
                 entry.fingerprint,
                 entry.anlz.as_ref().map(|anlz| anlz.dat_path.as_str()),
                 entry.anlz.as_ref().map(|anlz| anlz.digest.as_str()),
+                entry
+                    .source_state
+                    .as_ref()
+                    .map(|s| s.size_bytes.cast_signed()),
+                entry.source_state.as_ref().map(|s| s.modified_at_ns),
+                entry.source_state.as_ref().map(|s| s.options_hash.as_str()),
             ])
         })
         .map(|_| ())
@@ -268,7 +288,8 @@ pub(super) fn device_manifest(
 ) -> StoreResult<Vec<SyncManifestEntry>> {
     let mut statement = connection
         .prepare(
-            "SELECT track_id, on_device_path, fingerprint, anlz_path, anlz_digest \
+            "SELECT track_id, on_device_path, fingerprint, anlz_path, anlz_digest, \
+                    source_size_bytes, source_modified_at_ns, options_hash \
              FROM sync_manifest WHERE device_id = ?1 ORDER BY on_device_path",
         )
         .map_err(StoreError::from)?;
@@ -302,11 +323,25 @@ pub(super) fn device_manifest(
                 )));
             }
         };
+        let source_size_bytes: Option<i64> = row.get(5).map_err(StoreError::from)?;
+        let source_modified_at_ns: Option<i64> = row.get(6).map_err(StoreError::from)?;
+        let options_hash: Option<String> = row.get(7).map_err(StoreError::from)?;
+        let source_state = match (source_size_bytes, source_modified_at_ns, options_hash) {
+            (Some(size), Some(modified_at_ns), Some(options_hash)) => {
+                Some(SyncManifestSourceState {
+                    size_bytes: size.cast_unsigned(),
+                    modified_at_ns,
+                    options_hash,
+                })
+            }
+            _ => None,
+        };
         entries.push(SyncManifestEntry {
             track_id,
             on_device_path,
             fingerprint,
             anlz,
+            source_state,
         });
     }
     Ok(entries)
@@ -466,6 +501,7 @@ fn device_from_row(row: &rusqlite::Row<'_>) -> StoreResult<SyncDevice> {
         .ok_or_else(|| StoreError::InvalidStoredEnum("files-per-folder cap".to_owned()))?;
     let volume_id = optional_string(row, 6)?;
     Ok(SyncDevice {
+        checked_only: row.get(7).map_err(StoreError::from)?,
         id,
         label,
         kind,
@@ -513,6 +549,7 @@ mod tests {
 
     fn device(id: &str) -> SyncDevice {
         SyncDevice {
+            checked_only: false,
             id: SyncDeviceId::new(id).expect("id"),
             label: "My USB".into(),
             kind: DeviceKind::UsbDrive,
@@ -526,7 +563,8 @@ mod tests {
     #[test]
     fn device_round_trips() {
         let store = SqliteLibraryStore::open_in_memory().expect("store");
-        let d = device("dev-a");
+        let mut d = device("dev-a");
+        d.checked_only = true;
         store.save_sync_device(&d).expect("save");
         let loaded = store.sync_device(&d.id).expect("load").expect("present");
         assert_eq!(loaded, d);
@@ -602,12 +640,18 @@ mod tests {
                     dat_path: device_path("PIONEER/USBANLZ/P051/0001D603/ANLZ0001.DAT"),
                     digest: "ab12".into(),
                 }),
+                source_state: Some(sustain_domain::SyncManifestSourceState {
+                    size_bytes: 12345,
+                    modified_at_ns: 987654321,
+                    options_hash: "opt-hash-1".into(),
+                }),
             },
             SyncManifestEntry {
                 track_id: TrackId::new(2).expect("id"),
                 on_device_path: device_path("Contents/A/B/2.mp3"),
                 fingerprint: "fp2".into(),
                 anlz: None,
+                source_state: None,
             },
         ];
         store
@@ -626,6 +670,7 @@ mod tests {
             on_device_path: device_path(path),
             fingerprint: fingerprint.into(),
             anlz: None,
+            source_state: None,
         };
         store
             .save_device_manifest(&d.id, &[entry(1, "a.mp3", "fp1"), entry(2, "b.mp3", "fp2")])
@@ -779,6 +824,7 @@ mod tests {
                     on_device_path: device_path("x"),
                     fingerprint: "f".into(),
                     anlz: None,
+                    source_state: None,
                 }],
             )
             .expect("manifest");

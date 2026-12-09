@@ -11,17 +11,18 @@ use std::{
 
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter, types::Value as SqlValue};
 pub use sustain_domain::{
-    AcousticFeatures, AnalyzerVersions, DuplicateConsolidationPlan, MetadataChange, PlayStatistics,
-    Playlist, PlaylistFolder, PlaylistFolderId, PlaylistId, PlaylistItem, Rating, SmartPlaylist,
-    SmartPlaylistId, SyncDevice, SyncDeviceId, SyncManifestEntry, SyncedLyrics, Track,
-    TrackAnalysis, TrackAudioProperties, TrackColumnEntry, TrackColumnLayout,
-    TrackColumnLayoutScope, TrackColumnSort, TrackId, TrackLocation, TrackRelativePath,
-    WaveformSegments,
+    AcousticFeatures, AnalyzerVersions, DuplicateConsolidationPlan, MetadataChange, PlayEvent,
+    PlaySource, PlayStatistics, Playlist, PlaylistFolder, PlaylistFolderId, PlaylistId,
+    PlaylistItem, Rating, SmartPlaylist, SmartPlaylistId, SyncDevice, SyncDeviceId,
+    SyncManifestEntry, SyncedLyrics, Track, TrackAnalysis, TrackAudioProperties, TrackColumnEntry,
+    TrackColumnLayout, TrackColumnLayoutScope, TrackColumnSort, TrackId, TrackLocation,
+    TrackRelativePath, WaveformSegments,
 };
 use sustain_domain::{BeatGrid, CatalogueRecord, DeviceRelativePath, SmartPlaylistRuleSet};
 pub use sustain_domain::{SourceFileStat, SourceFingerprint};
 
 mod migrations;
+pub mod podcasts;
 mod schema;
 mod sqlite;
 mod sqlite_rows;
@@ -297,7 +298,145 @@ pub struct StoredSmartShuffleIndex {
     pub schema_version: u32,
 }
 
+// Sustain300e: progreso por evento para contadores agregados del iPod y lotes de 50.
+#[derive(Clone, Debug)]
+pub struct PendingScrobble {
+    pub id: i64,
+    pub track_id: TrackId,
+    pub timestamp: i64,
+    pub remaining: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ScrobbleStatus {
+    pub pending: u64,
+    pub last_sent: Option<i64>,
+}
+
+// Sustain300e: pendientes del remitente anterior, separados del historial estadístico.
+#[derive(Clone, Debug)]
+pub struct LegacyScrobble {
+    pub id: i64,
+    pub artist: String,
+    pub title: String,
+    pub album: String,
+    pub duration: i64,
+    pub timestamp: i64,
+}
+
 pub trait LibraryStore: Send + Sync {
+    fn legacy_scrobbles_imported(&self) -> StoreResult<bool> {
+        Ok(true)
+    }
+    fn import_legacy_scrobbles(
+        &self,
+        _events: &[LegacyScrobble],
+        _seen: &[(i64, u64)],
+    ) -> StoreResult<()> {
+        Ok(())
+    }
+    fn pending_legacy_scrobbles(&self, _now: i64) -> StoreResult<Vec<LegacyScrobble>> {
+        Ok(Vec::new())
+    }
+    fn finish_legacy_scrobble(&self, _id: i64, _state: &str, _now: i64) -> StoreResult<()> {
+        Ok(())
+    }
+    // Sustain300e: el contador y su evento se confirman juntos; un fallo permite reintentar.
+    fn record_play_with_statistics(
+        &self,
+        track_id: TrackId,
+        statistics: &PlayStatistics,
+        timestamp: i64,
+        scrobble: bool,
+    ) -> StoreResult<()> {
+        self.update_track_statistics(track_id, statistics)?;
+        self.record_play_event_for_scrobble(track_id, timestamp, PlaySource::Laptop, 1, scrobble)
+    }
+    fn record_play_event_for_scrobble(
+        &self,
+        track_id: TrackId,
+        timestamp: i64,
+        source: PlaySource,
+        count: u64,
+        _scrobble: bool,
+    ) -> StoreResult<()> {
+        self.record_play_event(track_id, timestamp, source, count)
+    }
+    fn pending_scrobbles(&self, _now: i64) -> StoreResult<Vec<PendingScrobble>> {
+        Ok(Vec::new())
+    }
+    fn finish_scrobble(&self, _id: i64, _count: u64, _state: &str, _now: i64) -> StoreResult<()> {
+        Ok(())
+    }
+    fn scrobble_status(&self) -> StoreResult<ScrobbleStatus> {
+        Ok(ScrobbleStatus::default())
+    }
+    /// Sustain300e: respaldo consistente antes de una edición múltiple; falla cerrado.
+    fn backup_before_batch_edit(&self) -> StoreResult<std::path::PathBuf> {
+        Err(StoreError::StoreUnavailable)
+    }
+
+    // Sustain300e: archivos de episodios que nunca deben entrar como canciones.
+    fn podcast_downloaded_paths(&self) -> StoreResult<Vec<std::path::PathBuf>> {
+        Ok(Vec::new())
+    }
+
+    // Sustain300e: las implementaciones sin persistencia no admiten escribir ?lbumes.
+    fn album_ratings(&self) -> StoreResult<HashMap<sustain_domain::AlbumRatingKey, Rating>> {
+        Ok(HashMap::new())
+    }
+    fn set_album_rating(
+        &self,
+        _key: &sustain_domain::AlbumRatingKey,
+        _rating: Option<Rating>,
+    ) -> StoreResult<()> {
+        Err(StoreError::StoreUnavailable)
+    }
+
+    // Sustain300e: superficie separada de las consultas de música.
+    fn podcast_command(
+        &self,
+        _command: podcasts::PodcastStoreCommand,
+    ) -> StoreResult<podcasts::PodcastStoreReply> {
+        Err(StoreError::StoreUnavailable)
+    }
+    // Sustain300e: separado de etiquetas para no modificar archivos de música.
+    fn track_loudness(&self, id: TrackId, versions: AnalyzerVersions) -> StoreResult<Option<f32>> {
+        Ok(self
+            .load_all_acoustics(versions)?
+            .into_iter()
+            .find(|(track, _)| *track == id)
+            .map(|(_, f)| f.integrated_lufs))
+    }
+    fn shuffle_exclusions(&self) -> StoreResult<Vec<TrackId>> {
+        Ok(Vec::new())
+    }
+    fn song_options(&self, _id: TrackId) -> StoreResult<sustain_domain::SongOptions> {
+        Ok(Default::default())
+    }
+    fn save_song_options(
+        &self,
+        _id: TrackId,
+        _options: sustain_domain::SongOptions,
+    ) -> StoreResult<()> {
+        Ok(())
+    }
+    fn tracks_by_media_type(
+        &self,
+        _media_type: sustain_domain::MediaType,
+    ) -> StoreResult<Vec<TrackId>> {
+        Ok(Vec::new())
+    }
+    fn save_song_bookmark(&self, _id: TrackId, _position_ms: u32) -> StoreResult<()> {
+        Ok(())
+    }
+    fn track_eq_preset(&self, _track_id: TrackId) -> StoreResult<Option<String>> {
+        Ok(None)
+    }
+    fn set_track_eq_preset(&self, _track_id: TrackId, _preset: Option<&str>) -> StoreResult<()> {
+        Err(StoreError::StoreUnavailable)
+    }
+
     /// Insert a brand-new authoritative library row. Fails on any conflict:
     /// existing rows are mutated only through the ownership-specific methods
     /// below, so a stale `Track` snapshot cannot overwrite unrelated columns.
@@ -371,6 +510,8 @@ pub trait LibraryStore: Send + Sync {
         file_size_bytes: u64,
         has_embedded_artwork: bool,
     ) -> StoreResult<()>;
+    /// Sustain300e: cambia las casillas en una transacción, sin tocar archivos.
+    fn update_tracks_checked(&self, track_ids: &[TrackId], checked: bool) -> StoreResult<()>;
     /// Update only the user's rating.
     fn update_track_rating(&self, track_id: TrackId, rating: Rating) -> StoreResult<()>;
     /// Atomically update the authoritative rating and retain a courtesy file-tag
@@ -726,6 +867,36 @@ pub trait LibraryStore: Send + Sync {
     /// Drop a disposable source SHA-256 after Sustain replaces file bytes.
     fn invalidate_source_fingerprint(&self, track_id: TrackId) -> StoreResult<()>;
 
+    /// Sustain300e: carga la caché incremental de preparación de sincronización para un perfil.
+    fn load_sync_prep_cache(
+        &self,
+        _profile_key: &str,
+    ) -> StoreResult<HashMap<TrackId, SyncPrepCacheEntry>> {
+        Ok(HashMap::new())
+    }
+
+    /// Sustain300e: guarda en lote entradas de la caché incremental de preparación.
+    fn save_sync_prep_cache_batch(&self, _entries: &[SyncPrepCacheEntry]) -> StoreResult<()> {
+        Ok(())
+    }
+
+    /// Sustain300e: carga las carátulas preparadas en caché para un tamaño de lado en píxeles.
+    fn load_sync_cover_cache(
+        &self,
+        _edge: u32,
+    ) -> StoreResult<HashMap<[u8; 32], CachedPreparedCover>> {
+        Ok(HashMap::new())
+    }
+
+    /// Sustain300e: guarda en lote carátulas preparadas en caché.
+    fn save_sync_cover_cache_batch(
+        &self,
+        _edge: u32,
+        _covers: &[([u8; 32], CachedPreparedCover)],
+    ) -> StoreResult<()> {
+        Ok(())
+    }
+
     /// Insert or update a device's saved configuration, keyed by its
     /// Sustain device id.
     fn save_sync_device(&self, device: &SyncDevice) -> StoreResult<()>;
@@ -804,6 +975,22 @@ pub trait LibraryStore: Send + Sync {
     /// Load the record of the Pioneer export Sustain wrote to a device —
     /// empty when it wrote none.
     fn device_catalogue(&self, id: &SyncDeviceId) -> StoreResult<CatalogueRecord>;
+
+    /// Sustain300e: registra un evento de reproducción (laptop o iPod).
+    fn record_play_event(
+        &self,
+        _track_id: TrackId,
+        _played_at_unix: i64,
+        _source: PlaySource,
+        _play_count: u64,
+    ) -> StoreResult<()> {
+        Ok(())
+    }
+
+    /// Sustain300e: lee todos los eventos de reproducción ordenados cronológicamente.
+    fn play_events(&self) -> StoreResult<Vec<PlayEvent>> {
+        Ok(Vec::new())
+    }
 }
 
 #[derive(Debug)]
@@ -938,12 +1125,34 @@ fn legacy_tag_mirror_blob_root(database_path: &Path) -> std::path::PathBuf {
 /// flocks a sidecar in the same directory) can reuse the same resolution
 /// rule rather than re-deriving it.
 pub fn default_database_path() -> Option<std::path::PathBuf> {
-    Some(
-        directories::BaseDirs::new()?
-            .data_dir()
-            .join("sustain")
-            .join("library.sqlite"),
-    )
+    Some(sustain_domain::identity::data_dir()?.join("library.sqlite"))
+}
+
+/// Sustain300e: entrada en la caché incremental de preparación de sincronización.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SyncPrepCacheEntry {
+    pub track_id: TrackId,
+    pub profile_key: String,
+    pub format_version: u32,
+    pub options_hash: String,
+    pub source_path: std::path::PathBuf,
+    pub source_size_bytes: u64,
+    pub source_modified_at_ns: i64,
+    pub prepared_path: std::path::PathBuf,
+    pub prepared_extension: String,
+    pub prepared_sample_rate_hz: u32,
+    pub prepared_bit_depth: u16,
+    pub prepared_bitrate_kbps: Option<u32>,
+    pub sound_check: u32,
+    pub fingerprint: SourceFingerprint,
+    pub cover_hash: Option<[u8; 32]>,
+}
+
+/// Sustain300e: carátula ya escalada a cuadrado JPEG en la caché incremental de sincronización.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CachedPreparedCover {
+    pub source_bytes: u32,
+    pub prepared_jpeg: Vec<u8>,
 }
 
 #[cfg(test)]

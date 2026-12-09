@@ -87,6 +87,10 @@ pub(super) fn atomic_write_via_rename<F>(
 where
     F: FnOnce(&Path) -> MetadataResult<()>,
 {
+    // Sustain300e: el modo "no tocar archivos" cierra aquí toda escritura de audio.
+    if crate::files_read_only() {
+        return Err(MetadataError::FilesReadOnly);
+    }
     atomic_write_via_rename_with(
         path,
         read,

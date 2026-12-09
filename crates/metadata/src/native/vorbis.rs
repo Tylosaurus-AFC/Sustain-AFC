@@ -27,7 +27,7 @@ use lofty::{
     picture::{Picture, PictureType},
     tag::items::Timestamp,
 };
-use sustain_domain::{Bpm, Rating};
+use sustain_domain::{Bpm, ContentAdvisory, Rating};
 
 use super::fields::{
     Carriage, NativeFields, NumberPair, Numbers, TextField, date_in_year, flag_text, parse_date,
@@ -50,6 +50,8 @@ const DISC_NUMBER: &str = "DISCNUMBER";
 const DISC_TOTAL: [&str; 2] = ["DISCTOTAL", "TOTALDISCS"];
 const DATE: [&str; 2] = ["DATE", "YEAR"];
 const COMPILATION: &str = "COMPILATION";
+/// Sustain300e: comentario Vorbis de contenido explícito (`1 = explícito, 2 = limpio`).
+const ADVISORY: &str = "ITUNESADVISORY";
 const BPM: &str = "BPM";
 const RATING: &str = "RATING";
 
@@ -215,6 +217,12 @@ impl NativeFields for VorbisComments {
             &[COMPILATION],
             compilation.map(|flag| flag_text(flag).to_owned()),
         );
+    }
+
+    fn content_advisory(&self) -> ContentAdvisory {
+        first_value(self, &[ADVISORY])
+            .and_then(ContentAdvisory::from_itunes_advisory_str)
+            .unwrap_or(ContentAdvisory::None)
     }
 
     fn bpm(&self) -> Option<Bpm> {
