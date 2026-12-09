@@ -1,0 +1,43 @@
+[package]
+name = "sustain-ipod-games"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Sustain300e: juegos Click Wheel (.ipg) del iPod — análisis seguro de paquetes, estado de Games_RO en el
+# dispositivo, instalación atómica, respaldo/restauración y huella de las zonas protegidas (docs/IPOD-GAMES.md).
+# Sin máquina virtual, sin ejecutar binarios de los paquetes, sin tocar el firmware.
+
+[lib]
+name = "sustain_ipod_games"
+path = "src/lib.rs"
+
+[dependencies]
+flate2 = "1.1"
+plist = "1.8"
+sha1 = "0.11.0"
+sha2 = "0.11.0"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"
+thiserror = "2.0"
+
+[dev-dependencies]
+tempfile = "3"
+serde_json = "1.0.150"
+
+[[example]]
+name = "inventario-ipg"
+path = "examples/inventario_ipg.rs"
+
+[lints]
+workspace = true
+
+[[example]]
+name = "diagnostico-ipod"
+path = "examples/diagnostico_ipod.rs"
+
+[[example]]
+name = "instalar-juego"
+path = "examples/instalar_juego.rs"
