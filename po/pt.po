@@ -4237,3 +4237,45 @@ msgid ""
 msgstr ""
 "«{name}» não existe no disco, por isso estes duplicados não podem ser "
 "consolidados. Restaure-o ou remova-o e tente novamente."
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:14
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Recently Added"
+msgstr "Adicionadas recentemente"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:15
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Recently Played"
+msgstr "Reproduzidas recentemente"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:16
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Top 25 Most Played"
+msgstr "As 25 mais reproduzidas"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:17
+#, rust-format
+msgctxt "default smart playlist"
+msgid "4+ Stars"
+msgstr "4+ estrelas"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:18
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Unplayed"
+msgstr "Não reproduzidas"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:19
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Missing Tags"
+msgstr "Etiquetas em falta"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:20
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Missing Files"
+msgstr "Ficheiros em falta"

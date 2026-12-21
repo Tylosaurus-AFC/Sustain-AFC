@@ -4067,3 +4067,45 @@ msgid ""
 msgstr ""
 "“{name}”이(가) 디스크에 없어 이 중복 항목을 통합할 수 없습니다. 복원하거나 제"
 "거한 후 다시 시도하십시오."
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:14
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Recently Added"
+msgstr "최근 추가한 항목"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:15
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Recently Played"
+msgstr "최근 재생한 항목"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:16
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Top 25 Most Played"
+msgstr "가장 많이 재생한 25곡"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:17
+#, rust-format
+msgctxt "default smart playlist"
+msgid "4+ Stars"
+msgstr "별 4개 이상"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:18
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Unplayed"
+msgstr "재생하지 않은 항목"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:19
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Missing Tags"
+msgstr "누락된 태그"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:20
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Missing Files"
+msgstr "누락된 파일"
