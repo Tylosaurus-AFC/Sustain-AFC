@@ -4250,3 +4250,45 @@ msgid ""
 msgstr ""
 "‘{name}’ ontbreekt op de schijf, dus deze duplicaten kunnen niet worden "
 "samengevoegd. Herstel of verwijder het en probeer het opnieuw."
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:14
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Recently Added"
+msgstr "Recent toegevoegd"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:15
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Recently Played"
+msgstr "Recent afgespeeld"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:16
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Top 25 Most Played"
+msgstr "Top 25 meest afgespeeld"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:17
+#, rust-format
+msgctxt "default smart playlist"
+msgid "4+ Stars"
+msgstr "4+ sterren"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:18
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Unplayed"
+msgstr "Niet afgespeeld"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:19
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Missing Tags"
+msgstr "Ontbrekende tags"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:20
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Missing Files"
+msgstr "Ontbrekende bestanden"
