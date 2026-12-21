@@ -1,18 +1,18 @@
 # Genius: de una canción a una compañía razonable
 
-Elegir una canción es fácil. Encontrarle veinticuatro compañeras sin que la tercera parezca llegada de otra fiesta exige algo más que ordenar por género. Ese fue el problema de partida: recuperar la experiencia de **Iniciar Genius**, actualizar la selección y guardarla, tanto en Linux como en un iPod desconectado.
+Elegir una canción es fácil. Encontrarle veinticuatro compañeras sin que la tercera parezca llegada de otra fiesta exige algo más que ordenar por género. Ese fue el punto de partida: recuperar la experiencia de **Iniciar Genius**, actualizar la selección y guardarla, tanto en Linux como en un iPod desconectado.
 
-Sustain-AFC separa tres trabajos: preparar conocimiento musical, puntuar relaciones y recorrer esas relaciones. El motor no consulta servidores mientras arma la lista. Su conocimiento puede incluir respuestas previamente obtenidas de Last.fm, pero la decisión se toma localmente. La generación de los datos sí puede requerir red; «sin Internet» describe la consulta posterior, no una biblioteca que mágicamente conoce todos los artistas.
+Sustain-AFC separa tres trabajos: preparar conocimiento musical, puntuar relaciones y recorrer esas relaciones. El motor no consulta servidores mientras arma la lista. Su conocimiento puede incluir respuestas obtenidas antes de Last.fm, pero la decisión se toma en local. La generación de los datos sí puede requerir red; «sin Internet» describe la consulta posterior, no una biblioteca que mágicamente conoce a todos los artistas.
 
-Este capítulo describe el árbol integrado en `master` hasta `ebbc307`, consultado el 8 de diciembre de 2026. La configuración generada por omisión es **v2 final mejorado**. Algunos comentarios antiguos todavía dicen «v2.1»: el nombre del comentario no manda sobre `Config`, leída del JSON.
+Este capítulo describe el árbol integrado en `master` hasta `ebbc307`, consultado el 8 de diciembre de 2026. La configuración generada por omisión es **v2 final mejorado**. Algunos comentarios antiguos todavía dicen «v2.1», pero el comentario no manda sobre `Config`, que se lee del JSON.
 
 ## Qué sabemos de Apple y qué construimos nosotros
 
-Apple describe Genius como una función que utiliza información anónima de bibliotecas para formar listas y mezclas; no publica ahí una especificación de sus pesos ni un algoritmo reproducible. Su documentación exige activar el servicio, conexión y cuenta para preparar Genius. Eso no significa que un iPod tenga que conectarse a Internet para recorrer el grafo que ya recibió. Fuente primaria: [Genius en iTunes](https://support.apple.com/en-lamr/guide/itunes/itns22073/windows).
+Apple describe Genius como una función que usa información anónima de bibliotecas para formar listas y mezclas; no publica una especificación de sus pesos ni un algoritmo reproducible. Su documentación exige activar el servicio, conexión y cuenta para preparar Genius. Eso no significa que un iPod tenga que conectarse a Internet para recorrer el grafo que ya recibió. Fuente primaria: [Genius en iTunes](https://support.apple.com/en-lamr/guide/itunes/itns22073/windows).
 
-La evaluación de Barrington, Oda y Lanckriet, *Smarter than Genius?* (ISMIR 2009), comparó recomendaciones con 185 participantes. Genius obtuvo el mejor resultado general entre los sistemas estudiados; al mostrar títulos y artistas, la similitud entre artistas explicaba su rendimiento. El trabajo no demuestra que nuestro motor iguale a Apple, ni prueba que cualquier híbrido de metadatos y audio lo haga. [Artículo original](https://archives.ismir.net/ismir2009/paper/000014.pdf).
+La evaluación de Barrington, Oda y Lanckriet, *Smarter than Genius?* (ISMIR 2009), comparó recomendaciones con 185 participantes. Genius obtuvo el mejor resultado general entre los sistemas estudiados; al mostrar títulos y artistas, la similitud entre artistas explicaba su rendimiento. El trabajo no demuestra que nuestro motor iguale a Apple ni que cualquier híbrido de metadatos y audio lo haga. [Artículo original](https://archives.ismir.net/ismir2009/paper/000014.pdf).
 
-Las notas históricas del proyecto también investigaron patentes y propuestas de filtrado colaborativo. Una patente describe mecanismos posibles, no acredita qué versión ejecutaba un servicio concreto. Por eso aquí no adjudicamos a Apple nuestra fórmula ni presentamos el supuesto algoritmo de sus servidores como hecho observado.
+Las notas históricas del proyecto también investigaron patentes y propuestas de filtrado colaborativo. Una patente describe mecanismos posibles, no acredita qué versión ejecutaba un servicio concreto. Por eso aquí no adjudicamos a Apple nuestra fórmula ni presentamos el supuesto algoritmo de sus servidores como un hecho observado.
 
 Otra fuente de conocimiento fue la ingeniería inversa del **lado del dispositivo**: iOpenPod, Chikuma y Genius-Mix-Research documentan tablas y reglas que el firmware consume. El proyecto implementa su propio recorrido basado en esa descripción. La equivalencia de Rust con nuestro simulador Python se puede probar; la equivalencia universal con todos los firmwares de Apple, no. [iOpenPod](https://github.com/TheRealSavi/iOpenPod), [Chikuma](https://chikuma.ringum.net/architecture/genius/).
 
@@ -26,9 +26,9 @@ python3 -m unittest discover -s tools/genius/tests -v
 cargo test -p sustain-genius --test cadena_publica --locked
 ```
 
-Sin `--offline`, Last.fm recibe artistas y títulos por HTTPS con la clave propia de `lastfm.json` o `LASTFM_API_KEY`. La caché evita repetir consultas resueltas. Con `--offline` no hay consultas ni se necesitan credenciales; se admiten caché vacía y pistas sin acústica. Las raíces siguen XDG e identidad. Los argumentos `--database`, `--data-dir`, `--config-dir` y `--cache-dir` permiten otra biblioteca y aislamiento; la app pasa sus rutas efectivas al trabajador. Solo se lee SQLite. Se generan los resultados en una carpeta temporal y se publica cada archivo por renombrado, con respaldo previo.
+Sin `--offline`, Last.fm recibe artistas y títulos por HTTPS con tu clave de `lastfm.json` o `LASTFM_API_KEY`. La caché evita repetir consultas ya resueltas. Con `--offline` no hay consultas ni se necesitan credenciales; se admiten caché vacía y pistas sin acústica. Las raíces siguen XDG e identidad. Los argumentos `--database`, `--data-dir`, `--config-dir` y `--cache-dir` permiten usar otra biblioteca y aislar pruebas; la app pasa sus rutas efectivas al trabajador. Solo se lee SQLite. Los resultados se generan en una carpeta temporal y cada archivo se publica por renombrado, con respaldo previo.
 
-La integración automatizada crea SQLite ficticio y compara doce referencias Python con el lector y las decisiones de Rust. No es prueba física de firmware. La preparación conserva los marcadores de activación y no escribe dispositivos. Consulte el [manual](../manual/genius.md) para los comandos de usuario.
+La integración automatizada crea una base SQLite ficticia y compara doce referencias Python con el lector y las decisiones de Rust. No es una prueba física de firmware. La preparación conserva los marcadores de activación y no escribe en dispositivos. Consulta el [manual](../manual/genius.md) para ver los comandos de usuario.
 
 ```mermaid
 flowchart TD
@@ -44,7 +44,7 @@ flowchart TD
     D --> I[Extras.itdb o Genius.itdb + catálogo]
 ```
 
-La separación evita mezclar «suena parecido» con «sé escribir el formato binario». `crates/genius` no abre la biblioteca ni usa GTK: recibe datos. El exportador Python transforma relaciones en tablas nativas; la sincronización decide cuáles siguen siendo válidas en cada aparato.
+Esta separación evita mezclar «suena parecido» con «sé escribir el formato binario». `crates/genius` no abre la biblioteca ni usa GTK: recibe datos. El exportador Python transforma relaciones en tablas nativas, y la sincronización decide cuáles siguen siendo válidas en cada aparato.
 
 ### Qué datos entran realmente
 
@@ -65,13 +65,13 @@ La separación evita mezclar «suena parecido» con «sé escribir el formato bi
 | `simart`, `lf_can` | Similitudes direccionales de artistas y canciones desde la semilla. |
 | `plays`, `skips` | Condición de penalización por saltos; no un premio a la popularidad. |
 
-El archivo también lleva `familias`, `art_tags` y `config`. Las familias de género son conjuntos explícitos, no una taxonomía aprendida: por ejemplo, rock y metal pertenecen a la misma familia. Un género puede estar en más de un conjunto. Rust compara las cadenas preparadas, sin traducirlas ni corregir su ortografía.
+El archivo también lleva `familias`, `art_tags` y `config`. Las familias de género son conjuntos explícitos, no una taxonomía aprendida: por ejemplo, rock y metal pertenecen a la misma familia. Un género puede estar en más de un conjunto. Rust compara las cadenas preparadas sin traducirlas ni corregir su ortografía.
 
 ### Identidad antes que aritmética
 
-Separar por `&` o por `feat.` ayuda a contar colaboradores, pero también puede confundir el nombre de un grupo con varios artistas. `MotorV21` consulta primero el nombre completo guardado en caché; usa el principal como alternativa. Contrasta tags del artista con tags de sus canciones: un coseno menor que `0.15` indica identidad dudosa y sustituye la escena del artista por la de las canciones, descartando sus similares. Si solo hay tags de artista, comprueba compatibilidad con la familia dominante de los géneros locales.
+Separar por `&` o por `feat.` ayuda a contar colaboradores, pero también puede confundir el nombre de un grupo con varios artistas. `MotorV21` consulta primero el nombre completo guardado en caché y usa el principal como alternativa. Contrasta los tags del artista con los tags de sus canciones: un coseno menor que `0.15` indica identidad dudosa y sustituye la escena del artista por la de sus canciones, descartando sus similares. Si solo hay tags de artista, comprueba la compatibilidad con la familia dominante de los géneros locales.
 
-Para una canción con al menos dos tags propios se prefiere su vector; de lo contrario se usa la escena verificada del artista. También hay herencia de escena desde hasta ocho artistas similares y, en el **Paso A**, herencia entre canciones del mismo artista principal. Esta última promedia los vectores disponibles y vuelve a normalizarlos; excluye artistas vacíos y `variousartists`. Un artista ecléctico puede heredar una escena inadecuada: completar datos mejora cobertura, pero no garantiza verdad musical.
+Para una canción con al menos dos tags propios se prefiere su vector; de lo contrario se usa la escena verificada del artista. También hay herencia de escena desde hasta ocho artistas similares y, en el **Paso A**, herencia entre canciones del mismo artista principal. Esta última promedia los vectores disponibles y vuelve a normalizarlos; excluye artistas vacíos y `variousartists`. Un artista ecléctico puede heredar una escena inadecuada: completar datos mejora la cobertura, pero no garantiza verdad musical.
 
 Los tags no genéricos se ponderan con:
 
@@ -97,7 +97,7 @@ En `Motor::senales` y `puntuar_con`, la configuración vigente usa:
 | Género | `0.05` | `1` si son iguales, `0.5` si comparten familia y `0` en otro caso. |
 | Época | `0.05` | `exp(-((año_semilla-año_candidata)/8)^2)`. |
 
-Con `dinamico=true`, solo votan señales presentes con peso positivo:
+Con `dinamico=true`, solo votan las señales presentes con peso positivo:
 
 ```text
 base(s,c) = sum(wj × señalj) / sum(wj de señales disponibles)
@@ -106,7 +106,7 @@ puntuación = base - versión - idioma - saltos
 
 Una relación ausente en un mapa **no siempre significa señal ausente**. Si la semilla tiene un mapa Last.fm no vacío, una candidata que no aparece recibe `0`, con el peso incluido en el denominador. Si el mapa entero está vacío, la señal se omite. Compartir artista produce `0.8` incluso sin mapa. Género vacío o año ausente/cero omiten sus señales. Sin dimensiones acústicas comunes, acústica es `None`.
 
-La configuración no dinámica, conservada para experimentos, suma pesos sin renormalizar y sustituye acústica ausente por `0.4`; las otras ausencias valen cero. No es la receta por omisión.
+La configuración no dinámica, conservada para experimentos, suma pesos sin renormalizar y sustituye la acústica ausente por `0.4`; las otras ausencias valen cero. No es la receta por omisión.
 
 Los castigos vigentes son:
 
@@ -118,17 +118,17 @@ El resultado puede ser negativo; no se transforma en probabilidad ni se recorta 
 
 ### El papel preciso de BPM y tonalidad
 
-El vector `z` tiene nueve dimensiones: LUFS integrado, rango de sonoridad, ataques por segundo, proporciones de banda baja/media/alta, variación de banda baja, `tonalness` y logaritmo natural de BPM. Cada dimensión se estandariza con media y desviación poblacional de los valores disponibles; desviación cero se sustituye por uno. BPM proviene de `bpm_hundredths / 100` antes del logaritmo.
+El vector `z` tiene nueve dimensiones: LUFS integrado, rango de sonoridad, ataques por segundo, proporciones de banda baja/media/alta, variación de banda baja, `tonalness` y logaritmo natural de BPM. Cada dimensión se estandariza con la media y la desviación poblacional de los valores disponibles; la desviación cero se sustituye por uno. El BPM proviene de `bpm_hundredths / 100` antes del logaritmo.
 
-`tonalness` mide carácter tonal; **no** es la nota musical ni la rueda Camelot. La clave musical no participa en v2. BPM forma parte de la distancia acústica, sin regla separada de compatibilidad armónica ni de tempo al doble/mitad. El DSP también sirve para volumen, pero medir LUFS para Sound Check no constituye una recomendación. Las ablaciones de la propuesta v3 no justificaron convertir BPM o tonalidad musical en criterio dominante de afinidad.
+`tonalness` mide carácter tonal; **no** es la nota musical ni la rueda Camelot. La clave musical no participa en v2. El BPM forma parte de la distancia acústica, sin regla separada de compatibilidad armónica ni de tempo al doble o a la mitad. El DSP también sirve para volumen, pero medir LUFS para Sound Check no constituye una recomendación. Las ablaciones de la propuesta v3 no justificaron convertir el BPM o la tonalidad musical en criterio dominante de afinidad.
 
 ## De puntuaciones a candidatas
 
-`puntajes_internos` recorre la biblioteca del motor y elimina la semilla, otra pista con el mismo título normalizado y participante común, y la misma obra cuando `obra=true`. Ordena por puntuación descendente y, en empate, **id descendente**.
+`puntajes_internos` recorre la biblioteca del motor y elimina la semilla, otra pista con el mismo título normalizado y participante común, y la misma obra cuando `obra=true`. Ordena por puntuación descendente y, en empate, por **id descendente**.
 
-En colaboraciones, `escena_colaboracion` calcula, para cada colaborador con datos de la candidata, su mejor coincidencia con los participantes de la semilla; toma después el mínimo de esos mejores valores. El filtro usa el menor entre esa escena y la escena de la canción. Con `colab_estricta=true`, una escena de colaboración menor que `compat=0.06` se descarta salvo relación positiva **de canción** en Last.fm. La relación de artista no salva ese caso. Los colaboradores sin vector no pueden ser evaluados: tampoco se inventa su incompatibilidad.
+En colaboraciones, `escena_colaboracion` calcula, para cada colaborador con datos de la candidata, su mejor coincidencia con los participantes de la semilla; toma después el mínimo de esos mejores valores. El filtro usa el menor entre esa escena y la escena de la canción. Con `colab_estricta=true`, una escena de colaboración menor que `compat=0.06` se descarta salvo relación positiva **de canción** en Last.fm. La relación de artista no salva ese caso. Los colaboradores sin vector no pueden evaluarse, así que tampoco se inventa su incompatibilidad.
 
-Después, `candidatas_con` aplica compatibilidad: escena conocida menor que `0.06` queda fuera salvo relación directa (`lf_cancion > 0` o `lf_artista > 0.05`). Escena desconocida no equivale a cero y evita ese filtro; es una limitación relevante.
+Después, `candidatas_con` aplica compatibilidad: una escena conocida menor que `0.06` queda fuera salvo relación directa (`lf_cancion > 0` o `lf_artista > 0.05`). La escena desconocida no equivale a cero y evita ese filtro; es una limitación relevante.
 
 Se conserva una sola pista por obra y se cuentan **todos** los participantes. Cada artista ajeno tiene tope `2`. El de la semilla admite hasta `5` candidatas si el género es conocido y de la misma familia, y la escena no resulta incompatible; en otro caso admite `1`. La semilla no consume esos cupos. Se detiene en `k=32` o cuando no quedan candidatas.
 
@@ -136,11 +136,11 @@ Un detalle reproducible: el código registra la obra antes de comprobar el cupo 
 
 ## El orden de escucha no es el orden de puntuación
 
-`lista_variante_con` construye el grafo de la semilla y de sus primeras candidatas. `simular` empieza con la semilla, recorre el grupo en orden, evita ids vistos y obras ya marcadas y exige inicialmente no repetir participante en las últimas `6` canciones ni álbum en las últimas `10`.
+`lista_variante_con` construye el grafo de la semilla y de sus primeras candidatas. `simular` empieza con la semilla, recorre el grupo en orden, evita ids vistos y obras ya marcadas, y exige inicialmente no repetir participante en las últimas `6` canciones ni álbum en las últimas `10`.
 
-El generador `PyRandom` reproduce el azar de Python. Se inicializa con `abs(id_semilla) + variante × 1_000_003`, usando las operaciones con desbordamiento controlado del código. Al comienzo rechaza una candidata viable si `random() < 0.3`. Si no logra elegir, desactiva ese rechazo y reduce ambas distancias, de una en una hasta `1`. Una vez relajadas, no se restablecen tras cada elección. Si ni así encuentra una pista, termina con una lista corta.
+El generador `PyRandom` reproduce el azar de Python. Se inicializa con `abs(id_semilla) + variante × 1_000_003`, usando las operaciones con desbordamiento controlado del código. Al comienzo rechaza una candidata viable si `random() < 0.3`. Si no logra elegir, desactiva ese rechazo y reduce ambas distancias de una en una hasta `1`. Una vez relajadas, no se restablecen tras cada elección. Si ni así encuentra una pista, termina con una lista corta.
 
-Cada elegida agrega sus candidatas al final del grupo. No se recalcula una puntuación global frente a toda la lista ni se optimiza cada transición acústica. `lista` usa variante cero; **Actualizar** cambia la variante. `tanda`, utilizada por las mezclas, puede recibir un grafo completo. Los álbumes ausentes también cuentan: en Rust dos valores `None` de `alb` son iguales, lo que puede forzar relajación temprana.
+Cada elegida agrega sus candidatas al final del grupo. No se recalcula una puntuación global frente a toda la lista ni se optimiza cada transición acústica. `lista` usa variante cero; **Actualizar** cambia la variante. `tanda`, utilizada por las mezclas, puede recibir un grafo completo. Los álbumes ausentes también cuentan: en Rust dos valores `None` de `alb` son iguales, lo que puede forzar una relajación temprana.
 
 ## Ejemplo completo y calculable
 
@@ -187,7 +187,7 @@ Que tenga cuatro canciones es un resultado correcto para esta biblioteca diminut
 
 El menú de una canción abre **Iniciar Genius**. El diálogo permite `25/50/75/100`, Actualizar, Reproducir y Guardar. `with_motor` carga el JSON en otro hilo y lo conserva en memoria. `describe` cruza ids con la biblioteca actual, elimina ausentes y audiolibros. La disponibilidad exige una semilla utilizable y más de una pista en el resultado inicial. No promete rellenar los huecos que ese filtro quite.
 
-Reproducir fija la cola ordenada y desactiva el aleatorio. Guardar crea una **lista normal**, con nombre único basado en la semilla: conserva esas canciones y ese orden, no una consulta viva que se regenere sola. Se sincroniza como cualquier lista estática. No se debe confundir esa lista con los datos nativos que habilitan Genius en el firmware.
+Reproducir fija la cola ordenada y desactiva el aleatorio. Guardar crea una **lista normal**, con nombre único basado en la semilla: conserva esas canciones y ese orden, no una consulta viva que se regenere sola. Se sincroniza como cualquier lista estática. No hay que confundir esa lista con los datos nativos que habilitan Genius en el firmware.
 
 El panel **Parecidas a esta** da prioridad a la canción en reproducción y usa la selección cuando no hay una. Pide una lista de `40`, separa hasta `5` del mismo artista y hasta `20` de otros. «Más de este artista» compara el texto visible exacto y puede completar con otras pistas de la biblioteca aunque no vinieran del motor. Por ello el panel completo no es un top de puntuaciones ni prueba que cada fila haya pasado por todos los filtros Genius. Recalcula en segundo plano y descarta respuestas de una generación anterior.
 
@@ -212,17 +212,17 @@ La revisión de `git branch --merged master` incluye `codex/genius-propio`, `gem
 
 La propuesta encontró candidatos sin tags recomendados demasiadas veces, relaciones Last.fm unidireccionales y errores de clasificación de versiones. También encontró un límite de evaluación: la última fecha de reproducción de cada canción no reconstruye sesiones completas de escucha; usarla como verdad de coescucha inducía conclusiones débiles.
 
-Con datos Paso A y las mismas 140 semillas, el informe de adopción registra escena media `0.510`, unas `0.07` pistas muy saltadas por lista frente a `0.41` sin castigo y retención H2 de mezclas `0.396`. Son simulaciones del corpus de evaluación, no probabilidades universales de satisfacción. El v3 completo mejoró algunos indicadores de hubs y continuidad, pero perdió otros de escena y coincidencia; de ahí conservarlo como experimento.
+Con datos Paso A y las mismas 140 semillas, el informe de adopción registra escena media `0.510`, unas `0.07` pistas muy saltadas por lista frente a `0.41` sin castigo y retención H2 de mezclas `0.396`. Son simulaciones del corpus de evaluación, no probabilidades universales de satisfacción. El v3 completo mejoró algunos indicadores de *hubs* y continuidad, pero perdió otros de escena y coincidencia; por eso se conservó como experimento.
 
 ## Evidencia y límites
 
-Los informes de segunda y tercera ronda midieron escena, cambios de idioma, versiones y diversidad con semillas de comparación y semillas nuevas. Parte de esas métricas usa los mismos tags que el motor: favorece a un sistema que los utiliza y no sustituye una evaluación auditiva independiente. El porcentaje de coincidencia con una lista histórica de iTunes tampoco mide por sí solo calidad; puede desconocerse qué grafo y qué reloj usó el aparato.
+Los informes de segunda y tercera ronda midieron escena, cambios de idioma, versiones y diversidad con semillas de comparación y semillas nuevas. Parte de esas métricas usa los mismos tags que el motor: favorece a un sistema que los utiliza y no sustituye una evaluación auditiva independiente. El porcentaje de coincidencia con una lista histórica de iTunes tampoco mide por sí solo la calidad; puede desconocerse qué grafo y qué reloj usó el aparato.
 
 Las pruebas de `crates/genius/src/lib.rs` cubren cupo propio, filtrado de escena, colaboración incompatible salvada únicamente por relación de canción, castigo de saltos y determinismo. `equivalencia_con_python` **retorna sin comprobar** si no recibe el archivo de referencias mediante su variable de entorno; una suite verde sin ese archivo no acredita equivalencia nueva. El registro inicial documentó doce referencias idénticas, incluido el azar.
 
-La evidencia del 3 de diciembre registra cuatro listas nuevas del Classic con `24/25`, `24/25`, `23/25` y `23/25` coincidencias con la variante comparada «v2 final»; el nano obtuvo coincidencias menores por llevar un subconjunto. Confirma generación y guardado en esos aparatos bajo esas condiciones, sin probar todos los menús, todas las mezclas ni el comportamiento posterior a cada cambio de poda.
+La evidencia del 3 de diciembre registra cuatro listas nuevas del Classic con `24/25`, `24/25`, `23/25` y `23/25` coincidencias con la variante comparada «v2 final»; el nano obtuvo coincidencias menores por llevar un subconjunto. Esto confirma generación y guardado en esos aparatos bajo esas condiciones, sin probar todos los menús, todas las mezclas ni el comportamiento posterior a cada cambio de poda.
 
-Quedan límites conocidos: datos Last.fm erróneos o ausentes; idiomas inferidos; obras heurísticas; diferencias entre el grafo preparado y la biblioteca actual; deriva por expansión; variedad dependiente del tamaño del catálogo y una simulación que no certifica cada firmware. La [matriz de compatibilidad](../compatibilidad.md) conserva esas diferencias.
+Quedan límites conocidos: datos de Last.fm erróneos o ausentes, idiomas inferidos, obras heurísticas, diferencias entre el grafo preparado y la biblioteca actual, deriva por expansión, variedad dependiente del tamaño del catálogo y una simulación que no certifica cada firmware. La [matriz de compatibilidad](../compatibilidad.md) conserva esas diferencias.
 
 ## Referencias para revisar la implementación
 
@@ -232,4 +232,4 @@ Quedan límites conocidos: datos Last.fm erróneos o ausentes; idiomas inferidos
 - `crates/app_runtime/src/genius_updater.rs` y `crates/ui_gtk/src/genius_updater.rs`: planificación e invalidación.
 - `tools/genius/genius_motor_v1.py`, `genius_motor2.py::MotorV21`, `genius_datos.py`, `genius_exportar.py` y `tools/genius/tests/test_cadena.py`.
 
-La trazabilidad editorial procede de `GENIUS.md`, `genius-evaluacion*.md`, `GENIUS-V3-PROPUESTA.md`, `GENIUS-NOTAS-PARA-V3.md`, el informe de adopción de v2 final mejorado y `GENIUS-LISTAS-3dic.md`. Son registros internos usados como evidencia; el lector no necesita sus datos personales para reproducir las fórmulas anteriores.
+La trazabilidad editorial procede de `GENIUS.md`, `genius-evaluacion*.md`, `GENIUS-V3-PROPUESTA.md`, `GENIUS-NOTAS-PARA-V3.md`, el informe de adopción de v2 final mejorado y `GENIUS-LISTAS-3dic.md`. Son registros internos usados como evidencia; no necesitas sus datos personales para reproducir las fórmulas anteriores.

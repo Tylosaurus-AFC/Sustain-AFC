@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -426,9 +427,93 @@ const LATIDO_JS: &str = "<script>setInterval(function(){fetch('ping',{cache:'no-
 const ESPERA_PRIMER_LATIDO: Duration = Duration::from_secs(90);
 const ESPERA_SIN_LATIDO: Duration = Duration::from_secs(60);
 
+/// Idioma de la web: el de la app (por ahora español e inglés; el resto cae a inglés).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Idioma {
+    #[default]
+    Ingles,
+    Espanol,
+}
+
+impl Idioma {
+    /// Interpreta un código de idioma tipo `es`, `es_MX.UTF-8` o `es-419`.
+    pub fn desde_codigo(codigo: &str) -> Self {
+        let base = codigo
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if base == "es"
+            || base.starts_with("es_")
+            || base.starts_with("es-")
+            || base.starts_with("es.")
+        {
+            Self::Espanol
+        } else {
+            Self::Ingles
+        }
+    }
+
+    /// El idioma con que arrancó la app: el mismo orden de variables que usa gettext.
+    pub fn del_entorno() -> Self {
+        ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
+            .iter()
+            .filter_map(|nombre| std::env::var(nombre).ok())
+            .find(|valor| !valor.trim().is_empty())
+            .map_or(Self::Ingles, |valor| Self::desde_codigo(&valor))
+    }
+}
+
+/// Traducciones al español de la web (fuente en inglés): por archivo, pares
+/// (línea en inglés, línea en español). La línea completa es la clave, así que cualquier
+/// cambio en el texto en inglés que no se refleje aquí lo detecta la prueba `tabla_es_*`.
+const TABLA_ES: &str = include_str!("../wrapped_web/i18n/es.json");
+
+type TablaIdioma = HashMap<String, HashMap<String, String>>;
+
+fn tabla_es() -> &'static TablaIdioma {
+    static TABLA: OnceLock<TablaIdioma> = OnceLock::new();
+    TABLA.get_or_init(|| {
+        let crudo: HashMap<String, Vec<[String; 2]>> =
+            serde_json::from_str(TABLA_ES).unwrap_or_default();
+        crudo
+            .into_iter()
+            .map(|(archivo, pares)| {
+                (
+                    archivo,
+                    pares.into_iter().map(|[en, es]| (en, es)).collect(),
+                )
+            })
+            .collect()
+    })
+}
+
+/// Traduce un recurso de texto de la web (línea por línea); con inglés lo deja igual.
+fn localizar(archivo: &str, texto: &str, idioma: Idioma) -> String {
+    let Some(pares) = (idioma == Idioma::Espanol)
+        .then(|| tabla_es().get(archivo))
+        .flatten()
+    else {
+        return texto.to_owned();
+    };
+    texto
+        .split('\n')
+        .map(|linea| {
+            let (cuerpo, fin) = match linea.strip_suffix('\r') {
+                Some(c) => (c, "\r"),
+                None => (linea, ""),
+            };
+            format!("{}{fin}", pares.get(cuerpo).map_or(cuerpo, String::as_str))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Lo que el servidor entrega además de la web empaquetada.
 #[derive(Default)]
 pub struct Contenido {
+    pub idioma: Idioma,
     pub escuchas: String,
     /// `data/artistas.json`: artista (normalizado como la web) → carátula del álbum.
     pub artistas: String,
@@ -563,8 +648,12 @@ fn responder(ruta: &str, datos: &Contenido) -> (&'static str, String, Vec<u8>) {
         }
         _ => match RECURSOS.iter().find(|r| r.0 == limpia) {
             Some((_, tipo, cuerpo)) if limpia == "index.html" => {
-                let texto = String::from_utf8_lossy(cuerpo)
+                let texto = localizar(limpia, &String::from_utf8_lossy(cuerpo), datos.idioma)
                     .replace("</body>", &format!("{LATIDO_JS}</body>"));
+                ("200 OK", (*tipo).into(), texto.into_bytes())
+            }
+            Some((_, tipo, cuerpo)) if tipo.starts_with("text/javascript") => {
+                let texto = localizar(limpia, &String::from_utf8_lossy(cuerpo), datos.idioma);
                 ("200 OK", (*tipo).into(), texto.into_bytes())
             }
             Some((_, tipo, cuerpo)) => ("200 OK", (*tipo).into(), cuerpo.to_vec()),
@@ -681,8 +770,13 @@ fn servir_con(
 }
 
 /// Genera el JSON y las carátulas (lo que tarda ~2 s con decenas de miles de escuchas).
-pub fn preparar_contenido(base: &Path, raiz: Option<&Path>) -> Result<Contenido, String> {
+pub fn preparar_contenido(
+    base: &Path,
+    raiz: Option<&Path>,
+    idioma: Idioma,
+) -> Result<Contenido, String> {
     let mut datos = Contenido {
+        idioma,
         escuchas: generar_texto(base)?,
         artistas: "{}".into(),
         imagenes: HashMap::new(),
@@ -714,8 +808,12 @@ impl Drop for ServidorWrapped {
 }
 
 /// Prepara los datos (bloquea; llamar desde un hilo) y arranca el servidor en otro hilo.
-pub fn iniciar_servidor(base: &Path, raiz: Option<&Path>) -> Result<ServidorWrapped, String> {
-    let datos = preparar_contenido(base, raiz)?;
+pub fn iniciar_servidor(
+    base: &Path,
+    raiz: Option<&Path>,
+    idioma: Idioma,
+) -> Result<ServidorWrapped, String> {
+    let datos = preparar_contenido(base, raiz, idioma)?;
     let (oyente, direccion) = abrir_oyente().map_err(|e| e.to_string())?;
     let parar = Arc::new(AtomicBool::new(false));
     let parar_hilo = Arc::clone(&parar);
@@ -730,8 +828,8 @@ pub fn iniciar_servidor(base: &Path, raiz: Option<&Path>) -> Result<ServidorWrap
 
 /// Punto de entrada de `sustain --wrapped`: genera, abre el navegador y sirve. `raiz` es la
 /// carpeta de la biblioteca; con ella se usan las carátulas como imagen de cada artista.
-pub fn ejecutar(base: &Path, raiz: Option<&Path>) -> Result<(), String> {
-    let datos = preparar_contenido(base, raiz)?;
+pub fn ejecutar(base: &Path, raiz: Option<&Path>, idioma: Idioma) -> Result<(), String> {
+    let datos = preparar_contenido(base, raiz, idioma)?;
     let (oyente, direccion) = abrir_oyente().map_err(|e| e.to_string())?;
     let url = format!("http://{direccion}/");
     eprintln!("Sustain Wrapped: {url} (se cierra solo al cerrar la pestaña)");

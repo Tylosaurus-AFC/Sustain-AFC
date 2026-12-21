@@ -23,15 +23,15 @@ iPod_Control/
 
 `Manifest.plist` declara GUID, nombre, versión y variantes de plataforma con sus rutas de ejecutable y carátula. El GUID del juego es un nombre hexadecimal de hasta ocho caracteres validado por `guid_valido`; no es el GUID FireWire del aparato. La firma PKCS#7 y los recursos se copian como datos opacos. El proyecto no los refirma.
 
-`GameData_RW` contiene partidas y `GameStats_WO` estadísticas que el juego/firmware escribe. Pueden sobrevivir a una desinstalación; perder el ejecutable y perder la partida son daños diferentes. `IC-Info.sidb` es el almacén de autorización asociado al dispositivo. Su presencia no demuestra que contenga la autorización que necesita un juego concreto.
+`GameData_RW` contiene partidas y `GameStats_WO` estadísticas que el juego o el firmware escribe. Pueden sobrevivir a una desinstalación; perder el ejecutable y perder la partida son daños diferentes. `IC-Info.sidb` es el almacén de autorización asociado al dispositivo. Su presencia no demuestra que contenga la autorización que necesita un juego concreto.
 
-Los ejecutables llevan archivos `.sinf` con referencias opacas de cuenta y material de protección. Los metadatos originales también pueden contener nombre del comprador y correo. El analizador no incorpora esos datos personales a las fichas: conserva solo los campos necesarios para inventario y compatibilidad. Copiar un paquete para uso local conserva su contenido original, por lo que ese paquete tampoco debe publicarse como fixture de pruebas.
+Los ejecutables llevan archivos `.sinf` con referencias opacas de cuenta y material de protección. Los metadatos originales también pueden contener nombre del comprador y correo. El analizador no incorpora esos datos personales a las fichas: conserva solo los campos necesarios para inventario y compatibilidad. Copiar un paquete para uso local conserva su contenido original, por lo que ese paquete tampoco debe publicarse como archivo de prueba (*fixture*).
 
 ## Analizar un paquete sin confiar en él
 
 `ipod_games::zip::Zip` implementa lectura acotada de métodos ZIP 0 y 8. Rechaza ZIP cifrado, ZIP64, entradas duplicadas incluso por mayúsculas/minúsculas y rutas absolutas, `..`, barras invertidas, controles y nombres incompatibles con FAT32. Los topes son 20,000 entradas, 512 MiB por archivo y 2 GiB en total; la detección de razón sospechosa usa `tamaño > comprimido×400 + 1 MiB`. Cada extracción verifica tamaño y CRC-32.
 
-`paquete::Origen` admite además una carpeta ya preparada. Su recorrido rechaza enlaces simbólicos y aplica los mismos límites de nombres y tamaño; la copia comprueba que el tamaño no cambie. No posee el CRC de un ZIP ni convierte los digests del manifiesto de Apple en una verificación criptográfica propia. La importación a la biblioteca local añade una huella SHA-256 de la carpeta y comprueba la copia.
+`paquete::Origen` admite además una carpeta ya preparada. Su recorrido rechaza enlaces simbólicos y aplica los mismos límites de nombres y tamaño; la copia comprueba que el tamaño no cambie. No posee el CRC de un ZIP ni convierte los resúmenes (*digests*) del manifiesto de Apple en una verificación criptográfica propia. La importación a la biblioteca local añade una huella SHA-256 de la carpeta y comprueba la copia.
 
 La basura de empaquetado de macOS, como `.DS_Store` y `__MACOSX`, se excluye. Un archivo dañado no debe detener la importación de todos los demás: `Biblioteca::importar_carpeta` devuelve un resultado por origen.
 
@@ -62,7 +62,7 @@ flowchart LR
     publish --> visible[Probar menú y ejecución en el iPod]
 ```
 
-`operaciones::instalar` rechaza un juego ya instalado, uno sin `.sinf`, incompatibilidad y espacio insuficiente cuando el llamador proporciona la medida. Reserva tamaño instalado más 16 MiB. La interfaz aporta identidad y las comprobaciones previas; llamar a la biblioteca con opciones vacías no demuestra que se haya respaldado ni identificado el aparato.
+`operaciones::instalar` rechaza un juego ya instalado, uno sin `.sinf`, incompatibilidad y espacio insuficiente cuando el llamador proporciona la medida. Reserva el tamaño instalado más 16 MiB. La interfaz aporta identidad y las comprobaciones previas; llamar a la biblioteca con opciones vacías no demuestra que se haya respaldado ni identificado el aparato.
 
 La preparación está en un directorio propio fuera de `Games_RO`. Cada archivo se copia y sincroniza; `Manifest.plist` se ordena al final. Solo después se renombra la carpeta completa a su destino definitivo. Si hay error o cancelación, se intenta retirar la preparación. Un corte abrupto puede dejar restos propios que `limpiar_preparacion` reconoce. Esa limpieza no autoriza a borrar otras carpetas de juegos.
 
@@ -80,11 +80,11 @@ Un ejemplo ficticio: «Laberinto de neón», GUID `AB123`, está instalado y tie
 
 ## Autorización: diagnosticar no equivale a descifrar
 
-`autorizacion::diagnosticar` informa familia, firmware, estado del catálogo y forma externa de `IC-Info.sidb`: tamaño, versión de sobre y una huella abreviada. Inspecciona qué cuentas requieren los `.sinf` de los juegos y puede comparar el contenido instalado con un catálogo local de referencia de iOpenPod. No revela las cuentas internas de `IC-Info.sidb`, porque no lo descifra.
+`autorizacion::diagnosticar` informa familia, firmware, estado del catálogo y forma externa de `IC-Info.sidb`: tamaño, versión de sobre y una huella abreviada. Inspecciona qué cuentas requieren los `.sinf` de los juegos y puede comparar el contenido instalado con un catálogo local de referencia de iOpenPod. No revela las cuentas internas de `IC-Info.sidb` porque no lo descifra.
 
 La interfaz puede respaldar bases y partidas y abrir iOpenPod para una intervención independiente. Sustain no contiene su códec de autorización ni copia tablas criptográficas o llaves. El registro de diagnóstico evita ids de cuenta y contenido de llaves, y abrevia la identidad del dispositivo.
 
-Hay un límite operativo comprobado: en el ensayo histórico, abrir el iPod con iOpenPod 2.1.4 reescribió la base musical y apartó `Play Counts`, además de su trabajo de juegos. Por ello, invocar un programa externo no garantiza que solo cambie autorización. Se necesitan estadísticas preservadas y un respaldo del catálogo antes de usarlo; después se verifica qué cambió.
+Hay un límite operativo comprobado: en el ensayo histórico, abrir el iPod con iOpenPod 2.1.4 reescribió la base musical y apartó `Play Counts`, además de su trabajo de juegos. Por ello, invocar un programa externo no garantiza que solo cambie la autorización. Se necesitan estadísticas preservadas y un respaldo del catálogo antes de usarlo; después se verifica qué cambió.
 
 ## La lista de Phase
 
@@ -94,11 +94,11 @@ Phase usa música del iPod y necesita su lista especial. Una lista llamada exact
 
 La licencia GPL del gestor cubre su código, no los juegos de Apple y de sus editores, sus recursos, firmware ni llaves de cuentas. La licencia abierta de una herramienta de preservación tampoco concede automáticamente permisos sobre los paquetes que pueda manejar. La documentación pública describe formatos y protección de datos; no incluye juegos ni instrucciones para obtener llaves ajenas.
 
-La decisión de utilizar un respaldo o una herramienta externa debe respetar los derechos y autorizaciones aplicables al usuario. La capacidad técnica de copiar, diagnosticar o restaurar no acredita titularidad ni resuelve las reglas locales sobre protección tecnológica. Aquí no se afirma una excepción legal general para «preservación». La [licencia de iOpenPod](https://github.com/TheRealSavi/iOpenPod) y las licencias locales se revisan por separado de los materiales de los juegos.
+La decisión de utilizar un respaldo o una herramienta externa debe respetar los derechos y autorizaciones aplicables. La capacidad técnica de copiar, diagnosticar o restaurar no acredita titularidad ni resuelve las reglas locales sobre protección tecnológica. Aquí no se afirma una excepción legal general para «preservación». La [licencia de iOpenPod](https://github.com/TheRealSavi/iOpenPod) y las licencias locales se revisan por separado de los materiales de los juegos.
 
 ## Qué se comprobó
 
-Las pruebas sintéticas de `tests/juegos.rs` cubren disposiciones ZIP, entradas hostiles, compatibilidad, falta de espacio, instalaciones interrumpidas, no sobrescritura, respaldo/restauración, carpetas preparadas y privacidad de metadatos. `tests/autorizacion.rs` añade identidad desconocida, diagnóstico de solo lectura, registro sin datos sensibles, desinstalación cortada y respaldo dañado. Algunas comparaciones con paquetes reales son ignoradas por omisión y requieren material externo: no deben contarse como fixtures públicas ni como pruebas ejecutadas en cualquier entorno.
+Las pruebas sintéticas de `tests/juegos.rs` cubren disposiciones ZIP, entradas hostiles, compatibilidad, falta de espacio, instalaciones interrumpidas, no sobrescritura, respaldo/restauración, carpetas preparadas y privacidad de metadatos. `tests/autorizacion.rs` añade identidad desconocida, diagnóstico de solo lectura, registro sin datos sensibles, desinstalación cortada y respaldo dañado. Algunas comparaciones con paquetes reales son ignoradas por omisión y requieren material externo: no deben contarse como archivos de prueba públicos ni como pruebas ejecutadas en cualquier entorno.
 
 La regresión de `device_sync` verifica que sincronizar y retirar música propia no modifica juegos, partidas ni autorización. Es una comparación automática de bytes sobre datos sintéticos, distinta de abrir un juego después de una sincronización real.
 

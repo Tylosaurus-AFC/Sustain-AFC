@@ -42,7 +42,7 @@ La atribución completa y el límite exacto entre el Sustain original y nuestras
 ## Funciones principales
 
 - **Vistas clásicas de biblioteca:** Tabla densa y ordenable de Canciones, cuadrícula de Álbumes y **Cover Flow**, discografías por Artistas, Géneros y Compositores, navegador de columnas y valoración con estrellas (incluyendo valoración de álbum).
-- **Listas y listas inteligentes:** Listas manuales, carpetas, importación de listas XML de iTunes (vinculadas con canciones ya indexadas), reglas anidadas (grupos todas/cualquiera), fechas relativas, actualización en vivo e importación/exportación en JSON.
+- **Listas y listas inteligentes:** Listas manuales, carpetas, importación de listas XML de iTunes (vinculadas con canciones ya indexadas), reglas todas/cualquiera, fechas relativas, actualización en vivo e importación/exportación en JSON.
 - **Reproducción y DSP:** Reproducción nativa con GStreamer (FLAC, ALAC, AAC, MP3, Ogg, Opus, WAV), reproducción sin pausas (*gapless*), ReplayGain / Sound Check, ecualizador de 10 bandas, visualizador a pantalla completa y salida a Google Cast.
 - **Genius y Genius Mixes:** Motor local de similitud y mezclas continuas que funcionan sin conexión en el escritorio y se exportan a los iPods compatibles.
 - **Sincronización con iPod:** Importación de reproducciones, saltos y valoraciones admitidas durante la sincronización (shuffle no tiene estrellas); transcodificación al vuelo con caché (por ejemplo, de FLAC/ALAC a AAC); proyección de Sound Check; generación de VoiceOver (shuffle 4G); vista previa y respaldos automáticos antes de escribir.

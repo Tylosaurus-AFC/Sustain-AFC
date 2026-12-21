@@ -42,7 +42,7 @@ Full attribution and the exact boundary between upstream Sustain and our additio
 ## Key Features
 
 - **Classic library views:** Dense sortable Songs table, Albums grid and **Cover Flow**, Artists / Genres / Composers discography views, Column Browser, and inline star ratings (including album ratings).
-- **Playlists & Smart Playlists:** Manual playlists, folders, iTunes XML playlist import (matched to already indexed tracks), nested rules (all/any groups), relative dates, live updates, and JSON import/export.
+- **Playlists & Smart Playlists:** Manual playlists, folders, iTunes XML playlist import (matched to already indexed tracks), all/any rules, relative dates, live updates, and JSON import/export.
 - **Playback & DSP:** Native GStreamer playback (FLAC, ALAC, AAC, MP3, Ogg, Opus, WAV), gapless playback, ReplayGain / Sound Check, 10-band equalizer, fullscreen Visualizer, and Google Cast output.
 - **Genius & Genius Mixes:** Local similarity engine and continuous mixes that work offline on your desktop and export to compatible iPods.
 - **iPod synchronization:** Import of play/skip counts and supported ratings during sync (shuffle has no star ratings); on-the-fly transcoding with cache (e.g., FLAC/ALAC to AAC); Sound Check projection; VoiceOver generation (shuffle 4G); previews and automatic backups before writing.

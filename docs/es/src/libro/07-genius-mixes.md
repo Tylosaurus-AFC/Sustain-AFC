@@ -1,12 +1,12 @@
 # Genius Mixes: una identidad, muchas tandas
 
-En la distribución pública, las mezclas consumen el mismo `genius-datos.json` preparado por `tools/genius/`. Ejecute `bash /usr/lib/sustain-afc/genius/genius_actualizar.sh --offline` para regenerarlo con SQLite y caché local; sin `--offline` puede enriquecerlo con Last.fm y su propia clave. El [capítulo 6](06-genius.md) y el [manual](../manual/genius.md) detallan rutas XDG, credenciales y pruebas. El ayudante también prepara `genius-sustain/`, conservando `activo` y `mixes-activo` si ya existen, pero no los crea ni escribe un iPod. Las herramientas históricas de evaluación mencionadas más abajo no forman parte del paquete público.
+En la distribución pública, las mezclas consumen el mismo `genius-datos.json` preparado por `tools/genius/`. Ejecuta `bash /usr/lib/sustain-afc/genius/genius_actualizar.sh --offline` para regenerarlo con SQLite y caché local; sin `--offline` puedes enriquecerlo con Last.fm y tu propia clave. El [capítulo 6](06-genius.md) y el [manual](../manual/genius.md) detallan rutas XDG, credenciales y pruebas. El ayudante también prepara `genius-sustain/`, conservando `activo` y `mixes-activo` si ya existen, pero no los crea ni escribe un iPod. Las herramientas históricas de evaluación mencionadas más abajo no forman parte del paquete público.
 
 Una lista desde una canción tiene un punto de partida claro. Una mezcla debe conservar una identidad más amplia: una escena, una época o un rincón olvidado de la biblioteca. Elegir veinte canciones con el mismo género no resuelve cuánto pueden repetirse los artistas, cómo escoger doce mezclas distintas ni qué pasará cuando el iPod continúe por su cuenta.
 
 Sustain-AFC conserva tres objetos diferentes: **definición** —quién pertenece—, **semillas** —desde dónde empezar— y **secuencia** —qué tocar aquí—. El grafo Genius del [capítulo 6](06-genius.md) aporta relaciones; la mezcla aporta intención. La selección para el dispositivo añade una cuarta decisión: cuáles caben y siguen teniendo sentido con la música que realmente lleva.
 
-El estado descrito corresponde a `master` hasta `ebbc307`, revisado el 8 de diciembre de 2026. La denominación histórica «mezclas v2.1» no congela el motor: `Motor::candidatas` aplica la configuración cargada, por omisión generada como v2 final mejorado.
+El estado descrito corresponde a `master` hasta `ebbc307`, revisado el 8 de diciembre de 2026. La denominación histórica «mezclas v2.1» no congela el motor: `Motor::candidatas` aplica la configuración cargada, generada por omisión como v2 final mejorado.
 
 ## Lo que mostró una base de iTunes
 
@@ -29,7 +29,7 @@ flowchart LR
 
 ## Generar definiciones, sin inventar grupos vacíos
 
-`Contexto::definiciones(minimo)` utiliza ids presentes en el motor, historial disponible y un reloj explícito. La interfaz llama con **mínimo 20 miembros** y después exige al menos dos semillas. No hay un mínimo global como «mil canciones»; una biblioteca pequeña puede no producir ninguna definición útil, o tener poca variedad para el espaciado.
+`Contexto::definiciones(minimo)` utiliza ids presentes en el motor, historial disponible y un reloj explícito. La interfaz llama con **mínimo 20 miembros** y después exige al menos dos semillas. No hay un mínimo global como «mil canciones»: una biblioteca pequeña puede no producir ninguna definición útil o tener poca variedad para el espaciado.
 
 | Tipo y clave | Pertenencia y límites efectivos |
 |---|---|
@@ -55,11 +55,11 @@ La energía usa las dimensiones de `z`:
 energía = (z0 + z2 + .5×z5 + z8 - .5×z7) / 4
 ```
 
-El denominador `4` vale si todas están presentes; de lo contrario se divide por la suma de valores absolutos de los pesos disponibles. Son sonoridad, ataques, agudos, log-tempo y carácter tonal, no una clasificación emocional entrenada. Tener energía alta no implica que una canción sea alegre.
+El denominador `4` vale si todas están presentes; de lo contrario se divide por la suma de los valores absolutos de los pesos disponibles. Son sonoridad, ataques, agudos, log-tempo y carácter tonal, no una clasificación emocional entrenada. Tener energía alta no implica que una canción sea alegre.
 
 ### Nombres estables y duplicación de conceptos
 
-La clave produce un id FNV-1a de 64 bits (`id_estable`); nombres de género/escena se traducen mediante una tabla y reglas de capitalización. «Regenerar» cambia la variante, no clave, id ni nombre. Los nombres de artista se eligen por frecuencia del texto visible, evitando variantes de colaboración cuando es posible.
+La clave produce un id FNV-1a de 64 bits (`id_estable`); los nombres de género y escena se traducen mediante una tabla y reglas de capitalización. «Regenerar» cambia la variante, no la clave, el id ni el nombre. Los nombres de artista se eligen por frecuencia del texto visible, evitando variantes de colaboración cuando es posible.
 
 Una escena se descarta si su nombre coincide con un género o si:
 
@@ -67,7 +67,7 @@ Una escena se descarta si su nombre coincide con un género o si:
 2 × |escena ∩ género| / (|escena| + |género|) > 0.6
 ```
 
-Esto es el coeficiente de **Dice**, aunque una nota histórica lo llamaba Jaccard. El Jaccard verdadero sí se utiliza más adelante al comparar canciones alcanzadas por mezclas. Distinguir ambas fórmulas importa: dan resultados distintos para los mismos conjuntos.
+Esto es el coeficiente de **Dice**, aunque una nota histórica lo llamaba Jaccard. El Jaccard verdadero sí se utiliza más adelante al comparar canciones alcanzadas por mezclas. Distinguir ambas fórmulas importa porque dan resultados distintos para los mismos conjuntos.
 
 ## Afinidad personal y elección de semillas
 
@@ -93,9 +93,9 @@ centralidad = grado de entrada / mayor grado entre miembros (al menos 1)
 gusto = 0.5+afinidad en mezclas de identidad y etapas; 1 en las otras
 ```
 
-Se ordena descendente, con id ascendente en empates, y se toman hasta **30 semillas**, máximo **3 por artista principal**; en la mezcla del propio artista se permiten **10** de ese principal. Esta cuenta por principal difiere del filtro por todos los colaboradores del motor por canción.
+Se ordena de forma descendente, con id ascendente en empates, y se toman hasta **30 semillas**, máximo **3 por artista principal**; en la mezcla del propio artista se permiten **10** de ese principal. Esta cuenta por principal difiere del filtro por todos los colaboradores del motor por canción.
 
-Con variante positiva se remuestrea sin reemplazo un grupo de hasta `3×n` candidatas, ponderado por esas puntuaciones con piso `1e-6`. Cambia la selección de semillas manteniendo identidad. Una mezcla pequeña puede cambiar poco o nada; regenerar no promete descubrir música que no está en la biblioteca.
+Con variante positiva se remuestrea sin reemplazo un grupo de hasta `3×n` candidatas, ponderado por esas puntuaciones con piso `1e-6`. Cambia la selección de semillas manteniendo la identidad. Una mezcla pequeña puede cambiar poco o nada; regenerar no promete descubrir música que no está en la biblioteca.
 
 ### Ejemplo ficticio: por qué gana una semilla interior
 
@@ -110,11 +110,11 @@ La primera pesa `11.56` veces más. No basta con que la propia canción pertenez
 
 ## Simular, escuchar y escoger doce
 
-`construir` simula **40 tandas de 10** tanto libres como ancladas. Mide retención de las posiciones posteriores a la semilla, puntuación media entre vecinas, afinidad, alcance de canciones únicas y largo medio. Para la secuencia local intenta llegar a **50** canciones con tandas ancladas, sin repetir ids entre tandas. Hace como máximo `largo×2` intentos; puede quedarse corta. El mosaico toma hasta cuatro semillas de álbumes distintos.
+`construir` simula **40 tandas de 10** tanto libres como ancladas. Mide retención de las posiciones posteriores a la semilla, puntuación media entre vecinas, afinidad, alcance de canciones únicas y largo medio. Para la secuencia local intenta llegar a **50** canciones con tandas ancladas, sin repetir ids entre tandas. Hace como máximo `largo×2` intentos, así que puede quedarse corta. El mosaico toma hasta cuatro semillas de álbumes distintos.
 
 Una mezcla es apta para el iPod si tiene al menos dos semillas y, para los seis tipos de identidad, retención libre de al menos **`.30`**. Los tipos de conducta se evalúan por sus semillas y coherencia, sin exigir esa retención temática. Fijar una mezcla no evita este control.
 
-`elegir` excluye claves quitadas, incorpora primero los fijados aptos y completa vorazmente hasta el cupo `12`. Normaliza coherencia, retención y afinidad al rango de candidatas —si no hay rango, `.5`— y calcula:
+`elegir` excluye claves quitadas, incorpora primero las fijadas aptas y completa vorazmente hasta el cupo `12`. Normaliza coherencia, retención y afinidad al rango de candidatas —si no hay rango, `.5`— y calcula:
 
 ```text
 objetivo = .25×cobertura_nueva
@@ -131,7 +131,7 @@ Conjuntos sonados ficticios `{1,2,3,4}` y `{3,4,5,6}` tienen Jaccard `2/6=1/3`; 
 
 La cuadrícula ofrece mosaico, nombre, tipo e indicación de selección para el iPod. Reproducir usa la secuencia anclada; fijar prioriza la clave, quitar la excluye de la selección y regenerar aumenta su variante. Las preferencias persisten en `genius-mixes.json`.
 
-`genius_mixes_dialog.rs` guarda una caché de siete días con firma del tamaño y modificación de `genius-datos.json`, número de pistas y preferencias. No incluye cada cambio de estrellas o última reproducción en esa firma: una edición estadística puede tardar en reflejarse si no provoca invalidación. Al terminar una actualización de Genius se invalida la memoria. Calcular las mezclas corre fuera del hilo GTK; guardar una caché mejora la apertura posterior, no convierte la primera evaluación en gratuita.
+`genius_mixes_dialog.rs` guarda una caché de siete días con firma del tamaño y modificación de `genius-datos.json`, número de pistas y preferencias. No incluye cada cambio de estrellas o última reproducción en esa firma: una edición estadística puede tardar en reflejarse si no provoca invalidación. Al terminar una actualización de Genius se invalida la memoria. Calcular las mezclas corre fuera del hilo GTK; guardar una caché mejora la apertura posterior, pero no convierte la primera evaluación en gratuita.
 
 La selección se escribe en `genius-mixes-seleccion.json`: clave, id hexadecimal, nombre, descripción de hasta tres artistas separados por `,,,`, semillas y miembros. Los miembros son la unión ordenada y sin repetidos de semillas más secuencia, limitada a **100**. Con los límites actuales de 30 semillas y 50 canciones suele haber como máximo 80 antes de solapamientos; cien es el tope de exportación, no el tamaño que se garantiza generar.
 
@@ -161,13 +161,13 @@ Estas reglas mejoran candidatos, pero **no seleccionan nuevamente las doce defin
 
 `herramientas-ipod/genius_listas_ipod.py::leer` interpreta `GeniusPlaylist_*.plist`: nombre, `seedTrackPersistentID` y `trackPersistentIDs`. En catálogos escritos por el proyecto se comprobó que esos ids persistentes corresponden a ids locales; esa correspondencia no se debe asumir para cualquier biblioteca ajena.
 
-`--comparar` lee las listas y calcula coincidencias con variantes del motor. `--importar` exige Sustain cerrado, respalda la base y crea o reemplaza listas estáticas en **Genius del iPod**, conservando orden y reportando pistas faltantes. No escribe el iPod. No es una importación automática de todos los cambios del firmware ni convierte la lista guardada en mezcla regenerable.
+`--comparar` lee las listas y calcula coincidencias con variantes del motor. `--importar` exige Sustain cerrado, respalda la base y crea o reemplaza listas estáticas en **Genius del iPod**, conservando el orden y reportando pistas faltantes. No escribe el iPod. No es una importación automática de todos los cambios del firmware ni convierte la lista guardada en mezcla regenerable.
 
 ## Qué se midió y qué sigue abierto
 
 La evaluación inicial del 27 de noviembre, con 4,688 pistas en el motor y 40 tandas de diez por mezcla, calibró 624 combinaciones de pesos. La selección `.25/.25/.25/.75` alcanzó cobertura `26.9 %`, retención `0.92` y distinción `0.96` en aquel experimento. Son resultados de una biblioteca y de un objetivo sustituto, no una evaluación humana independiente ni una comparación universal contra iTunes.
 
-Experimentos posteriores mostraron que congelar semillas antiguas al cambiar el grafo distorsiona la retención. Al recalcular semillas y contenedores con los datos Paso A, v2 final dio H2 `0.411`, frente a `0.371` del prototipo v3. La adopción de v2 final mejorado registró `0.396`. No se deben mezclar esas cifras con el `0.92` inicial: cambiaron datos, selección y definición de la medida.
+Experimentos posteriores mostraron que congelar semillas antiguas al cambiar el grafo distorsiona la retención. Al recalcular semillas y contenedores con los datos Paso A, v2 final dio H2 `0.411`, frente a `0.371` del prototipo v3. La adopción de v2 final mejorado registró `0.396`. No hay que mezclar esas cifras con el `0.92` inicial: cambiaron datos, selección y definición de la medida.
 
 Los ensayos sobre las bases reales de Classic y nano verificaron contenedores, miembros, ids y similares presentes. Las correcciones eliminaron relaciones a música ausente que antes podían producir filas de `0:00`. El registro del 2 de diciembre informa doce mezclas escritas y nuevas reservas; el del 3 confirma listas Genius por canción guardadas en los aparatos. Ninguno completa la prueba de **visualización y reproducción de todas las mezclas**, ni decide H1/H2 para cada firmware actualizado.
 

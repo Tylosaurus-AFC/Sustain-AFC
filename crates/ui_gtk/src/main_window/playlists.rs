@@ -528,7 +528,9 @@ fn playlist_item_title(runtime: &ApplicationRuntime, item: PlaylistItem) -> Opti
             .smart_playlists()
             .iter()
             .find(|playlist| playlist.id == id)
-            .map(|playlist| playlist.name.clone()),
+            .map(|playlist| {
+                crate::smart_playlist_names::smart_playlist_display_name(&playlist.name)
+            }),
         PlaylistItem::Folder(id) => runtime
             .playlist_folders()
             .iter()

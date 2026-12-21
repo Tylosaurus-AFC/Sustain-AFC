@@ -2205,8 +2205,13 @@ textview.playing-lyrics, textview.playing-lyrics text {
     background-color: #000000;
 }
 
-.visualizer-close-button {
+/* Sustain300e: `button.` y sin imagen ni sombra del tema; en el tema claro el fondo del
+   botón ganaba y el texto blanco quedaba sobre blanco. */
+button.visualizer-close-button {
     background-color: rgba(16, 16, 20, 0.62);
+    background-image: none;
+    box-shadow: none;
+    text-shadow: none;
     color: #ffffff;
     border: 1px solid rgba(255, 255, 255, 0.22);
     border-radius: 999px;
@@ -2214,7 +2219,7 @@ textview.playing-lyrics, textview.playing-lyrics text {
     font-size: 13px;
 }
 
-.visualizer-close-button:hover {
+button.visualizer-close-button:hover {
     background-color: rgba(36, 36, 44, 0.82);
 }
 

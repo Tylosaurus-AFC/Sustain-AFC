@@ -1,11 +1,26 @@
-# Library Sharing and Google Cast
+# Library sharing and Google Cast
 
-## Local Network Sharing (DAAP)
+Sustain-AFC works completely offline, but includes two optional features to listen to your library on other devices on your local network.
 
-Enable **Share my library on the local network** in **Preferences → Sharing**. Choose the entire library or selected playlists, optionally require a password, then click **Apply sharing settings**. Install `avahi-daemon` and `avahi-utils` for discovery; these are optional package suggestions. Discovery uses **Avahi** (mDNS), and the publisher automatically shuts down when Sustain-AFC exits.
+## Local network library sharing (DAAP)
 
-## Google Cast / Android TV
+You can share your library with other **DAAP**-compatible clients on your home network, with automatic discovery via **Avahi** / mDNS.
 
-Click the **Audio output (Google Cast)** button in the top bar to stream tracks to discovered Google Cast or Android TV receivers on your local network via a temporary local server.
+1. Open **Preferences → Sharing**.
+2. Enable **Share my library on the local network**.
+3. Choose whether to share the entire library or only specific playlists, and whether you want to protect it with a password.
+4. Click **Apply sharing settings**.
 
-> *Evidence note:* Google Cast output is implemented and covered by automated tests; real-world behavior may vary depending on receiver firmware and local firewall rules.
+For network discovery, install `avahi-daemon` and `avahi-utils` (they are suggested packages, not mandatory dependencies).
+
+The Avahi publisher follows Sustain-AFC's lifecycle: when you close the app, the announcement disappears automatically from the network.
+
+## Output to Google Cast / Android TV
+
+Sustain-AFC can stream audio directly to **Google Cast** or **Android TV** receivers on your local network:
+
+1. Click the **Audio output (Google Cast)** button in the top bar.
+2. Choose a receiver discovered on your network (you can also set a default one).
+3. Sustain-AFC starts a temporary local server only to deliver the track to the chosen receiver. From the main window you can control pause, skip, and volume.
+
+> **Evidence note:** Google Cast support is implemented and covered by automated tests, but on physical hardware it may vary depending on the receiver and your local firewall configuration.

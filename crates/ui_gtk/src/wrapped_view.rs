@@ -14,7 +14,7 @@ use std::{
 };
 
 use gtk::{glib, prelude::*};
-use sustain_app_runtime::wrapped::{ServidorWrapped, iniciar_servidor};
+use sustain_app_runtime::wrapped::{Idioma, ServidorWrapped, iniciar_servidor};
 use sustain_i18n::gettext;
 #[cfg(feature = "webview")]
 use webkit6::prelude::WebViewExt;
@@ -139,7 +139,11 @@ impl WrappedPage {
         let database = self.database_path.clone();
         let root = self.library_root.clone();
         thread::spawn(move || {
-            let _ = sender.send_blocking(iniciar_servidor(&database, root.as_deref()));
+            let _ = sender.send_blocking(iniciar_servidor(
+                &database,
+                root.as_deref(),
+                Idioma::del_entorno(),
+            ));
         });
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {

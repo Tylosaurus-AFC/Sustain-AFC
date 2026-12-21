@@ -2,13 +2,13 @@
 
 Un gestor musical puede reproducir perfectamente una canción y volverse incómodo al abrir una colección. También puede mostrar la ventana rápido y seguir cargando datos durante segundos. El problema no se resuelve escogiendo una única cifra favorable: hay que definir qué se midió y qué trabajo estaba ocurriendo.
 
-Este capítulo reúne mediciones históricas reales disponibles al revisar el árbol `ebbc307`. No son un benchmark nuevo de Sustain-AFC ni una comparación controlada con otros programas. La plataforma de referencia histórica es una Lenovo 300e con Celeron N5100 y 8 GB, Debian 13 y GNOME. Se omiten datos de la colección y rutas del entorno privado.
+Este capítulo reúne mediciones históricas reales disponibles al revisar el árbol `ebbc307`. No son una prueba de rendimiento nueva de Sustain-AFC ni una comparación controlada con otros programas. La plataforma de referencia histórica es una Lenovo 300e con Celeron N5100 y 8 GB, Debian 13 y GNOME. Se omiten datos de la colección y rutas del entorno privado.
 
 ## Tres relojes diferentes
 
-El perfil de arranque de Sustain heredado marca hitos con `--profile`: entrada a `main`, presentación de la ventana y primer idle. El presupuesto histórico de 225 ms se fijó para los equipos de desarrollo originales, compilación release, caché de archivos caliente, cargador conectado y perfil `balanced`. Es un objetivo bajo condiciones concretas, no una medición lograda por la laptop de referencia ni por esta edición.
+El perfil de arranque de Sustain heredado marca hitos con `--profile`: entrada a `main`, presentación de la ventana y primer ciclo libre (*idle*). El presupuesto histórico de 225 ms se fijó para los equipos de desarrollo originales, con compilación optimizada (*release*), caché de archivos caliente, cargador conectado y perfil `balanced`. Es un objetivo bajo condiciones concretas, no una medición lograda por la laptop de referencia ni por esta edición.
 
-`LibraryHydrationWorker` puede continuar cargando el catálogo después del primer idle. La medición «ventana visible» no incluye necesariamente esa disponibilidad. Por otro lado, `medir-rendimiento.sh` espera a que el proceso se asiente: CPU inferior a 2 % de un núcleo durante tres muestras consecutivas de un segundo. Sus segundos de arranque **no son** los milisegundos del hito de primer idle.
+`LibraryHydrationWorker` puede continuar cargando el catálogo después del primer ciclo libre. La medición «ventana visible» no incluye necesariamente esa disponibilidad. Por otro lado, `medir-rendimiento.sh` espera a que el proceso se asiente: CPU inferior a 2 % de un núcleo durante tres muestras consecutivas de un segundo. Sus segundos de arranque **no son** los milisegundos del hito de primer ciclo libre.
 
 Finalmente, la CPU acumulada mide trabajo de proceso, no tiempo transcurrido. Dos núcleo·segundos pueden consumirse en menos de dos segundos si trabajan varios núcleos. Una espera de red puede durar mucho sin consumir casi CPU.
 
@@ -24,7 +24,7 @@ RSS MiB = páginas residentes × tamaño_de_página / 1 048 576
 
 En un equipo de cuatro núcleos, 100 % significa un núcleo ocupado; no significa todo el procesador. RSS es memoria residente del proceso, no memoria exclusiva ni suma de todas las cachés del sistema. El encabezado histórico usa «MB», aunque el cálculo del script es en MiB; aquí se explicita la unidad calculada.
 
-El script marca aviso si reposo supera 1 %, si una vista consume más de un núcleo·segundo o si su incremento RSS supera 100 MiB. Son umbrales de diagnóstico del script, no mediciones ni presupuestos universales de producto. Cambia vistas mediante la interfaz y observa el proceso; por eso hay que comprobar que cada interacción sí abrió la vista esperada.
+El script marca aviso si el reposo supera 1 %, si una vista consume más de un núcleo·segundo o si su incremento RSS supera 100 MiB. Son umbrales de diagnóstico del script, no mediciones ni presupuestos universales de producto. Cambia vistas mediante la interfaz y observa el proceso; por eso hay que comprobar que cada interacción sí abrió la vista esperada.
 
 ## Unas mediciones que sí existen
 
@@ -58,13 +58,13 @@ El informe completo de las 01:09 usó una copia aislada de biblioteca y caché, 
 | Encendida | 30 | 4.85 | 314.35 | 0.24 |
 | Apagada | 30 | 4.71 | 324.09 | 0.20 |
 
-La batería estaba cargando al 76 % y los campos `power_now` y `energy_now` no estaban disponibles. **No hay una estimación de autonomía**. El mayor RSS medio de la segunda fase no demuestra que apagar la pantalla aumente memoria: las fases fueron consecutivas y la caché ya había cambiado.
+La batería estaba cargando al 76 % y los campos `power_now` y `energy_now` no estaban disponibles. **No hay una estimación de autonomía.** El mayor RSS medio de la segunda fase no demuestra que apagar la pantalla aumente la memoria: las fases fueron consecutivas y la caché ya había cambiado.
 
 Se descartó un primer intento sin caché porque reanalizaba audio y rondaba 109 % de CPU. Se documentó el descarte por una diferencia de condiciones; no se borró para presentar solo el resultado más bonito. Una prueba de reproducción con caché preparada responde una pregunta distinta de «¿cuánto consume importar y analizar mientras suena música?».
 
 ## Cómo repetir sin fabricar una batería
 
-`packaging/medir-reproduccion.sh` puede consultar listas por MPRIS y reproducir una elegida durante una hora. Registra muestras por minuto, divide pantalla encendida/apagada y restaura el estado de pantalla e inactividad al salir. Pausa el reproductor al terminar; no restaura la cola previa. Debe ejecutarse en una sesión gráfica de prueba, con una lista que cubra la duración solicitada.
+`packaging/medir-reproduccion.sh` puede consultar listas por MPRIS y reproducir una elegida durante una hora. Registra muestras por minuto, divide pantalla encendida y apagada, y restaura el estado de pantalla e inactividad al salir. Pausa el reproductor al terminar; no restaura la cola previa. Debe ejecutarse en una sesión gráfica de prueba, con una lista que cubra la duración solicitada.
 
 ```bash
 # Consultar primero opciones y objetos MPRIS disponibles.
@@ -88,7 +88,7 @@ Genera cuatro minutos sintéticos con 2 % de CPU, 256 MiB y descarga de 6 W. Eso
 
 Una hipótesis útil sería «la FFT queda activa después de cerrar el visualizador». Se mide antes, se cierra y se vuelve a medir; además se comprueba en código la retirada de la rama. Otra sería «la vista retiene todas las miniaturas». Se registran RSS y cachés durante ciclos repetidos, no solo dos fotos del proceso.
 
-Para una comparación nueva hay que fijar revisión, versión, compilación, plugins, número de pistas, estado de análisis/caché, alimentación, perfil de energía, salida de audio y secuencia de acciones. Se repiten padre y cambio en las mismas condiciones. El libro no publica títulos ni rutas de la colección para hacer ese procedimiento reproducible: se puede construir un catálogo sintético con la misma escala.
+Para una comparación nueva hay que fijar revisión, versión, compilación, plugins, número de pistas, estado de análisis y caché, alimentación, perfil de energía, salida de audio y secuencia de acciones. Se repiten padre y cambio en las mismas condiciones. El libro no publica títulos ni rutas de la colección para hacer ese procedimiento reproducible: se puede construir un catálogo sintético con la misma escala.
 
 La alternativa de optimizar solo por intuición es barata hasta que cambia el hardware. También es insuficiente sustituir la medición de escritorio por tiempos unitarios de una función: ni SQLite caliente, ni decodificación ni dibujo tienen el mismo costo.
 
@@ -96,7 +96,7 @@ La alternativa de optimizar solo por intuición es barata hasta que cambia el ha
 
 Las tablas de este capítulo se transcribieron de registros privados, eliminando identificadores de entorno. Su fuente histórica es `docs/RENDIMIENTO.md`: pasadas del 28 de noviembre, informe narrativo del 29 y tabla por minuto del 3 de diciembre de 2026. Ese documento no se distribuye con la edición pública. Las cifras y condiciones necesarias están aquí; el libro no incorpora enlaces rotos hacia las rutas privadas.
 
-No se hicieron nuevas mediciones físicas para redactar este capítulo. Las pasadas antiguas con commit desconocido no representan automáticamente el árbol actual. No hay comparación controlada con iTunes, otros gestores o autonomía real en descarga. Los pendientes que figuran en un checklist anterior pueden haber sido superados por un informe posterior: por eso la fecha y el tipo de evidencia acompañan cada conclusión.
+No se hicieron nuevas mediciones físicas para redactar este capítulo. Las pasadas antiguas con commit desconocido no representan automáticamente el árbol actual. No hay comparación controlada con iTunes, otros gestores ni autonomía real en descarga. Los pendientes que figuran en una lista de verificación anterior pueden haber sido superados por un informe posterior: por eso la fecha y el tipo de evidencia acompañan cada conclusión.
 
 ## Referencias al código
 
