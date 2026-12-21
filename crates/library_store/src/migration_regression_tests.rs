@@ -458,3 +458,31 @@ fn upgrade_from_v43_adds_content_advisory_default_zero_and_round_trips() {
         "CHECK debe rechazar valores fuera de 0, 1, 2"
     );
 }
+
+#[test]
+fn upgrade_from_v46_adds_play_events_cleared_default_zero_and_preserves_pending() {
+    let connection = Connection::open_in_memory().expect("base en memoria");
+    apply_pending_from_registry(&connection, &MIGRATIONS[..46]).expect("v46");
+    connection
+        .execute_batch(
+            "INSERT INTO tracks (id, relative_path, title, play_count, rating) VALUES (1, X'612e6d7033', 'Song', 3, 4);
+             INSERT INTO play_events (track_id, played_at_unix, source, play_count, lastfm_state) VALUES (1, 1700000000, 'laptop', 1, 'pending');",
+        )
+        .expect("evento previo");
+
+    apply_pending(&connection).expect("migrar a v47");
+    assert_eq!(
+        user_version(&connection).expect("version"),
+        CURRENT_SCHEMA_VERSION
+    );
+
+    let (cleared, lastfm_state): (i64, String) = connection
+        .query_row(
+            "SELECT cleared, lastfm_state FROM play_events WHERE track_id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("leer evento migrado");
+    assert_eq!(cleared, 0);
+    assert_eq!(lastfm_state, "pending");
+}

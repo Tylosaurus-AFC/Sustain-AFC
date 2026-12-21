@@ -19,7 +19,7 @@ pub(super) fn sidebar_action_callback(
     let runtime = runtime.clone();
     let sidebar = sidebar.clone();
 
-    Rc::new(move |action| match action {
+    let create = Rc::new(move |action| match action {
         SidebarContextAction::Playlist => {
             create_new_playlist(&command_controller, &runtime, &sidebar);
         }
@@ -30,11 +30,26 @@ pub(super) fn sidebar_action_callback(
                 .iter()
                 .map(|folder| folder.name.clone())
                 .collect();
+            let existing_ids: Vec<_> = runtime
+                .borrow()
+                .playlist_folders()
+                .iter()
+                .map(|folder| folder.id)
+                .collect();
             let name = unique_default_name(existing_names, &new_playlist_folder_default_name());
             if command_controller.dispatch_succeeded(ApplicationCommand::CreatePlaylistFolder {
                 name,
                 parent_folder_id: None,
             }) {
+                let new_id = runtime
+                    .borrow()
+                    .playlist_folders()
+                    .iter()
+                    .map(|folder| folder.id)
+                    .find(|id| !existing_ids.contains(id));
+                if let Some(id) = new_id {
+                    sidebar.arm_pending_rename(PlaylistItem::Folder(id));
+                }
                 sidebar.refresh();
             }
         }
@@ -66,6 +81,15 @@ pub(super) fn sidebar_action_callback(
                 crate::streaming_dialog::load_registry(),
             );
         }
+    });
+
+    // Sustain300e: al cerrarse el menú se llevaba el foco y con él el campo
+    // para nombrar lo recién creado; por eso la acción espera a que cierre.
+    Rc::new(move |action| {
+        let create = create.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(200), move || {
+            create(action)
+        });
     })
 }
 
@@ -127,6 +151,7 @@ pub(super) fn sidebar_edit_smart_playlist_callback(
     sidebar: &PlaylistSidebar,
     playlists_refresh: &PlaylistsViewRefreshContext,
     current_search_text: &Rc<RefCell<String>>,
+    refresh_shown_folder: &Rc<dyn Fn()>,
 ) -> crate::sidebar::SidebarEditSmartPlaylistCallback {
     let parent = parent.clone();
     let command_controller = command_controller.clone();
@@ -134,6 +159,7 @@ pub(super) fn sidebar_edit_smart_playlist_callback(
     let sidebar = sidebar.clone();
     let playlists_refresh = playlists_refresh.clone();
     let current_search_text = current_search_text.clone();
+    let refresh_shown_folder = refresh_shown_folder.clone();
 
     Rc::new(move |smart_playlist_id| {
         let snapshot = runtime
@@ -150,8 +176,10 @@ pub(super) fn sidebar_edit_smart_playlist_callback(
             let sidebar = sidebar.clone();
             let playlists_refresh = playlists_refresh.clone();
             let current_search_text = current_search_text.clone();
+            let refresh_shown_folder = refresh_shown_folder.clone();
             Rc::new(move || {
                 sidebar.refresh();
+                refresh_shown_folder();
                 // New rules select new rows; rebuild the smart playlist's
                 // view if it is the one shown.
                 let selection = sidebar.current_selection();
@@ -187,9 +215,11 @@ pub(super) fn sidebar_edit_smart_playlist_callback(
 pub(super) fn sidebar_delete_callback(
     command_controller: &SharedCommandController,
     sidebar: &PlaylistSidebar,
+    refresh_shown_folder: &Rc<dyn Fn()>,
 ) -> crate::sidebar::SidebarDeleteCallback {
     let command_controller = command_controller.clone();
     let sidebar = sidebar.clone();
+    let refresh_shown_folder = refresh_shown_folder.clone();
 
     Rc::new(move |item| {
         let dispatched = match item {
@@ -202,6 +232,7 @@ pub(super) fn sidebar_delete_callback(
         };
         if dispatched {
             sidebar.refresh();
+            refresh_shown_folder();
         }
     })
 }
@@ -249,10 +280,12 @@ pub(super) fn sidebar_move_callback(
     command_controller: &SharedCommandController,
     runtime: &SharedRuntime,
     sidebar: &PlaylistSidebar,
+    refresh_shown_folder: &Rc<dyn Fn()>,
 ) -> crate::sidebar::SidebarMoveCallback {
     let command_controller = command_controller.clone();
     let runtime = runtime.clone();
     let sidebar = sidebar.clone();
+    let refresh_shown_folder = refresh_shown_folder.clone();
 
     Rc::new(move |source, target, position| {
         let Some((target_parent_folder_id, target_position)) =
@@ -266,6 +299,7 @@ pub(super) fn sidebar_move_callback(
             position: target_position,
         }) {
             sidebar.refresh();
+            refresh_shown_folder();
         }
     })
 }
@@ -330,12 +364,14 @@ fn resolve_move_target(
     Some((target_parent, position))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn sidebar_selection_changed_callback(
     runtime: &SharedRuntime,
     playlists_table: &TrackTable,
     playlists_columns_scope: &PlaylistsColumnsScope,
     playlists_refresh: &PlaylistsViewRefreshContext,
     content_stack: &ContentStack,
+    view_as: &crate::view_as::ViewAsChoice,
     visible_summary_refresh: VisibleSummaryRefreshCallback,
     current_search_text: &Rc<RefCell<String>>,
 ) -> crate::sidebar::SidebarSelectionChangedCallback {
@@ -344,6 +380,7 @@ pub(super) fn sidebar_selection_changed_callback(
     let playlists_columns_scope = playlists_columns_scope.clone();
     let playlists_refresh = playlists_refresh.clone();
     let content_stack = content_stack.clone();
+    let view_as = view_as.clone();
     let current_search_text = current_search_text.clone();
 
     Rc::new(move |selection| {
@@ -392,7 +429,7 @@ pub(super) fn sidebar_selection_changed_callback(
         // item → PLAYLISTS_VIEW. A null selection means nothing is
         // active and we fall back to the cheap Songs page.
         let target = match selection {
-            Some(SidebarSelection::Music) | None => SONGS_VIEW,
+            Some(SidebarSelection::Music) | None => view_as.music_page(),
             Some(SidebarSelection::Albums) => ALBUMS_VIEW,
             Some(SidebarSelection::Statistics) => STATISTICS_VIEW,
             Some(SidebarSelection::Item(_)) => PLAYLISTS_VIEW,

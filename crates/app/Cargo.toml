@@ -15,7 +15,7 @@ name = "sustain"
 path = "src/main.rs"
 
 [features]
-default = ["optical"]
+default = ["optical", "webview"]
 # Links MusicBrainz libdiscid for audio-CD ripping. On for the Debian
 # package (which depends on libdiscid0); the Flatpak build turns it off via
 # `--no-default-features` because the GNOME runtime ships no libdiscid and
@@ -23,6 +23,9 @@ default = ["optical"]
 # and runs — the optical probe simply finds no drive — so the binary is
 # always usable.
 optical = ["sustain-cd-import/optical"]
+# Sustain300e: Wrapped dentro de la ventana con WebKitGTK (depende de libwebkitgtk-6.0-4). Sin ella,
+# la vista abre el Wrapped en el navegador (versión pública sin esa dependencia).
+webview = ["sustain-ui-gtk/webview"]
 
 [dependencies]
 sustain-domain = { path = "../domain" }
@@ -101,5 +104,5 @@ assets = [
     ["../dsp/LICENSE-MIT", "usr/share/doc/sustain/sustain-dsp/LICENSE-MIT", "644"],
     ["../dsp/LICENSE-APACHE", "usr/share/doc/sustain/sustain-dsp/LICENSE-APACHE", "644"],
     ["../../data/icons/hicolor/scalable/apps/io.github.open_sustain.sustain.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
-    ["../../data/icons/hicolor/scalable/actions/sustain-statistics-symbolic.svg", "usr/share/icons/hicolor/scalable/actions/", "644"],
+    ["../../data/icons/hicolor/scalable/actions/sustain300e-statistics-symbolic.svg", "usr/share/icons/hicolor/scalable/actions/", "644"],
 ]

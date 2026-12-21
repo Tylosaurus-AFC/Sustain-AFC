@@ -245,6 +245,7 @@ struct Worker {
     status: Arc<Mutex<Status>>,
     retry: Retry,
     legacy_queue: Option<PathBuf>,
+    last_adjusted_ts: std::cell::Cell<Option<i64>>,
 }
 
 #[derive(Default)]
@@ -288,6 +289,7 @@ impl Worker {
             status,
             retry: Retry::default(),
             legacy_queue: None,
+            last_adjusted_ts: std::cell::Cell::new(None),
         }
     }
     fn run(mut self, receiver: mpsc::Receiver<Command>) {
@@ -315,7 +317,6 @@ impl Worker {
             {
                 match self
                     .import_legacy_queue()
-                    .and_then(|()| self.identify_user())
                     .and_then(|()| self.send_batch(unix_now()))
                 {
                     Ok(()) => self.retry = Retry::default(),
@@ -466,30 +467,6 @@ impl Worker {
         Ok(())
     }
 
-    fn identify_user(&mut self) -> Result<()> {
-        let credentials = self.credentials.as_mut().ok_or(Error::Credentials)?;
-        if credentials.get("username").is_empty() {
-            // Sustain300e: user.getInfo exige Last.fm Pro al dueño de la clave (error 33); el nombre es
-            // solo informativo, así que si falla se sigue haciendo scrobble sin él.
-            match self
-                .client
-                .call(credentials, "user.getInfo", BTreeMap::new(), true)
-            {
-                Ok(value) => {
-                    if let Some(name) = value["user"]["name"].as_str() {
-                        credentials.data["username"] = json!(name);
-                        credentials.save(&self.path)?;
-                    }
-                }
-                Err(Error::Api(9)) => return Err(Error::Api(9)),
-                Err(_) => {
-                    credentials.data["username"] = json!(" ");
-                }
-            }
-        }
-        Ok(())
-    }
-
     fn import_legacy_queue(&self) -> Result<()> {
         if self
             .store
@@ -554,6 +531,7 @@ impl Worker {
             .map_err(|_| Error::Storage)?;
         let mut parameters = BTreeMap::new();
         let mut ids = Vec::new();
+        let mut last_adjusted = self.last_adjusted_ts.get();
         for event in events {
             // Sustain300e: las notas de voz nunca hacen scrobble, tampoco las pendientes ya en cola.
             if self
@@ -587,8 +565,20 @@ impl Worker {
                 for (key, value) in &fields {
                     parameters.insert(format!("{key}[{index}]"), value.clone());
                 }
-                // Sustain300e: Last.fm descarta duplicados con la misma marca de tiempo en un lote.
-                let timestamp = event.timestamp.saturating_sub((event.remaining - 1) as i64);
+                // Sustain300e: el iPod solo guarda la hora de la última repetición; las
+                // anteriores se escalonan hacia atrás según la duración (estimación).
+                let gap = track
+                    .as_ref()
+                    .and_then(|track| track.metadata.duration)
+                    .map(|duration| duration.as_secs() as i64)
+                    .filter(|seconds| *seconds > 0)
+                    .unwrap_or(180);
+                // Last.fm rechaza escuchas de más de 14 días: se ajusta solo al enviar
+                // (play_events conserva la fecha real).
+                let raw_timestamp = event
+                    .timestamp
+                    .saturating_sub((event.remaining - 1) as i64 * gap);
+                let timestamp = adjust_scrobble_timestamp(raw_timestamp, now, &mut last_adjusted);
                 parameters.insert(format!("timestamp[{index}]"), timestamp.to_string());
                 ids.push((event.id, false));
             }
@@ -611,12 +601,13 @@ impl Worker {
                 continue;
             }
             let index = ids.len();
+            let timestamp = adjust_scrobble_timestamp(event.timestamp, now, &mut last_adjusted);
             for (key, value) in [
                 ("artist", event.artist),
                 ("track", event.title),
                 ("album", event.album),
                 ("duration", event.duration.to_string()),
-                ("timestamp", event.timestamp.to_string()),
+                ("timestamp", timestamp.to_string()),
             ] {
                 parameters.insert(format!("{key}[{index}]"), value);
             }
@@ -679,8 +670,41 @@ impl Worker {
         if retry {
             return Err(Error::Network);
         }
+        self.last_adjusted_ts.set(last_adjusted);
         self.state().error = None;
         Ok(())
+    }
+}
+
+// Sustain300e: Last.fm rechaza escuchas con más de 14 días; ajustamos al enviar
+// dentro de una ventana segura de 13 días, conservando orden, >=1 s de separación
+// y sin quedar nunca en el futuro. play_events conserva la fecha real.
+const LASTFM_ADJUST_WINDOW_SECS: i64 = 13 * 86_400;
+
+pub(crate) fn adjust_scrobble_timestamp(
+    raw: i64,
+    now: i64,
+    last_adjusted: &mut Option<i64>,
+) -> i64 {
+    let min_valid = now.saturating_sub(LASTFM_ADJUST_WINDOW_SECS);
+    if raw < min_valid {
+        let candidate = match *last_adjusted {
+            Some(prev) => prev.saturating_add(1).max(min_valid),
+            None => min_valid,
+        }
+        .min(now);
+        *last_adjusted = Some(candidate);
+        candidate
+    } else if let Some(prev) = *last_adjusted {
+        if raw <= prev {
+            let candidate = prev.saturating_add(1).min(now);
+            *last_adjusted = Some(candidate);
+            candidate
+        } else {
+            raw.min(now)
+        }
+    } else {
+        raw.min(now)
     }
 }
 

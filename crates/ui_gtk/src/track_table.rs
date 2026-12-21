@@ -20,7 +20,7 @@ use cells::{
     build_filler_column, build_rating_cell_factory, build_status_column, build_text_cell_factory,
     install_context_menu,
 };
-use columns::{TRACK_TABLE_COLUMNS, TrackTableColumn};
+use columns::{TRACK_TABLE_COLUMNS, TrackTableColumn, history_table_columns};
 use drag_drop::{RowReorderHooks, install_row_reorder_drop_target, install_tracks_drag_source};
 pub(crate) use empty_row_painter::EmptyRowPainter;
 pub(crate) use inline_edit::{BeginEditCallback, EditSession, EditableField, InlineEditController};
@@ -28,6 +28,7 @@ use order::{RowOrder, SortKey, apply_permutation, compare_playlist_positions};
 pub(crate) use row::TrackTableRow;
 
 mod cells;
+mod column_fit;
 mod columns;
 mod drag_drop;
 mod empty_row_painter;
@@ -87,6 +88,11 @@ pub(crate) enum RowDropPosition {
     Above,
     Below,
 }
+
+/// The narrowest width a persisted layout restores a column at. A GTK
+/// header drag can squeeze a column down to nothing, and that width is
+/// saved like any other; narrower than this, no one chose it.
+const MIN_RESTORED_COLUMN_WIDTH: u32 = 24;
 
 /// A track column that participates in the persisted layout. Status and
 /// filler columns are intentionally structural — they never appear in a
@@ -391,13 +397,17 @@ impl TrackTable {
     /// the table work is bounded to one store scan. Only the cells showing an
     /// updated track are re-derived: a background analysis result updates
     /// one track at a time, and must not redraw every realized row.
-    pub(crate) fn update_rows(&self, new_rows: &HashMap<TrackId, TrackTableRow>) -> usize {
+    ///
+    /// Returns the tracks of `new_rows` the table shows.
+    pub(crate) fn update_rows(
+        &self,
+        new_rows: &HashMap<TrackId, TrackTableRow>,
+    ) -> HashSet<TrackId> {
+        let mut updated_track_ids = HashSet::new();
         if new_rows.is_empty() {
-            return 0;
+            return updated_track_ids;
         }
 
-        let mut updated = 0usize;
-        let mut updated_track_ids = HashSet::new();
         let n_items = self.store.n_items();
         for position in 0..n_items {
             let Some(row_object) = self
@@ -419,14 +429,13 @@ impl TrackTable {
             row_object
                 .borrow_mut::<TrackTableRow>()
                 .update_track_data(new_row);
-            updated += 1;
             updated_track_ids.insert(*track_id);
         }
 
-        if updated > 0 {
+        if !updated_track_ids.is_empty() {
             self.refresh_cells(RefreshScope::Tracks(&updated_track_ids));
         }
-        updated
+        updated_track_ids
     }
 
     /// Removes the rows of `track_ids`, one `items-changed` per contiguous
@@ -779,6 +788,7 @@ impl TrackTable {
     /// The [`Self::applying_layout`] guard is set for the duration so the resulting
     /// `notify::*` and `items-changed` signals do not loop back into a save.
     pub(crate) fn apply_layout(&self, layout: &TrackColumnLayout) {
+        let layout = &self.with_visible_widths(layout);
         // Skip the column reshuffle when the table already matches. Sidebar
         // selection re-applies the layout on every playlist switch, and most
         // switches share an identical layout; running the full insert_column
@@ -839,6 +849,32 @@ impl TrackTable {
         }
 
         self.apply_sort(layout.sort.as_ref());
+    }
+
+    /// `layout` with every column a drag squeezed below
+    /// [`MIN_RESTORED_COLUMN_WIDTH`] back at its default width: too narrow
+    /// to read or to grab again, it would otherwise stay lost under its
+    /// neighbours' headers.
+    fn with_visible_widths(&self, layout: &TrackColumnLayout) -> TrackColumnLayout {
+        let mut layout = layout.clone();
+        for entry in &mut layout.entries {
+            if entry.width_px < MIN_RESTORED_COLUMN_WIDTH
+                && let Some(managed) = self
+                    .managed_columns
+                    .iter()
+                    .find(|managed| managed.column_id == entry.column_id.as_str())
+            {
+                // Sustain300e: se vuelve al ancho de fábrica de esta tabla (con
+                // columnas adaptables no siempre coincide con el del tipo).
+                entry.width_px = self
+                    .factory_layout()
+                    .entries
+                    .iter()
+                    .find(|factory| factory.column_id == managed.column_id)
+                    .map_or(entry.width_px, |factory| factory.width_px);
+            }
+        }
+        layout
     }
 
     /// Make the table's active sort match `sort` exactly: point the
@@ -1191,6 +1227,44 @@ pub(crate) fn build_track_table(
     row_reorder: Option<RowReorderCallback>,
     inline_edit: Option<BeginEditCallback>,
 ) -> TrackTable {
+    build_track_table_with_columns(
+        TRACK_TABLE_COLUMNS,
+        rows,
+        track_activated,
+        context_menu,
+        rating_changed,
+        row_reorder,
+        inline_edit,
+    )
+}
+
+/// Sustain300e: tabla de canciones para la vista Historial con columna Fecha de reproducción (de 173baa0d).
+pub(crate) fn build_history_track_table(
+    track_activated: TrackActivatedCallback,
+    context_menu: TrackRowContextMenu,
+    rating_changed: RatingChangedCallback,
+    inline_edit: BeginEditCallback,
+) -> TrackTable {
+    build_track_table_with_columns(
+        &history_table_columns(),
+        Vec::new(),
+        Some(track_activated),
+        Some(context_menu),
+        Some(rating_changed),
+        None,
+        Some(inline_edit),
+    )
+}
+
+fn build_track_table_with_columns(
+    table_columns: &[TrackTableColumn],
+    rows: Vec<TrackTableRow>,
+    track_activated: Option<TrackActivatedCallback>,
+    context_menu: Option<TrackRowContextMenu>,
+    rating_changed: Option<RatingChangedCallback>,
+    row_reorder: Option<RowReorderCallback>,
+    inline_edit: Option<BeginEditCallback>,
+) -> TrackTable {
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
     for row in rows {
         store.append(&glib::BoxedAnyObject::new(row));
@@ -1255,11 +1329,11 @@ pub(crate) fn build_track_table(
     }
     table.append_column(&status_column);
 
-    let header_menu = build_column_visibility_menu();
+    let header_menu = build_column_visibility_menu(table_columns);
     let column_actions = gio::SimpleActionGroup::new();
-    let mut managed_columns: Vec<ManagedColumn> = Vec::with_capacity(TRACK_TABLE_COLUMNS.len());
+    let mut managed_columns: Vec<ManagedColumn> = Vec::with_capacity(table_columns.len());
 
-    for column in TRACK_TABLE_COLUMNS.iter().copied() {
+    for column in table_columns.iter().copied() {
         let factory = match column {
             TrackTableColumn::Checked => cells::build_checked_cell_factory(
                 checked_bindings.clone(),
@@ -1329,6 +1403,12 @@ pub(crate) fn build_track_table(
         &applying_layout,
     );
 
+    column_fit::install_column_fit(
+        &table,
+        managed_columns.clone(),
+        store.clone(),
+        rating_bindings.clone(),
+    );
     install_layout_change_listeners(
         &table,
         managed_columns.clone(),
@@ -1719,10 +1799,10 @@ fn build_table_column(
     table_column
 }
 
-fn build_column_visibility_menu() -> gio::Menu {
+fn build_column_visibility_menu(table_columns: &[TrackTableColumn]) -> gio::Menu {
     let menu = gio::Menu::new();
     let columns = gio::Menu::new();
-    for column in TRACK_TABLE_COLUMNS {
+    for column in table_columns {
         columns.append(
             Some(&column.title()),
             Some(&format!("columns.{}", column.action_name())),
@@ -2149,7 +2229,10 @@ mod tests {
             replacements.insert(TrackId::new(1).expect("positive track id"), first);
             replacements.insert(TrackId::new(3).expect("positive track id"), third);
 
-            assert_eq!(table.update_rows(&replacements), 2);
+            assert_eq!(
+                table.update_rows(&replacements),
+                track_ids(&[1, 3]).into_iter().collect::<HashSet<_>>()
+            );
 
             assert_eq!(store_object_key(&table, 0), first_object);
             assert_eq!(store_object_key(&table, 2), third_object);
@@ -2324,6 +2407,37 @@ mod tests {
                 read_current_layout(&table.table, &table.managed_columns),
                 factory
             );
+        });
+    }
+
+    #[test]
+    fn a_column_saved_squeezed_to_nothing_comes_back_at_its_default_width() {
+        crate::test_support::with_gtk(|| {
+            let table = build_track_table(vec![named_row(1, "A")], None, None, None, None, None);
+            let mut layout = table.factory_layout();
+            let album = layout
+                .entries
+                .iter()
+                .position(|entry| entry.column_id == "album")
+                .expect("an album column");
+            let narrow = layout
+                .entries
+                .iter()
+                .position(|entry| entry.column_id == "year")
+                .expect("a year column");
+            layout.entries[album].width_px = 0;
+            layout.entries[narrow].width_px = MIN_RESTORED_COLUMN_WIDTH;
+
+            table.apply_layout(&layout);
+
+            let restored = read_current_layout(&table.table, &table.managed_columns);
+            // Sustain300e: vuelve al ancho de fábrica de la tabla.
+            assert_eq!(
+                restored.entries[album].width_px,
+                table.factory_layout().entries[album].width_px
+            );
+            // A narrow column someone could still see and grab stays as it is.
+            assert_eq!(restored.entries[narrow].width_px, MIN_RESTORED_COLUMN_WIDTH);
         });
     }
 

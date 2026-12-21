@@ -145,6 +145,10 @@ fn accent_css(palette: AccentPalette) -> String {
             color: {background};
         }}
 
+        .status-notification-action {{
+            color: {background};
+        }}
+
         /* Sustain300e: las gráficas y cifras siguen el acento de la biblioteca. */
         .statistics-chart,
         .statistics-vbar,
@@ -153,15 +157,12 @@ fn accent_css(palette: AccentPalette) -> String {
             color: mix({background}, @theme_fg_color, 0.4);
         }}
 
-        columnview.track-table listview row:selected,
-        columnview.track-table listview row:selected cell {{
+        columnview.track-table listview row:selected {{
             background-color: {background};
             background-image: none;
         }}
 
         columnview.track-table listview row:selected .track-table-cell {{
-            background-color: {background};
-            background-image: none;
             color: {foreground};
         }}
 
@@ -188,12 +189,21 @@ fn accent_css(palette: AccentPalette) -> String {
             color: {foreground};
         }}
 
+        /* View As (view_as.rs): the shown choice, in the accent. */
+        .view-as-switch > button:checked {{
+            background-color: {background};
+            background-image: none;
+            color: {foreground};
+        }}
+
         /* Sidebar selection. Two row populations need the accent fill:
            standalone rows under Library/Devices carry `.playlist-sidebar-row`
            and get `.selected` toggled in code; playlist rows live inside a
            `gtk::ListView` whose `row:selected` pseudoclass is managed by GTK.
            Painting both with the same accent keeps the sections visually
-           uniform and matches the track table's selection colour. */
+           uniform and matches the track table's selection colour. A
+           playlist row paints its frame, not the list row, so both take
+           the frame's rounded pill. */
         .playlist-sidebar-row.selected {{
             background-color: {background};
             color: {foreground};
@@ -204,7 +214,7 @@ fn accent_css(palette: AccentPalette) -> String {
             color: {foreground};
         }}
 
-        listview.playlist-sidebar-list > row:selected {{
+        listview.playlist-sidebar-list > row:selected > .playlist-sidebar-row {{
             background-color: {background};
             color: {foreground};
         }}
@@ -354,7 +364,9 @@ mod tests {
         let css = accent_css(accent_palette("green"));
 
         assert!(css.contains(".playlist-sidebar-row.selected"));
-        assert!(css.contains("listview.playlist-sidebar-list > row:selected"));
+        assert!(
+            css.contains("listview.playlist-sidebar-list > row:selected > .playlist-sidebar-row")
+        );
         assert!(css.contains("#3a944a"));
         assert!(css.contains("#ffffff"));
     }

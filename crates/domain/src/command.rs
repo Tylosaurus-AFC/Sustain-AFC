@@ -86,6 +86,12 @@ pub enum ApplicationCommand {
     DeleteSmartPlaylist {
         smart_playlist_id: SmartPlaylistId,
     },
+    /// Show `picture`, an encoded image, in the item's header in place of
+    /// the artwork of its albums; `None` returns to the album artwork.
+    SetPlaylistItemPicture {
+        item: PlaylistItem,
+        picture: Option<Vec<u8>>,
+    },
     MovePlaylistItem {
         item: PlaylistItem,
         target_parent_folder_id: Option<PlaylistFolderId>,
@@ -101,6 +107,9 @@ pub enum ApplicationCommand {
     ResetPlayCount {
         track_id: TrackId,
     },
+    /// Sustain300e: oculta las entradas actuales de la vista Historial sin borrar play_events
+    /// ni alterar contadores, valoraciones ni envíos pendientes de Last.fm/iPod (de 173baa0d).
+    ClearListeningHistory,
     SetArtwork {
         track_id: TrackId,
         artwork: Option<Vec<u8>>,

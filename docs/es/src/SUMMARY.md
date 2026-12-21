@@ -17,6 +17,7 @@
 - [Sincronización con iPod](manual/ipod.md)
 - [Podcasts, audiolibros, videos y notas de voz](manual/podcasts-audiolibros.md)
 - [Last.fm integrado](manual/lastfm.md)
+- [Wrapped (tu historia de escucha)](manual/wrapped.md)
 - [Compartir biblioteca y Google Cast](manual/compartir.md)
 - [Preferencias](manual/preferencias.md)
 

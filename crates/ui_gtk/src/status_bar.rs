@@ -17,6 +17,10 @@ use sustain_i18n::{gettext, ngettext, npgettext, pgettext, phrase_list, plural_c
 use super::SharedRuntime;
 use crate::track_summary::TrackSummary;
 
+/// Application action for toggling the full status bar vs. the floating
+/// opaque status pill (port of e74746ca).
+pub(crate) const SHOW_STATUS_BAR_ACTION: &str = "show-status-bar";
+
 pub(crate) type CancelBackgroundTaskCallback = Rc<dyn Fn()>;
 /// Carries out the action a notification offers, when its button is
 /// clicked.
@@ -33,11 +37,21 @@ struct NotificationLaneInput {
 #[derive(Clone)]
 pub(crate) struct StatusBar {
     root: gtk::CenterBox,
-    /// Bottom-left control cluster. Holds the sidebar collapse toggle and,
-    /// to its right, the Settings entry — both always-visible chrome.
+    /// Bottom-left control cluster. Holds the sidebar collapse toggle,
+    /// Settings, and Sustain300e's touch quick controls (+, shuffle,
+    /// repeat, artwork). Hidden when in floating pill mode.
     start_cluster: gtk::Box,
+    /// Bottom-right control cluster (Sustain300e: View As switch).
+    /// Hidden when in floating pill mode.
+    end_cluster: gtk::Box,
+    /// Single slot shared by the view's summary and active notifications
+    /// (port of e74746ca).
+    slot: gtk::Stack,
     summary: gtk::Label,
     lane: NotificationLane,
+    bar_visible: Rc<Cell<bool>>,
+    has_notification: Rc<Cell<bool>>,
+    pointer_inside: Rc<Cell<bool>>,
 }
 
 impl StatusBar {
@@ -54,21 +68,102 @@ impl StatusBar {
 
         let lane = NotificationLane::new(on_cancel_background_task, on_notification_action);
 
+        let slot = gtk::Stack::new();
+        slot.add_css_class("status-slot");
+        slot.set_transition_type(gtk::StackTransitionType::Crossfade);
+        slot.set_transition_duration(NOTIFICATION_TRANSITION.as_millis() as u32);
+        slot.set_hhomogeneous(false);
+        slot.set_vhomogeneous(true);
+        slot.set_interpolate_size(true);
+        slot.add_named(&summary, Some("summary"));
+        slot.add_named(&lane.widget(), Some("notification"));
+        slot.set_visible_child_name("summary");
+
         let start_cluster = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         start_cluster.set_valign(gtk::Align::Center);
 
+        let end_cluster = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        end_cluster.add_css_class("status-bar-end");
+        end_cluster.set_valign(gtk::Align::Center);
+
         root.set_start_widget(Some(&start_cluster));
-        root.set_center_widget(Some(&summary));
-        root.set_end_widget(Some(&lane.widget()));
+        root.set_center_widget(Some(&slot));
+        root.set_end_widget(Some(&end_cluster));
+
+        let bar_visible = Rc::new(Cell::new(true));
+        let has_notification = Rc::new(Cell::new(false));
+        let pointer_inside = Rc::new(Cell::new(false));
+
+        let motion = gtk::EventControllerMotion::new();
+        {
+            let root_enter = root.clone();
+            let bar_visible = bar_visible.clone();
+            let has_notification = has_notification.clone();
+            let pointer_inside = pointer_inside.clone();
+            motion.connect_enter(move |_, _, _| {
+                pointer_inside.set(true);
+                sync_pill_dodge(&root_enter, bar_visible.get(), has_notification.get(), true);
+            });
+        }
+        {
+            let root_leave = root.clone();
+            let bar_visible = bar_visible.clone();
+            let has_notification = has_notification.clone();
+            let pointer_inside = pointer_inside.clone();
+            motion.connect_leave(move |_| {
+                pointer_inside.set(false);
+                sync_pill_dodge(
+                    &root_leave,
+                    bar_visible.get(),
+                    has_notification.get(),
+                    false,
+                );
+            });
+        }
+        root.add_controller(motion);
 
         let status_bar = Self {
             root,
             start_cluster,
+            end_cluster,
+            slot,
             summary,
             lane,
+            bar_visible,
+            has_notification,
+            pointer_inside,
         };
         status_bar.update_summary(TrackSummary::default());
         status_bar
+    }
+
+    /// Switch between the full-width bottom status bar (with touch quick
+    /// controls) and the centred opaque floating status pill (Sustain300e:
+    /// sin desenfoque para rendimiento en N5100).
+    pub(crate) fn set_bar_visible(&self, visible: bool) {
+        self.bar_visible.set(visible);
+        self.start_cluster.set_visible(visible);
+        self.end_cluster.set_visible(visible);
+        if visible {
+            self.root.remove_css_class("status-pill");
+            self.root.remove_css_class("status-pill-dodging");
+            self.root.set_hexpand(true);
+            self.root.set_halign(gtk::Align::Fill);
+        } else {
+            self.root.add_css_class("status-pill");
+            self.root.set_hexpand(false);
+            self.root.set_halign(gtk::Align::Center);
+            sync_pill_dodge(
+                &self.root,
+                false,
+                self.has_notification.get(),
+                self.pointer_inside.get(),
+            );
+        }
+    }
+
+    pub(crate) fn is_bar_visible(&self) -> bool {
+        self.bar_visible.get()
     }
 
     pub(crate) fn widget(&self) -> gtk::CenterBox {
@@ -98,6 +193,16 @@ impl StatusBar {
         self.start_cluster.append(&widget);
     }
 
+    /// Shows `widget` on the bar's end side (View As), the pill leaving it out.
+    pub(crate) fn set_end_widget(&self, widget: &impl IsA<gtk::Widget>) {
+        self.end_cluster.append(widget);
+    }
+
+    /// Sustain300e: resumen propio de una página que no cuenta canciones.
+    pub(crate) fn set_summary_text(&self, text: &str) {
+        self.summary.set_text(text);
+    }
+
     pub(crate) fn update_summary(&self, summary: TrackSummary) {
         self.summary.set_text(&library_status_text(
             summary.track_count,
@@ -114,7 +219,7 @@ impl StatusBar {
     pub(crate) fn attach_to_runtime(&self, runtime: &SharedRuntime) {
         self.refresh_from(&runtime.borrow());
         self.lane.hold_while_pointed_at(runtime);
-        let lane = self.lane.clone();
+        let status_bar = self.clone();
         let runtime_for_observer = runtime.clone();
         runtime
             .borrow_mut()
@@ -123,17 +228,36 @@ impl StatusBar {
                 // render onto the GLib main loop. Multiple notifications
                 // in a single tick collapse into multiple idles; the
                 // render is idempotent so the redundant calls are cheap.
-                let lane = lane.clone();
+                let status_bar = status_bar.clone();
                 let runtime = runtime_for_observer.clone();
                 glib::idle_add_local_once(move || {
-                    lane.refresh(read_lane_input(&runtime.borrow()));
-                    lane.install_auto_dismiss(&runtime);
+                    status_bar.refresh_from(&runtime.borrow());
+                    status_bar.lane.install_auto_dismiss(&runtime);
                 });
             }));
     }
 
     fn refresh_from(&self, runtime: &ApplicationRuntime) {
-        self.lane.refresh(read_lane_input(runtime));
+        let input = read_lane_input(runtime);
+        let active = input.notification.is_some();
+        self.has_notification.set(active);
+        self.lane.refresh(input);
+        self.slot
+            .set_visible_child_name(if active { "notification" } else { "summary" });
+        sync_pill_dodge(
+            &self.root,
+            self.bar_visible.get(),
+            active,
+            self.pointer_inside.get(),
+        );
+    }
+}
+
+fn sync_pill_dodge(root: &gtk::CenterBox, bar_visible: bool, has_notification: bool, inside: bool) {
+    if !bar_visible && !has_notification && inside {
+        root.add_css_class("status-pill-dodging");
+    } else {
+        root.remove_css_class("status-pill-dodging");
     }
 }
 
@@ -193,7 +317,9 @@ impl NotificationSlot {
         label.set_ellipsize(gtk::pango::EllipsizeMode::End);
 
         let cancel = gtk::Button::with_label(&gettext("Cancel"));
+        cancel.add_css_class("flat");
         cancel.add_css_class("task-status-button");
+        cancel.add_css_class("status-notification-action");
         cancel.set_valign(gtk::Align::Center);
         cancel.set_visible(false);
         cancel.set_tooltip_text(Some(&gettext("Cancel")));
@@ -206,7 +332,9 @@ impl NotificationSlot {
         });
 
         let action_button = gtk::Button::new();
+        action_button.add_css_class("flat");
         action_button.add_css_class("task-status-button");
+        action_button.add_css_class("status-notification-action");
         action_button.set_valign(gtk::Align::Center);
         action_button.set_visible(false);
         let action = Rc::new(RefCell::new(None::<NotificationAction>));

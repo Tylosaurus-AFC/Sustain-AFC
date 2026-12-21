@@ -16,8 +16,8 @@ use gtk::glib;
 use gtk::prelude::*;
 
 use super::{
-    ALBUMS_VIEW, CD_IMPORT_VIEW, DEVICES_VIEW, DUPLICATES_VIEW, PLAYLISTS_VIEW, SONGS_VIEW,
-    STATISTICS_VIEW,
+    ALBUMS_VIEW, CD_IMPORT_VIEW, DEVICES_VIEW, DUPLICATES_VIEW, HISTORY_VIEW, PLAYLISTS_VIEW,
+    SONGS_VIEW, STATISTICS_VIEW,
 };
 
 #[derive(Clone, Debug)]
@@ -26,10 +26,12 @@ pub(crate) struct ContentStack {
 }
 
 impl ContentStack {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         songs_view: &impl IsA<gtk::Widget>,
         albums_view: &impl IsA<gtk::Widget>,
         duplicates_view: &impl IsA<gtk::Widget>,
+        history_view: &impl IsA<gtk::Widget>,
         statistics_view: &impl IsA<gtk::Widget>,
         playlists_view: &impl IsA<gtk::Widget>,
         devices_view: &impl IsA<gtk::Widget>,
@@ -48,6 +50,7 @@ impl ContentStack {
             (songs_view.upcast_ref::<gtk::Widget>(), SONGS_VIEW),
             (albums_view.upcast_ref(), ALBUMS_VIEW),
             (duplicates_view.upcast_ref(), DUPLICATES_VIEW),
+            (history_view.upcast_ref(), HISTORY_VIEW),
             (statistics_view.upcast_ref(), STATISTICS_VIEW),
             (playlists_view.upcast_ref(), PLAYLISTS_VIEW),
             (devices_view.upcast_ref(), DEVICES_VIEW),
@@ -68,6 +71,7 @@ impl ContentStack {
         let empty = || gtk::Box::new(gtk::Orientation::Vertical, 0);
         Self::new(
             songs_view,
+            &empty(),
             &empty(),
             &empty(),
             &empty(),
@@ -123,14 +127,14 @@ mod tests {
     use super::*;
 
     fn pages() -> Vec<gtk::Box> {
-        (0..7)
+        (0..8)
             .map(|_| gtk::Box::new(gtk::Orientation::Vertical, 0))
             .collect()
     }
 
     fn content_stack(pages: &[gtk::Box]) -> ContentStack {
         ContentStack::new(
-            &pages[0], &pages[1], &pages[2], &pages[3], &pages[4], &pages[5], &pages[6],
+            &pages[0], &pages[1], &pages[2], &pages[3], &pages[4], &pages[5], &pages[6], &pages[7],
         )
     }
 
@@ -150,7 +154,7 @@ mod tests {
 
             stack.set_visible_child_name(DEVICES_VIEW);
             assert_eq!(stack.visible_child_name().as_deref(), Some(DEVICES_VIEW));
-            assert_eq!(visible_pages(&pages), [5]);
+            assert_eq!(visible_pages(&pages), [6]);
 
             stack.set_visible_child_name(SONGS_VIEW);
             assert_eq!(stack.visible_child_name().as_deref(), Some(SONGS_VIEW));

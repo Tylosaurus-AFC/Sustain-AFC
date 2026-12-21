@@ -60,49 +60,43 @@ class Cadena(unittest.TestCase):
             with self.subTest(cantidad=cantidad, audio=audio), tempfile.TemporaryDirectory() as tmp:
                 self.ejecutar(Path(tmp), cantidad, audio)
 
-    def test_lastfm_respuestas_simuladas_e_incrementales(self):
-        # Ejecutar ambos recolectores reales con el transporte HTTPS simulado.
+    def test_deezer_completa_solo_lo_que_falta(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             db = root / 'library.sqlite'
             crear(db, 3)
-            (root / 'lastfm.json').write_text(json.dumps({'api_key': 'clave-ficticia'}))
-            env = {'SUSTAIN_GENIUS_DATABASE': str(db), 'SUSTAIN_GENIUS_CACHE_DIR': tmp,
-                   'SUSTAIN_GENIUS_CREDENTIALS_FILE': str(root / 'lastfm.json'), 'LASTFM_API_KEY': ''}
+            env = {'SUSTAIN_GENIUS_DATABASE': str(db), 'SUSTAIN_GENIUS_CACHE_DIR': tmp}
             with patch.dict(os.environ, env):
-                for name in ['genius_config', 'genius_lastfm', 'genius_lastfm2']:
+                for name in ['genius_config', 'genius_deezer']:
                     sys.modules.pop(name, None)
-                import genius_lastfm as first
-                import genius_lastfm2 as second
+                import genius_deezer
                 from urllib.parse import urlparse, parse_qs
                 import io
                 calls = []
 
                 def response(request, timeout):
-                    query = parse_qs(urlparse(request.full_url).query)
-                    method = query['method'][0]
-                    calls.append(method)
-                    payload = {
-                        'artist.getsimilar': {'similarartists': {'artist': [{'name': 'Orquesta Nube 2', 'match': '0.8'}]}},
-                        'artist.gettoptags': {'toptags': {'tag': [{'name': 'rock', 'count': '100'}]}},
-                        'track.getsimilar': {'similartracks': {'track': [{'artist': {'name': 'Orquesta Nube 2'},
-                                                                        'name': 'La noche de cristal 2', 'match': '0.7'}]}},
-                        'artist.getinfo': {'artist': {'name': query.get('artist', [''])[0],
-                                                     'stats': {'listeners': '42'}, 'tags': {'tag': [{'name': 'rock'}]}}},
-                        'track.gettoptags': {'toptags': {'tag': [{'name': 'rock', 'count': '90'}]}},
-                    }[method]
+                    url = urlparse(request.full_url)
+                    self.assertEqual(url.netloc, 'api.deezer.com')
+                    calls.append(url.path)
+                    if url.path == '/search/artist':
+                        name = parse_qs(url.query)['q'][0]
+                        payload = {'data': [{'id': 7, 'name': name.upper(), 'nb_fan': 3}]}
+                    else:
+                        payload = {'data': [{'name': 'Otro'}, {'name': 'Otro más'}]}
                     return io.BytesIO(json.dumps(payload).encode())
 
-                with patch('urllib.request.urlopen', side_effect=response), patch('time.sleep'), patch.object(sys, 'argv', ['test']):
-                    first.main()
-                    second.main()
+                with patch('urllib.request.urlopen', side_effect=response), patch('time.sleep'):
+                    self.assertEqual(genius_deezer.main(), 0)
                     count = len(calls)
-                    first.main()
-                    second.main()
+                    self.assertEqual(genius_deezer.main(), 0)
                     self.assertEqual(len(calls), count, 'la segunda pasada usa solo caché')
-                cache = json.loads((root / 'lastfm-similares.json').read_text())
-                self.assertEqual(len(cache['tags_cancion']), 3)
-                self.assertEqual(len(set(calls)), 5)
+                cache = json.loads((root / 'lastfm-similares.json').read_text(encoding='utf-8'))
+                self.assertTrue(cache['artistas'])
+                self.assertEqual(next(iter(cache['artistas'].values()))[0], ['Otro', 1.0])
+                with patch('urllib.request.urlopen', side_effect=OSError), patch('time.sleep'):
+                    cache['artistas'], cache['deezer'] = {}, {}
+                    (root / 'lastfm-similares.json').write_text(json.dumps(cache), encoding='utf-8')
+                    genius_deezer.main()  # sin red termina, no se queda reintentando
 
 
 if __name__ == '__main__':

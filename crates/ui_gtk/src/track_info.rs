@@ -25,6 +25,7 @@ mod lyrics;
 mod multi;
 mod options;
 mod replace_file;
+mod retrieve;
 mod tag_chooser;
 
 use artwork::{ArtworkPage, set_frame_texture};
@@ -34,7 +35,8 @@ use lyrics::LyricsPage;
 pub(crate) use multi::open_multi_track_info_dialog;
 
 const DIALOG_WIDTH: i32 = 760;
-const COVER_THUMB_SIZE: i32 = 200;
+// Sustain300e: 120 px para que Resumen quepa sin cortarse en 1366×768.
+const COVER_THUMB_SIZE: i32 = 120;
 // Sustain300e: 240 (antes 320) para que los botones de la pestaña Portada
 // quepan en las páginas de 400 px de alto (pantalla de 768 px).
 const ARTWORK_PREVIEW_SIZE: i32 = 240;
@@ -47,7 +49,9 @@ const PAIR_ENTRY_WIDTH_CHARS: i32 = 4;
 const MAX_PAGES_HEIGHT: i32 = 400;
 
 /// Stack name of the Artwork tab, where Ctrl+V pastes the artwork.
+const SUMMARY_PAGE: &str = "summary";
 const DETAILS_PAGE: &str = "details";
+const LYRICS_PAGE: &str = "lyrics";
 const ARTWORK_PAGE: &str = "artwork";
 
 #[allow(clippy::too_many_arguments)]
@@ -122,7 +126,7 @@ pub(crate) fn open_track_info_dialog(
 
     let lyrics = LyricsPage::new(&initial.track.metadata);
 
-    let file_page = FilePage::new(&initial.track, initial.absolute_path.as_deref());
+    let file_page = FilePage::new(runtime, &initial.track, initial.absolute_path.as_deref());
     // Sustain300e: "Reemplazar archivo…" debajo de los datos del archivo.
     let file_tab = gtk::Box::new(gtk::Orientation::Vertical, 0);
     file_tab.append(&header.widget);
@@ -148,7 +152,7 @@ pub(crate) fn open_track_info_dialog(
     file_actions.append(&tag_button);
     file_tab.append(&file_actions);
     // Sustain300e: orden clásico de las siete pestañas de iTunes.
-    stack.add_titled(&file_tab, Some("summary"), &gettext("Summary"));
+    stack.add_titled(&file_tab, Some(SUMMARY_PAGE), &gettext("Summary"));
     stack.add_titled(&details.widget, Some(DETAILS_PAGE), &gettext("Info"));
     stack.add_titled(&options.video_widget, Some("video"), &gettext("Video"));
     stack.add_titled(
@@ -157,13 +161,13 @@ pub(crate) fn open_track_info_dialog(
         &gettext("Sorting"),
     );
     stack.add_titled(&options.widget, Some("options"), &gettext("Options"));
-    stack.add_titled(&lyrics.widget, Some("lyrics"), &gettext("Lyrics"));
+    stack.add_titled(&lyrics.widget, Some(LYRICS_PAGE), &gettext("Lyrics"));
     stack.add_titled(
         &artwork.widget,
         Some(ARTWORK_PAGE),
         &pgettext("Get Info tab", "Artwork"),
     );
-    stack.set_visible_child_name("summary");
+    stack.set_visible_child_name(SUMMARY_PAGE);
 
     let switcher = gtk::StackSwitcher::new();
     switcher.set_stack(Some(&stack));
@@ -191,6 +195,15 @@ pub(crate) fn open_track_info_dialog(
     let next = navigation_button("go-next-symbolic", &gettext("Next track (Ctrl+])"));
     buttons.append(&previous);
     buttons.append(&next);
+    // Sustain300e: acciones de cada pestaña en la barra inferior (portado de 250f1b30).
+    buttons.append(&page_actions(
+        &stack,
+        &[
+            (SUMMARY_PAGE, &file_page.show_in_folder),
+            (DETAILS_PAGE, &details.retrieve_button),
+            (LYRICS_PAGE, &lyrics.retrieve_button),
+        ],
+    ));
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
     buttons.append(&spacer);
@@ -227,6 +240,7 @@ pub(crate) fn open_track_info_dialog(
         options,
         file: file_page,
     });
+    retrieve::connect_retrieve_buttons(&pages, &cursor, command_controller);
     refresh_navigation_buttons(runtime, &cursor, &previous, &next);
 
     let navigate = {
@@ -313,6 +327,37 @@ pub(crate) fn open_track_info_dialog(
     window.present();
 }
 
+/// The bottom bar's slot for the action of the tab shown: each of
+/// `actions` while its tab is shown, nothing for a tab without one. The
+/// actions take no row of their tabs.
+fn page_actions(stack: &gtk::Stack, actions: &[(&str, &gtk::Button)]) -> gtk::Stack {
+    const NO_ACTION: &str = "none";
+    let slot = gtk::Stack::new();
+    slot.set_hhomogeneous(false);
+    slot.set_margin_start(8);
+    slot.add_named(
+        &gtk::Box::new(gtk::Orientation::Horizontal, 0),
+        Some(NO_ACTION),
+    );
+    for (page, action) in actions {
+        slot.add_named(*action, Some(page));
+    }
+    let follow = move |stack: &gtk::Stack, slot: &gtk::Stack| {
+        let page = stack
+            .visible_child_name()
+            .filter(|page| slot.child_by_name(page).is_some());
+        slot.set_visible_child_name(page.as_deref().unwrap_or(NO_ACTION));
+    };
+    follow(stack, &slot);
+    let slot_for_pages = slot.downgrade();
+    stack.connect_visible_child_name_notify(move |stack| {
+        if let Some(slot) = slot_for_pages.upgrade() {
+            follow(stack, &slot);
+        }
+    });
+    slot
+}
+
 struct DialogCursor {
     ordered_ids: Vec<TrackId>,
     index: usize,
@@ -361,6 +406,34 @@ struct DialogPages {
 }
 
 impl DialogPages {
+    /// The track as the Details and Lyrics tabs show it, edits included,
+    /// or the first Details field whose text is not a value it accepts.
+    /// Sustain300e: portado desde upstream `ee0f41fb`.
+    fn form_metadata(
+        &self,
+        cursor: &DialogCursor,
+    ) -> Result<sustain_app_runtime::TrackMetadata, details::InvalidField> {
+        let mut metadata = self.details.form_metadata(&cursor.baseline_metadata)?;
+        metadata.apply_change(&MetadataChange {
+            lyrics: self.lyrics.lyrics_diff(&cursor.baseline_metadata),
+            ..MetadataChange::default()
+        });
+        Ok(metadata)
+    }
+
+    /// Return the user to `invalid`, a field of the tab named `page`
+    /// holding text it cannot take, and say what it takes.
+    fn refuse(
+        &self,
+        page: &str,
+        invalid: details::InvalidField,
+        command_controller: &SharedCommandController,
+    ) {
+        self.stack.set_visible_child_name(page);
+        invalid.entry.grab_focus();
+        command_controller.report_command_warning(invalid.message);
+    }
+
     fn show_details(&self) {
         self.stack.set_visible_child_name(DETAILS_PAGE);
     }
@@ -612,13 +685,13 @@ fn build_header(track: &Track) -> Header {
     info.append(&title);
 
     let artist = gtk::Label::new(Some(&display_artist(&track.metadata)));
-    artist.add_css_class("track-info-subtitle");
+    artist.add_css_class("track-info-artist");
     artist.set_xalign(0.0);
     artist.set_ellipsize(gtk::pango::EllipsizeMode::End);
     info.append(&artist);
 
     let album = gtk::Label::new(track.metadata.album.as_deref());
-    album.add_css_class("track-info-subtitle");
+    album.add_css_class("track-info-album");
     album.set_xalign(0.0);
     album.set_ellipsize(gtk::pango::EllipsizeMode::End);
     album.set_visible(track.metadata.album.is_some());
@@ -717,6 +790,25 @@ mod tests {
         let target = find_valid_index_by(&cursor, Direction::Next, |track_id| track_id == third.id);
 
         assert_eq!(target, Some(2));
+    }
+
+    #[test]
+    fn the_bottom_bar_holds_the_action_of_the_tab_shown() {
+        crate::test_support::with_gtk(|| {
+            let pages = gtk::Stack::new();
+            for page in ["with", "without"] {
+                pages.add_named(&gtk::Box::new(gtk::Orientation::Vertical, 0), Some(page));
+            }
+            let action = gtk::Button::with_label("Act");
+
+            let slot = super::page_actions(&pages, &[("with", &action)]);
+            assert_eq!(slot.visible_child().as_ref(), Some(action.upcast_ref()));
+
+            pages.set_visible_child_name("without");
+            assert_ne!(slot.visible_child().as_ref(), Some(action.upcast_ref()));
+            pages.set_visible_child_name("with");
+            assert_eq!(slot.visible_child().as_ref(), Some(action.upcast_ref()));
+        });
     }
 
     fn track(id: i64, title: &str, play_count: u64, rating: u8) -> Track {

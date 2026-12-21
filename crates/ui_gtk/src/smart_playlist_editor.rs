@@ -17,7 +17,7 @@ use sustain_app_runtime::{
 use sustain_i18n::gettext;
 
 use super::{
-    SMART_PLAYLIST_EDITOR_HEIGHT, SMART_PLAYLIST_EDITOR_WIDTH, WINDOW_SHADOW_MARGIN,
+    SMART_PLAYLIST_EDITOR_HEIGHT, SMART_PLAYLIST_EDITOR_WIDTH,
     command_controller::SharedCommandController, sidebar_context::unique_default_name,
 };
 
@@ -335,31 +335,20 @@ pub(crate) fn open_smart_playlist_editor(
 ) {
     let window = gtk::Window::builder()
         .title(gettext("Smart Playlist"))
-        .decorated(false)
         .transient_for(parent)
         .modal(true)
-        .default_width(SMART_PLAYLIST_EDITOR_WIDTH + WINDOW_SHADOW_MARGIN * 2)
-        .default_height(SMART_PLAYLIST_EDITOR_HEIGHT + WINDOW_SHADOW_MARGIN * 2)
+        .default_width(SMART_PLAYLIST_EDITOR_WIDTH)
+        .default_height(SMART_PLAYLIST_EDITOR_HEIGHT)
         .resizable(true)
         .build();
-    window.add_css_class("app-window");
     window.add_css_class("smart-playlist-editor");
 
-    let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    frame.add_css_class("preferences-frame");
-    frame.set_hexpand(true);
-    frame.set_vexpand(true);
-    frame.set_margin_top(WINDOW_SHADOW_MARGIN);
-    frame.set_margin_end(WINDOW_SHADOW_MARGIN);
-    frame.set_margin_bottom(WINDOW_SHADOW_MARGIN);
-    frame.set_margin_start(WINDOW_SHADOW_MARGIN);
-    frame.set_size_request(SMART_PLAYLIST_EDITOR_WIDTH, SMART_PLAYLIST_EDITOR_HEIGHT);
-
-    let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    panel.add_css_class("preferences-panel");
-    panel.set_hexpand(true);
-    panel.set_vexpand(true);
-    panel.set_overflow(gtk::Overflow::Hidden);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    // Sustain300e: conservar la clase para el fondo opaco y controles táctiles.
+    body.add_css_class("preferences-panel");
+    body.set_hexpand(true);
+    body.set_vexpand(true);
+    body.set_size_request(SMART_PLAYLIST_EDITOR_WIDTH, SMART_PLAYLIST_EDITOR_HEIGHT);
 
     let close_row = close_row_for(&window);
 
@@ -572,10 +561,10 @@ pub(crate) fn open_smart_playlist_editor(
     buttons.append(&ok_button);
     content.append(&buttons);
 
-    panel.append(&close_row);
-    panel.append(&content);
-    frame.append(&panel);
-    window.set_child(Some(&frame));
+    // The close row is the window's titlebar, so GTK frames the window.
+    window.set_titlebar(Some(&close_row));
+    body.append(&content);
+    window.set_child(Some(&body));
 
     // The controller belongs to the window and reaches it through itself,
     // not a capture (#370).

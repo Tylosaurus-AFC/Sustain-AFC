@@ -11,8 +11,10 @@
 //!
 //! Each row is a two-line cell (title over artist) with the track's
 //! artwork on the left. Explicit Up Next rows expose an evict control that
-//! fades in on hover and reorder by drag-and-drop; source-continuation rows
-//! are a read-only preview. Double-clicking either kind starts that track
+//! fades in on hover. Any row reorders by drag-and-drop, which makes it and
+//! every row above where it lands part of Up Next (see
+//! [`sustain_app_runtime::PlaybackQueue::move_within_queue`]). Double-clicking
+//! either kind starts that track
 //! within the existing queue. Mutations flow through [`PlaybackCommand`] so
 //! the runtime's `PlaybackQueue` stays the single source of truth. A
 //! secondary (right) click on the Next button opens the popover; being
@@ -149,7 +151,7 @@ impl QueueView {
         playback_changed: PlaybackChangedCallback,
         next_button: &gtk::Button,
         previous_button: &gtk::Button,
-        window_content: &gtk::Widget,
+        window: &gtk::Window,
     ) -> Self {
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let stack = gtk::Stack::new();
@@ -232,7 +234,7 @@ impl QueueView {
         content.add_css_class("queue-popover-content");
         content.append(&stack);
         // Frosted glass: the window shows through the popover blurred.
-        popover.set_child(Some(&BackdropBlur::new(&content, window_content)));
+        popover.set_child(Some(&BackdropBlur::new(&content, window)));
         popover.set_parent(next_button);
 
         {
@@ -528,9 +530,9 @@ fn build_queue_row() -> gtk::Box {
     evict.add_css_class("flat");
     evict.set_valign(gtk::Align::Center);
     evict.set_tooltip_text(Some(&gettext("Remove from queue")));
-    // Hidden until the row is hovered; kept allocated (opacity, not
-    // visibility) so revealing it never shifts the title's width, and
-    // untargetable while invisible so it is never an unseen click target.
+    // Shown while the row is hovered; kept allocated (opacity, not
+    // visibility) so revealing it never shifts the title's width.
+    // `apply_queue_row_kind` makes it a click target on Up Next rows.
     evict.set_opacity(0.0);
     evict.set_can_target(false);
     row.append(&evict);
@@ -577,12 +579,10 @@ fn install_queue_row_handlers(row: &gtk::Box, list_item: &gtk::ListItem, ctx: &Q
                 return;
             }
             evict_enter.set_opacity(1.0);
-            evict_enter.set_can_target(true);
         });
         let evict_leave = evict.clone();
         motion.connect_leave(move |_| {
             evict_leave.set_opacity(0.0);
-            evict_leave.set_can_target(false);
         });
         row.add_controller(motion);
     }
@@ -599,9 +599,6 @@ fn install_queue_row_drag(row: &gtk::Box, list_item: &gtk::ListItem) {
     drag_source.connect_prepare(move |_, _, _| {
         let list_item = list_item.upgrade()?;
         let entry = queue_row_entry(list_item.item())?;
-        if !entry.is_curated() {
-            return None;
-        }
         Some(gdk::ContentProvider::for_value(
             &queue_drag_payload(entry.track_id()).to_value(),
         ))
@@ -627,7 +624,7 @@ fn install_queue_row_drop(row: &gtk::Box, list_item: &gtk::ListItem, ctx: &Queue
         let (Some(list_item), Some(row)) = (item_for_motion.upgrade(), target.widget()) else {
             return gdk::DragAction::empty();
         };
-        if !queue_row_entry(list_item.item()).is_some_and(PlaybackQueueEntry::is_curated) {
+        if queue_row_entry(list_item.item()).is_none() {
             return gdk::DragAction::empty();
         }
         set_queue_drop_indicator(&row, drop_after(&row, y));
@@ -660,9 +657,6 @@ fn install_queue_row_drop(row: &gtk::Box, list_item: &gtk::ListItem, ctx: &Queue
         let Some(target) = queue_row_entry(list_item.item()) else {
             return false;
         };
-        if !target.is_curated() {
-            return false;
-        }
         let target_id = target.track_id();
         if dragged == target_id {
             return false;
@@ -878,9 +872,16 @@ fn apply_queue_row_kind(row: &gtk::Box, entry: PlaybackQueueEntry) {
     let Some((_, _, _, evict)) = queue_row_widgets(row) else {
         return;
     };
-    evict.set_opacity(0.0);
-    evict.set_can_target(false);
-    if entry.is_curated() {
+    // An Up Next row's control takes clicks even before it is revealed.
+    // Removing an entry rebinds the rows, and the next one slides under
+    // a pointer that has not moved, so no hover reveals its control;
+    // clicking the same spot again must remove that entry too, not land
+    // on the row, where two clicks start the song (#452).
+    let curated = entry.is_curated();
+    evict.set_can_target(curated);
+    let hovered = row.state_flags().contains(gtk::StateFlags::PRELIGHT);
+    evict.set_opacity(if curated && hovered { 1.0 } else { 0.0 });
+    if curated {
         row.remove_css_class("queue-row-continuation");
     } else {
         row.add_css_class("queue-row-continuation");
@@ -1005,7 +1006,7 @@ mod tests {
                 std::rc::Rc::new(|| {}),
                 &next,
                 &previous,
-                controls.upcast_ref(),
+                &window,
             );
 
             let controllers = next.observe_controllers();
@@ -1125,6 +1126,78 @@ mod tests {
         });
     }
 
+    /// Every Up Next row's remove control takes clicks before any hover
+    /// reveals it: removing an entry rebinds the rows under a pointer
+    /// that has not moved, and a click aimed at the control must not
+    /// land on the row, where two clicks start the song (#452).
+    #[test]
+    fn up_next_remove_controls_take_clicks_after_the_rows_rebind() {
+        crate::test_support::with_gtk(|| {
+            use gtk::prelude::*;
+            use sustain_app_runtime::{
+                ApplicationCommand, PlaybackCommand, PlaybackQueueRequest, PlaybackQueueSource,
+            };
+            let id = |value| TrackId::new(value).expect("valid test track id");
+            let root = std::env::temp_dir().join(format!(
+                "sustain-ui-test-queue-evict-{}",
+                std::process::id()
+            ));
+            let runtime = crate::test_support::playable_runtime_with_tracks(
+                &root,
+                vec![
+                    crate::test_support::track(1, "One"),
+                    crate::test_support::track(2, "Two"),
+                    crate::test_support::track(3, "Three"),
+                ],
+            );
+            for command in [
+                PlaybackCommand::PlayTrack {
+                    track_id: id(1),
+                    queue: PlaybackQueueRequest {
+                        source: PlaybackQueueSource::Library,
+                        ordered_track_ids: vec![id(1)],
+                    },
+                },
+                PlaybackCommand::EnqueueLast(vec![id(2), id(3)]),
+            ] {
+                runtime
+                    .borrow_mut()
+                    .handle_command(ApplicationCommand::Playback(command))
+                    .expect("the command runs");
+            }
+            let (window, view) = open_queue_view(&runtime);
+            let evict_targets = || {
+                view.list_items
+                    .borrow()
+                    .iter()
+                    .filter_map(glib::WeakRef::upgrade)
+                    // A released list item keeps its item until reused.
+                    .filter(|list_item| {
+                        list_item.item().is_some()
+                            && list_item.item() == view.store.item(list_item.position())
+                    })
+                    .filter_map(|list_item| list_item.child())
+                    .filter_map(|child| child.downcast::<gtk::Box>().ok())
+                    .map(|row| super::queue_row_widgets(&row).expect("a queue row").3)
+                    .map(|evict| evict.can_target())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(evict_targets(), [true, true]);
+
+            runtime
+                .borrow_mut()
+                .handle_command(ApplicationCommand::Playback(
+                    PlaybackCommand::RemoveFromQueue(track_id(2)),
+                ))
+                .expect("the entry leaves Up Next");
+            view.rebuild();
+            drain_main_context();
+            assert_eq!(evict_targets(), [true]);
+            window.destroy();
+            std::fs::remove_dir_all(&root).expect("the library folder is removed");
+        });
+    }
+
     /// A queue view over `runtime`, opened in a window of its own.
     fn open_queue_view(runtime: &crate::SharedRuntime) -> (gtk::Window, super::QueueView) {
         use gtk::prelude::*;
@@ -1147,7 +1220,7 @@ mod tests {
             std::rc::Rc::new(|| {}),
             &next,
             &previous,
-            controls.upcast_ref(),
+            &window,
         );
         let controllers = next.observe_controllers();
         let keys = (0..controllers.n_items())

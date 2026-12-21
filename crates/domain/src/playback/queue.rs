@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 AnnoyingTechnology
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-use crate::{PlaylistId, SmartPlaylistId, TrackId};
+use crate::{PlaylistFolderId, PlaylistId, SmartPlaylistId, TrackId};
 
 use super::{PlayableId, PlaybackOptions, RepeatMode, ShuffleMode, shuffle::shuffled_track_ids};
 
@@ -14,6 +14,8 @@ pub enum PlaybackQueueSource {
     Album,
     Playlist(PlaylistId),
     SmartPlaylist(SmartPlaylistId),
+    /// The tracks of every playlist and smart playlist nested in a folder.
+    PlaylistFolder(PlaylistFolderId),
     /// The tracks of the list `within` that match the normalized search
     /// `query`. Each search is its own list: another query, or the same
     /// query over another list, is another source.
@@ -23,6 +25,8 @@ pub enum PlaybackQueueSource {
     },
     /// The Duplicates view's candidate groups.
     Duplicates,
+    /// The History view's logged plays, latest first.
+    History,
     /// The tracks of the audio CD being played.
     AudioCd,
     /// Sustain300e: episodios ajenos a la biblioteca musical.
@@ -37,8 +41,8 @@ impl PlaybackQueueSource {
     /// True for queue sources where Smart Shuffle is meaningful — a
     /// stable library-scale corpus where engagement signals carry across
     /// sessions. Smart is silently downgraded to pure random for ad-hoc
-    /// sources (Album / SmartPlaylist / SearchResults / Duplicates /
-    /// AudioCd) where
+    /// sources (Album / SmartPlaylist / PlaylistFolder / SearchResults /
+    /// Duplicates / AudioCd) where
     /// the candidate pool is intentionally narrow and the user is
     /// signalling an explicit listening context, not asking for discovery.
     pub fn supports_smart_shuffle(&self) -> bool {
@@ -167,6 +171,7 @@ impl PlaybackQueue {
         options: PlaybackOptions,
         shuffle_seed: u64,
     ) -> Self {
+        let ordered_track_ids = first_occurrences(ordered_track_ids);
         let current_track_id = ordered_track_ids
             .contains(&current_track_id)
             .then_some(current_track_id);
@@ -422,7 +427,7 @@ impl PlaybackQueue {
             .filter(|entry| entry.is_curated() && available_track_ids.contains(&entry.track_id))
             .map(|entry| entry.track_id)
             .collect::<Vec<_>>();
-        self.ordered_track_ids = ordered_track_ids;
+        self.ordered_track_ids = first_occurrences(ordered_track_ids);
         self.current_track_id = current_track_id;
         self.layout = build_layout(
             &self.ordered_track_ids,
@@ -459,29 +464,22 @@ impl PlaybackQueue {
     /// as rolled: the new order is what playback follows once shuffle is
     /// turned off.
     pub fn reorder_source(&mut self, listed_track_ids: &[PlayableId]) {
-        // The listed tracks the source holds, in the list's order, each
-        // as many times as both hold it.
-        let mut unclaimed = track_counts(&self.ordered_track_ids);
-        let listed: Vec<PlayableId> = listed_track_ids
-            .iter()
-            .copied()
-            .filter(|track_id| match unclaimed.get_mut(track_id) {
-                Some(count) if *count > 0 => {
-                    *count -= 1;
-                    true
-                }
-                _ => false,
-            })
-            .collect();
+        // The listed tracks the source holds, in the list's order.
+        let held: HashSet<PlayableId> = self.ordered_track_ids.iter().copied().collect();
+        let listed = first_occurrences(
+            listed_track_ids
+                .iter()
+                .copied()
+                .filter(|track_id| held.contains(track_id))
+                .collect(),
+        );
         // Their positions in the source, filled in the list's order.
-        let mut positions_left = track_counts(&listed);
+        let listed_set: HashSet<PlayableId> = listed.iter().copied().collect();
         let mut listed = listed.into_iter();
         for track_id in &mut self.ordered_track_ids {
-            if let Some(count) = positions_left.get_mut(track_id)
-                && *count > 0
+            if listed_set.contains(track_id)
                 && let Some(listed_track_id) = listed.next()
             {
-                *count -= 1;
                 *track_id = listed_track_id;
             }
         }
@@ -713,15 +711,17 @@ impl PlaybackQueue {
         true
     }
 
-    /// Reorder one curated Up Next track within the queue, moving it so it plays
-    /// immediately before (`place_after == false`) or after
-    /// (`place_after == true`) another upcoming track. Edits only the
-    /// realised play order — the source pool's membership is unchanged —
-    /// so no shuffle re-roll happens.
+    /// Move one upcoming track so it plays immediately before
+    /// (`place_after == false`) or after (`place_after == true`) another
+    /// upcoming track, then make every upcoming track down to the moved one
+    /// part of Up Next: what the user lined up by hand keeps its order
+    /// whatever the source does later. A continuation track dragged up thus
+    /// leaves the source playthrough, taking the tracks it passes with it.
+    /// Edits only the realised play order — the source pool's membership is
+    /// unchanged — so no shuffle re-roll happens.
     ///
-    /// No-op (returns `false`) when the two tracks are the same, when
-    /// either is not a curated upcoming entry. Backs the queue view's
-    /// drag-to-reorder.
+    /// No-op (returns `false`) when the two tracks are the same or either is
+    /// not upcoming. Backs the queue view's drag-to-reorder.
     pub fn move_within_queue(
         &mut self,
         track_id: PlayableId,
@@ -731,22 +731,30 @@ impl PlaybackQueue {
         if track_id == target_track_id {
             return false;
         }
-        {
-            let upcoming = self.upcoming_entries();
-            if !contains_curated(upcoming, track_id) || !contains_curated(upcoming, target_track_id)
-            {
-                return false;
-            }
+        let Some(start) = self.upcoming_start() else {
+            return false;
+        };
+        let upcoming = match &mut self.layout {
+            PlaybackQueueLayout::Eager { play_order } => &mut play_order[start..],
+            PlaybackQueueLayout::Lazy { played_history, .. } => &mut played_history[start..],
+        };
+        let (Some(from), Some(target)) = (
+            entry_position(upcoming, track_id),
+            entry_position(upcoming, target_track_id),
+        ) else {
+            return false;
+        };
+        // The slot the moved entry lands in, counted once it has left its own.
+        let to = target - usize::from(from < target) + usize::from(place_after);
+        if from < to {
+            upcoming[from..=to].rotate_left(1);
+        } else {
+            upcoming[to..=from].rotate_right(1);
         }
-
-        match &mut self.layout {
-            PlaybackQueueLayout::Eager { play_order } => {
-                reposition_track(play_order, track_id, target_track_id, place_after)
-            }
-            PlaybackQueueLayout::Lazy { played_history, .. } => {
-                reposition_track(played_history, track_id, target_track_id, place_after)
-            }
+        for entry in &mut upcoming[..=to] {
+            entry.kind = PlaybackQueueEntryKind::Curated;
         }
+        true
     }
 
     fn adjacent_track_id(&self, step: TrackStep) -> Option<PlayableId> {
@@ -827,24 +835,28 @@ impl PlaybackQueue {
     }
 
     fn upcoming_entries(&self) -> &[PlaybackQueueEntry] {
-        let Some(current_track_id) = self.current_track_id else {
+        let Some(start) = self.upcoming_start() else {
             return &[];
         };
         match &self.layout {
-            PlaybackQueueLayout::Eager { play_order } => match play_order
+            PlaybackQueueLayout::Eager { play_order } => &play_order[start..],
+            PlaybackQueueLayout::Lazy { played_history, .. } => &played_history[start..],
+        }
+    }
+
+    /// Where the upcoming entries start in the realised order; `None` when
+    /// nothing plays.
+    fn upcoming_start(&self) -> Option<usize> {
+        let current_track_id = self.current_track_id?;
+        match &self.layout {
+            PlaybackQueueLayout::Eager { play_order } => play_order
                 .iter()
                 .position(|entry| entry.track_id == current_track_id)
-            {
-                Some(index) => &play_order[index + 1..],
-                None => &[],
-            },
+                .map(|index| index + 1),
             PlaybackQueueLayout::Lazy {
                 played_history,
                 cursor,
-            } => {
-                let start = cursor.saturating_add(1).min(played_history.len());
-                &played_history[start..]
-            }
+            } => Some(cursor.saturating_add(1).min(played_history.len())),
         }
     }
 }
@@ -939,13 +951,11 @@ fn eager_play_order(
     play_order
 }
 
-/// How many times each track occurs in `track_ids`.
-fn track_counts(track_ids: &[PlayableId]) -> HashMap<PlayableId, usize> {
-    let mut counts = HashMap::with_capacity(track_ids.len());
-    for track_id in track_ids {
-        *counts.entry(*track_id).or_insert(0) += 1;
-    }
-    counts
+/// `track_ids` with each track kept at its first place only.
+fn first_occurrences(mut track_ids: Vec<PlayableId>) -> Vec<PlayableId> {
+    let mut seen = HashSet::with_capacity(track_ids.len());
+    track_ids.retain(|track_id| seen.insert(*track_id));
+    track_ids
 }
 
 fn queue_candidates(track_ids: &[PlayableId], current_track_id: PlayableId) -> Vec<PlayableId> {
@@ -995,39 +1005,6 @@ fn curated_tail(order: &[PlaybackQueueEntry], start: usize) -> usize {
         .take_while(|entry| entry.is_curated())
         .count()
         + start
-}
-
-fn contains_curated(entries: &[PlaybackQueueEntry], track_id: PlayableId) -> bool {
-    entries
-        .iter()
-        .any(|entry| entry.track_id == track_id && entry.is_curated())
-}
-
-/// Move `moved` within `order` so it sits immediately before or after
-/// `target`. Both ids are expected to be present (the caller validates
-/// against the upcoming slice); if `target` somehow vanished after the
-/// removal the move is rolled back and `false` returned.
-fn reposition_track(
-    order: &mut Vec<PlaybackQueueEntry>,
-    moved: PlayableId,
-    target: PlayableId,
-    place_after: bool,
-) -> bool {
-    let Some(from) = entry_position(order, moved) else {
-        return false;
-    };
-    let entry = order.remove(from);
-    let Some(target_index) = entry_position(order, target) else {
-        order.insert(from, entry);
-        return false;
-    };
-    let insert_at = if place_after {
-        target_index + 1
-    } else {
-        target_index
-    };
-    order.insert(insert_at, entry);
-    true
 }
 
 fn build_pure_play_order(

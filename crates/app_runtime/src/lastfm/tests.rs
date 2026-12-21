@@ -83,6 +83,7 @@ fn worker(store: Arc<SqliteLibraryStore>, path: &Path, client: Client) -> Worker
         status: Arc::new(Mutex::new(Status::default())),
         retry: Retry::default(),
         legacy_queue: None,
+        last_adjusted_ts: std::cell::Cell::new(None),
     }
 }
 
@@ -162,7 +163,7 @@ fn aggregated_ipod_retries_only_the_unaccepted_timestamp() {
     let parameters = request
         .recv_timeout(Duration::from_secs(5))
         .expect("petición");
-    assert_eq!(parameters["timestamp[0]"], "1999998");
+    assert_eq!(parameters["timestamp[0]"], "1999520");
     assert!(!parameters.contains_key("timestamp[1]"));
     assert_eq!(store.scrobble_status().expect("estado").pending, 2);
 
@@ -174,11 +175,11 @@ fn aggregated_ipod_retries_only_the_unaccepted_timestamp() {
         request
             .recv_timeout(Duration::from_secs(5))
             .expect("aplazada")["timestamp[0]"],
-        "1999999"
+        "1999760"
     );
     assert_eq!(store.scrobble_status().expect("estado").pending, 2);
 
-    for timestamp in ["1999999", "2000000"] {
+    for timestamp in ["1999760", "2000000"] {
         let (client, request) = server(accepted(1));
         worker.client = client;
         worker.send_batch(2_000_012).expect("reanudar");
@@ -239,7 +240,7 @@ fn offline_and_invalid_session_keep_queue_until_reconnected() {
 }
 
 #[test]
-fn old_events_are_marked_and_muted_events_never_enter_queue() {
+fn old_events_stay_pending_and_muted_events_never_enter_queue() {
     let store = store();
     let id = TrackId::new(1).expect("id");
     store
@@ -277,9 +278,11 @@ fn old_events_are_marked_and_muted_events_never_enter_queue() {
         true,
         true
     ));
-    assert!(store.pending_scrobbles(2_000_001).expect("cola").is_empty());
+    // Decisión de diseño (20 dic 2026): lo viejo ya no caduca; queda pendiente (se ajusta la fecha al enviar).
+    // Los silenciados no entran nunca a la cola.
+    assert_eq!(store.pending_scrobbles(2_000_001).expect("cola").len(), 1);
     assert_eq!(store.play_events().expect("historial conservado").len(), 4);
-    assert_eq!(store.scrobble_status().expect("estado").pending, 0);
+    assert_eq!(store.scrobble_status().expect("estado").pending, 1);
 }
 
 #[test]
@@ -471,4 +474,75 @@ fn voice_memo_skips_now_playing_and_pending_scrobbles() {
     assert!(!parameters.contains_key("track[1]"));
     assert_eq!(store.scrobble_status().expect("estado").pending, 0);
     assert_eq!(store.play_events().expect("historial conservado").len(), 2);
+}
+
+#[test]
+fn adjust_scrobble_timestamp_preserves_order_window_and_recent() {
+    let now = 1_750_000_000_i64;
+    let min_valid = now - LASTFM_ADJUST_WINDOW_SECS;
+    let mut last_adjusted = None;
+
+    // Tres escuchas viejas (>14 días) en orden ascendente: se ajustan a min_valid, +1, +2.
+    let t1 = adjust_scrobble_timestamp(now - 30 * 86_400, now, &mut last_adjusted);
+    let t2 = adjust_scrobble_timestamp(now - 20 * 86_400, now, &mut last_adjusted);
+    let t3 = adjust_scrobble_timestamp(now - 15 * 86_400, now, &mut last_adjusted);
+    assert_eq!(t1, min_valid);
+    assert_eq!(t2, min_valid + 1);
+    assert_eq!(t3, min_valid + 2);
+    assert!(t1 < t2 && t2 < t3 && t3 <= now);
+
+    // Una escucha reciente queda intacta.
+    let recent = now - 3600;
+    let t4 = adjust_scrobble_timestamp(recent, now, &mut last_adjusted);
+    assert_eq!(t4, recent);
+
+    // Nunca en el futuro aunque la fecha venga adelantada.
+    let future = adjust_scrobble_timestamp(now + 500, now, &mut last_adjusted);
+    assert_eq!(future, now);
+}
+
+#[test]
+fn old_plays_over_14_days_are_adjusted_for_lastfm_but_keep_real_timestamp_in_db() {
+    let store = store();
+    let track_id = TrackId::new(1).expect("id");
+    let now = 1_750_000_000_i64;
+    let old_1 = now - 30 * 86_400;
+    let old_2 = now - 20 * 86_400;
+    let recent = now - 600;
+
+    store
+        .record_play_event(track_id, old_1, PlaySource::Ipod, 1)
+        .expect("vieja 1");
+    store
+        .record_play_event(track_id, old_2, PlaySource::Ipod, 1)
+        .expect("vieja 2");
+    store
+        .record_play_event(track_id, recent, PlaySource::Laptop, 1)
+        .expect("reciente");
+
+    let directory = tempfile::tempdir().expect("directorio");
+    let (client, request) = server(accepted(3));
+    let worker = worker(store.clone(), &directory.path().join("lastfm.json"), client);
+    worker.send_batch(now).expect("envío con ajuste");
+
+    let parameters = request
+        .recv_timeout(Duration::from_secs(5))
+        .expect("petición");
+    let ts0: i64 = parameters["timestamp[0]"].parse().expect("ts0");
+    let ts1: i64 = parameters["timestamp[1]"].parse().expect("ts1");
+    let ts2: i64 = parameters["timestamp[2]"].parse().expect("ts2");
+    let min_valid = now - LASTFM_ADJUST_WINDOW_SECS;
+
+    assert_eq!(ts0, min_valid);
+    assert_eq!(ts1, min_valid + 1);
+    assert_eq!(ts2, recent);
+    assert!(ts0 < ts1 && ts1 < ts2 && ts2 <= now);
+    assert_eq!(store.scrobble_status().expect("estado").pending, 0);
+
+    // play_events conserva intactas las fechas reales.
+    let saved = store.play_events().expect("eventos");
+    assert_eq!(saved.len(), 3);
+    assert_eq!(saved[0].played_at_unix, old_1);
+    assert_eq!(saved[1].played_at_unix, old_2);
+    assert_eq!(saved[2].played_at_unix, recent);
 }

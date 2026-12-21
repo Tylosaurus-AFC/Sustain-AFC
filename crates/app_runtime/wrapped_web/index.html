@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0C0E">
+<title>Wrapped · Your listening archive</title>
+<link rel="preload" href="fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+<div class="shell" id="shell">
+
+  <!-- Panel de periodo (escritorio: columna izquierda · móvil: hoja inferior) -->
+  <aside class="panel" id="panel" aria-label="Period">
+    <div class="panel-cab">
+      <div class="marca"><span class="marca-1">WRAPPED</span></div>
+      <div class="marca-sub">YOUR LISTENING ARCHIVE</div>
+    </div>
+
+    <div class="grupo">
+      <label class="et">View period</label>
+      <div class="chips" id="modos" role="tablist">
+        <button data-modo="todo" class="chip">All</button>
+        <button data-modo="anio" class="chip">Year</button>
+        <button data-modo="mes" class="chip">Month</button>
+        <button data-modo="rango" class="chip">Range</button>
+      </div>
+    </div>
+
+    <div class="grupo" id="g-anio" hidden>
+      <label class="et" for="sel-anio">Year</label>
+      <select id="sel-anio" class="campo"></select>
+    </div>
+    <div class="grupo" id="g-mes" hidden>
+      <label class="et" for="sel-mes">Month</label>
+      <select id="sel-mes" class="campo"></select>
+    </div>
+    <div class="grupo" id="g-rango" hidden>
+      <label class="et" for="f-desde">From</label>
+      <input type="date" id="f-desde" class="campo">
+      <label class="et" for="f-hasta" style="margin-top:10px">To</label>
+      <input type="date" id="f-hasta" class="campo">
+    </div>
+
+    <div class="resumen-p" id="resumen-p"></div>
+
+    <div class="grupo" id="g-indice">
+      <label class="et">Slides</label>
+      <ol class="indice" id="indice"></ol>
+    </div>
+
+    <button class="cerrar-hoja" id="cerrar-hoja">Done</button>
+    <div class="pie">Everything is computed in your browser from your own history. Nothing leaves this computer.</div>
+  </aside>
+
+  <!-- Escenario 9:16 -->
+  <main class="escena" id="escena">
+    <div class="viewport" id="viewport">
+      <div class="stage" id="stage" role="img" aria-label="Stories of your year in music"></div>
+      <div class="toques" id="toques" aria-hidden="true"><i data-ir="-1"></i><i data-ir="0"></i><i data-ir="1"></i></div>
+      <div class="barra" id="barra"></div>
+      <div class="acciones">
+        <button class="ic" id="b-periodo" aria-label="Change period">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+        </button>
+        <button class="ic" id="b-pausa" aria-label="Pause">
+          <svg viewBox="0 0 24 24" width="22" height="22" id="ic-pausa"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Columna derecha (escritorio): nota técnica -->
+  <aside class="lateral" id="lateral">
+    <div class="et">Data</div>
+    <div class="dato-linea" id="meta-datos"></div>
+    <div class="et" style="margin-top:22px">Shortcuts</div>
+    <div class="dato-linea">← → change slide<br>space to pause<br>press and hold to stop</div>
+  </aside>
+</div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

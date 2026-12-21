@@ -2,6 +2,7 @@
 // Copyright (C) 2026 AnnoyingTechnology
 
 //! Sustain300e: las tres vistas de podcasts siguen la organización de iTunes 11.
+use crate::status_bar::StatusBar;
 use crate::{
     PlaybackChangedCallback, SharedRuntime, content_stack::ContentStack, sidebar::PlaylistSidebar,
 };
@@ -64,6 +65,9 @@ struct PodcastPage {
     #[cfg(test)]
     episode_rows_built: Cell<usize>,
     unplayed_only: Cell<bool>,
+    episode_scroll: RefCell<Option<((i64, bool), gtk::ScrolledWindow)>>,
+    status_bar: RefCell<Option<StatusBar>>,
+    episode_restore: Cell<Option<f64>>,
     items: RefCell<Vec<Rc<PodcastSubscription>>>,
     pending: RefCell<HashSet<EpisodeKey>>,
     download_widgets: RefCell<HashMap<EpisodeKey, Vec<glib::WeakRef<gtk::Stack>>>>,
@@ -80,6 +84,7 @@ pub(crate) fn install(
     sidebar: &PlaylistSidebar,
     runtime: SharedRuntime,
     changed: PlaybackChangedCallback,
+    status_bar: &StatusBar,
 ) {
     let Some(store) = runtime.borrow().podcast_library_store() else {
         return;
@@ -100,6 +105,15 @@ pub(crate) fn install(
         return;
     };
     let page = PodcastPage::new(worker, runtime, changed, directory);
+    page.status_bar.replace(Some(status_bar.clone()));
+    page.widget.connect_map({
+        let weak = Rc::downgrade(&page);
+        move |_| {
+            if let Some(page) = weak.upgrade() {
+                page.update_status();
+            }
+        }
+    });
     stack.widget().add_named(&page.widget, Some("podcasts"));
     sidebar.add_podcasts_navigation(Rc::new({
         let stack = stack.clone();
@@ -245,6 +259,9 @@ impl PodcastPage {
             #[cfg(test)]
             episode_rows_built: Cell::new(0),
             unplayed_only: Cell::new(true),
+            episode_scroll: RefCell::new(None),
+            status_bar: RefCell::new(None),
+            episode_restore: Cell::new(None),
             items: RefCell::new(Vec::new()),
             pending: RefCell::new(HashSet::new()),
             download_widgets: RefCell::new(HashMap::new()),
@@ -421,11 +438,18 @@ impl PodcastPage {
         let bytes = episodes
             .iter()
             .fold(0u64, |sum, e| sum.saturating_add(e.downloaded_bytes));
-        self.status.set_text(&tr_format!(
+        let text = tr_format!(
             gettext("{count} episodes, {size} GB"),
             count = episodes.len(),
             size = format!("{:.2}", bytes as f64 / 1_000_000_000.0)
-        ));
+        );
+        self.status.set_text(&text);
+        // Sustain300e: la barra general tapa la etiqueta de esta página.
+        if self.widget.is_mapped()
+            && let Some(status_bar) = self.status_bar.borrow().as_ref()
+        {
+            status_bar.set_summary_text(&text);
+        }
     }
     fn error(&self, message: String) {
         self.runtime.borrow_mut().push_ephemeral_notification(

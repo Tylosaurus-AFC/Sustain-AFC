@@ -3,6 +3,7 @@
 
 use gtk::prelude::*;
 use sustain_app_runtime::{FieldChange, TrackMetadata};
+use sustain_i18n::gettext;
 
 use crate::metadata_diff::text_diff_preserve_newlines;
 
@@ -10,6 +11,10 @@ use crate::metadata_diff::text_diff_preserve_newlines;
 pub(super) struct LyricsPage {
     pub(super) widget: gtk::ScrolledWindow,
     view: gtk::TextView,
+    /// Looks the lyrics up online (#482). The dialog shows it in its
+    /// bottom bar while the tab is shown.
+    /// Sustain300e: portado desde upstream `ee0f41fb` y `250f1b30`.
+    pub(super) retrieve_button: gtk::Button,
 }
 
 impl LyricsPage {
@@ -35,13 +40,28 @@ impl LyricsPage {
         widget.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         widget.set_child(Some(&view));
 
-        Self { widget, view }
+        let retrieve_button = gtk::Button::with_label(&gettext("Retrieve Lyrics"));
+        retrieve_button.set_tooltip_text(Some(&gettext(
+            "Look for the lyrics online, and show them before anything is replaced",
+        )));
+
+        Self {
+            widget,
+            view,
+            retrieve_button,
+        }
     }
 
     pub(super) fn lyrics_diff(&self, initial: &TrackMetadata) -> FieldChange<String> {
         let buffer = self.view.buffer();
         let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
         text_diff_preserve_newlines(initial.lyrics.as_deref(), &text)
+    }
+
+    /// Show `lyrics`, found online, in place of the text: saved on OK,
+    /// like any edit.
+    pub(super) fn show_found(&self, lyrics: &str) {
+        self.view.buffer().set_text(lyrics);
     }
 
     pub(super) fn reload(&self, metadata: &TrackMetadata) {

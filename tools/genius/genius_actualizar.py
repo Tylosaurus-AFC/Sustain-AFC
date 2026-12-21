@@ -21,7 +21,7 @@ def main():
     parser.add_argument('--database', help='Biblioteca SQLite de la app (solo lectura)')
     parser.add_argument('--cache-dir', help='Carpeta de lastfm-similares.json')
     parser.add_argument('--config-dir', help='Carpeta de lastfm.json de la app')
-    parser.add_argument('--offline', action='store_true', help='No consultar Last.fm')
+    parser.add_argument('--offline', action='store_true', help='No consultar Deezer')
     parser.add_argument('--config', default=os.environ.get('GENIUS_CONFIG', 'v2 final mejorado'))
     args = parser.parse_args()
     for attr, variable in [('data_dir', 'DATA_DIR'), ('database', 'DATABASE'),
@@ -81,8 +81,7 @@ def main():
                         raise SystemExit(f'Genius: falló {script}; consulte {log.name}')
 
             if not (args.offline or os.environ.get('GENIUS_SIN_RED') == '1'):
-                run('genius_lastfm.py', optional=True)
-                run('genius_lastfm2.py', optional=True)
+                run('genius_deezer.py', optional=True)
             with tempfile.TemporaryDirectory(prefix='.genius-', dir=DATA_DIR) as tmp:
                 staging = Path(tmp)
                 run('genius_datos.py', '--config', args.config, '--salida', str(staging / 'genius-datos.json'))

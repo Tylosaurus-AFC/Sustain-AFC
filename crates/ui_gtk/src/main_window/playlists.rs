@@ -9,10 +9,13 @@ use std::{collections::HashSet, time::SystemTime};
 
 use sustain_app_runtime::CollationKey;
 
+use sustain_artwork::{ArtworkReadError, normalize_artwork, read_artwork_file};
+
 use super::*;
 use crate::{
+    albums::list_cover_source, artwork_loader::ArtworkSource, artwork_picker::artwork_file_dialog,
     library_view_update::LibraryViewUpdate, local_time_zone_monitor::LocalTimeZoneMonitor,
-    wall_clock_alarm::WallClockAlarm,
+    playlists_header::PlaylistCover, wall_clock_alarm::WallClockAlarm,
 };
 
 #[derive(Clone)]
@@ -20,6 +23,7 @@ pub(super) struct PlaylistsViewRefreshContext {
     content_stack: ContentStack,
     playlists_table: TrackTable,
     playlists_header: PlaylistsHeader,
+    playlists_albums: Option<crate::albums::AlbumsView>,
     status_bar: StatusBar,
     playlists_dirty: Rc<Cell<bool>>,
     /// Rings when the time alone may change the shown smart playlist's
@@ -47,10 +51,17 @@ impl PlaylistsViewRefreshContext {
             content_stack: content_stack.clone(),
             playlists_table: playlists_table.clone(),
             playlists_header: playlists_header.clone(),
+            playlists_albums: None,
             status_bar: status_bar.clone(),
             playlists_dirty: playlists_dirty.clone(),
             reevaluation_alarm,
         }
+    }
+
+    /// Sustain300e: enlaza la vista de álbumes/Cover Flow de la página de listas (#464).
+    pub(super) fn with_albums(mut self, albums: &crate::albums::AlbumsView) -> Self {
+        self.playlists_albums = Some(albums.clone());
+        self
     }
 
     /// Re-evaluate the shown smart playlist at `at` at the latest, after
@@ -109,19 +120,32 @@ pub(super) fn install_playlists_view_activator(
         let current_search_text = current_search_text.clone();
         refresh_context.reevaluation_alarm.connect_ring(move || {
             // Only a smart playlist whose rules read the time can change
-            // with it; any other stays as it is (a random pick included).
-            let Some(SidebarSelection::Item(PlaylistItem::SmartPlaylist(smart_id))) =
-                sidebar.current_selection()
-            else {
-                return;
+            // with it, shown alone or in a folder; any other stays as it
+            // is (a random pick included).
+            let reads_the_time = |smart_id| {
+                runtime
+                    .borrow()
+                    .smart_playlists()
+                    .iter()
+                    .find(|smart_playlist| smart_playlist.id == smart_id)
+                    .is_some_and(|smart_playlist| smart_playlist.rules.reads_the_time())
             };
-            let reads_the_time = runtime
-                .borrow()
-                .smart_playlists()
-                .iter()
-                .find(|smart_playlist| smart_playlist.id == smart_id)
-                .is_some_and(|smart_playlist| smart_playlist.rules.reads_the_time());
-            if !reads_the_time {
+            let may_change = match sidebar.current_selection() {
+                Some(SidebarSelection::Item(PlaylistItem::SmartPlaylist(smart_id))) => {
+                    reads_the_time(smart_id)
+                }
+                Some(SidebarSelection::Item(PlaylistItem::Folder(folder_id))) => {
+                    let tree = runtime.borrow().playlist_tree();
+                    tree.depth_first_under(Some(folder_id))
+                        .iter()
+                        .any(|node| match node.item {
+                            PlaylistItem::SmartPlaylist(smart_id) => reads_the_time(smart_id),
+                            _ => false,
+                        })
+                }
+                _ => false,
+            };
+            if !may_change {
                 return;
             }
             schedule_playlists_structural_refresh(
@@ -184,6 +208,103 @@ pub(super) fn refresh_playlists_view_if_visible(
     }
 }
 
+/// Re-derive a shown folder's rows after the lists nested in it changed:
+/// one was moved in or out, deleted, or had its rules edited.
+pub(super) fn refresh_shown_folder_callback(
+    runtime: &SharedRuntime,
+    refresh_context: &PlaylistsViewRefreshContext,
+    sidebar: &PlaylistSidebar,
+    current_search_text: &Rc<RefCell<String>>,
+) -> Rc<dyn Fn()> {
+    let runtime = runtime.clone();
+    let refresh_context = refresh_context.clone();
+    let sidebar = sidebar.clone();
+    let current_search_text = current_search_text.clone();
+    Rc::new(move || {
+        if matches!(
+            sidebar.current_selection(),
+            Some(SidebarSelection::Item(PlaylistItem::Folder(_)))
+        ) {
+            schedule_playlists_structural_refresh(
+                runtime.clone(),
+                refresh_context.clone(),
+                sidebar.clone(),
+                current_search_text.clone(),
+            );
+        }
+    })
+}
+
+/// Let the header's cover menu choose a picture for the shown list, or
+/// return the list to its album artwork. The header shows the change once
+/// the library has kept it.
+pub(super) fn install_playlists_header_picture(
+    refresh_context: &PlaylistsViewRefreshContext,
+    runtime: &SharedRuntime,
+    command_controller: &SharedCommandController,
+    sidebar: &PlaylistSidebar,
+    current_search_text: &Rc<RefCell<String>>,
+) {
+    let set_picture: Rc<dyn Fn(PlaylistItem, Option<Vec<u8>>)> = {
+        let refresh_context = refresh_context.clone();
+        let runtime = runtime.clone();
+        let command_controller = command_controller.clone();
+        let sidebar = sidebar.clone();
+        let current_search_text = current_search_text.clone();
+        Rc::new(move |item, picture| {
+            if command_controller
+                .dispatch_succeeded(ApplicationCommand::SetPlaylistItemPicture { item, picture })
+            {
+                schedule_playlists_structural_refresh(
+                    runtime.clone(),
+                    refresh_context.clone(),
+                    sidebar.clone(),
+                    current_search_text.clone(),
+                );
+            }
+        })
+    };
+
+    let header = refresh_context.playlists_header.clone();
+    {
+        let set_picture = set_picture.clone();
+        let command_controller = command_controller.clone();
+        let parent = header.widget().clone();
+        header.connect_choose_picture(Rc::new(move |item| {
+            let set_picture = set_picture.clone();
+            let command_controller = command_controller.clone();
+            artwork_file_dialog(&gettext("Choose Picture")).open(
+                parent.root().and_downcast::<gtk::Window>().as_ref(),
+                None::<&gio::Cancellable>,
+                move |result| {
+                    let Some(path) = result.ok().and_then(|file| file.path()) else {
+                        return;
+                    };
+                    glib::MainContext::default().spawn_local(async move {
+                        // Reading and scaling a large image takes a while:
+                        // off the GTK thread.
+                        let picture = gio::spawn_blocking(move || {
+                            read_artwork_file(&path).and_then(|bytes| {
+                                normalize_artwork(&bytes).map_err(ArtworkReadError::from)
+                            })
+                        })
+                        .await;
+                        match picture {
+                            Ok(Ok(picture)) => set_picture(item, Some(picture)),
+                            Ok(Err(error)) => {
+                                command_controller.report_artwork_selection_error(&error);
+                            }
+                            // The worker panicked; the panic was reported.
+                            Err(_) => {}
+                        }
+                    });
+                },
+            );
+        }));
+    }
+    header.connect_use_album_artwork(Rc::new(move |item| set_picture(item, None)));
+}
+
 /// Re-derive the shown playlist's rows on the next idle, once for a burst
 /// of track changes, keeping the user's place in the table; a hidden view
 /// is rebuilt on its next visit.
@@ -229,6 +350,9 @@ pub(super) fn update_playlists_view_tracks(
     departed: &HashSet<TrackId>,
 ) {
     refresh_context.playlists_table.remove_rows(departed);
+    if let Some(albums) = &refresh_context.playlists_albums {
+        albums.set_tracks(refresh_context.playlists_table.ordered_track_ids());
+    }
     let selection = sidebar.current_selection();
     // Whether the rows change, and, when they stay, when time passing
     // next changes a verdict on a touched track.
@@ -245,27 +369,32 @@ pub(super) fn update_playlists_view_tracks(
             // check tells the two apart; a track that left the library
             // counts too, as it may have held another out of a limited
             // playlist.
-            let visible_track_ids = refresh_context
-                .playlists_table
-                .contained_track_ids(&update.track_ids.iter().copied().collect());
             let verdicts = runtime
                 .borrow()
                 .smart_playlist_track_verdicts(smart_id, &update.track_ids);
-            let rows_changed =
-                update
-                    .track_ids
-                    .iter()
-                    .zip(verdicts.statuses)
-                    .any(|(track_id, status)| {
-                        let was_in_table = visible_track_ids.contains(track_id);
-                        matches!(
-                            (status, was_in_table),
-                            (SmartPlaylistTrackStatus::Included, false)
-                                | (SmartPlaylistTrackStatus::Excluded, true)
-                                | (SmartPlaylistTrackStatus::RequiresFullRebuild, _)
-                        )
-                    });
-            (rows_changed, verdicts.changes_at)
+            (
+                membership_changed(refresh_context, update, verdicts.statuses),
+                verdicts.changes_at,
+            )
+        }
+        Some(SidebarSelection::Item(PlaylistItem::Folder(folder_id))) => {
+            let runtime = runtime.borrow();
+            let nested_entries_changed = runtime
+                .playlist_tree()
+                .depth_first_under(Some(folder_id))
+                .iter()
+                .any(|node| match node.item {
+                    PlaylistItem::Playlist(playlist_id) => {
+                        update.playlist_entries.contains(&playlist_id)
+                    }
+                    _ => false,
+                });
+            let verdicts = runtime.playlist_folder_track_verdicts(folder_id, &update.track_ids);
+            (
+                nested_entries_changed
+                    || membership_changed(refresh_context, update, verdicts.statuses),
+                verdicts.changes_at,
+            )
         }
         _ => (false, None),
     };
@@ -288,6 +417,32 @@ pub(super) fn update_playlists_view_tracks(
     }
 }
 
+/// Whether the shown rows no longer match the verdicts on `update`'s
+/// tracks: one joined or left the shown list, or the list cannot tell
+/// without a full re-evaluation.
+fn membership_changed(
+    refresh_context: &PlaylistsViewRefreshContext,
+    update: &LibraryViewUpdate,
+    statuses: Vec<SmartPlaylistTrackStatus>,
+) -> bool {
+    let visible_track_ids = refresh_context
+        .playlists_table
+        .contained_track_ids(&update.track_ids.iter().copied().collect());
+    update
+        .track_ids
+        .iter()
+        .zip(statuses)
+        .any(|(track_id, status)| {
+            let was_in_table = visible_track_ids.contains(track_id);
+            matches!(
+                (status, was_in_table),
+                (SmartPlaylistTrackStatus::Included, false)
+                    | (SmartPlaylistTrackStatus::Excluded, true)
+                    | (SmartPlaylistTrackStatus::RequiresFullRebuild, _)
+            )
+        })
+}
+
 /// Unconditional rebuild of the playlists view (header + track table)
 /// from the current selection + search filter. Header summary is derived
 /// from the same row set fed to the table, so the visible "N songs, X
@@ -304,12 +459,17 @@ fn rebuild_playlists_view(
     update: RowSetUpdate,
 ) {
     let rows_profile = sustain_profiler::ProfileScope::start();
-    let (PlaylistTableRows { rows, changes_at }, header_state) = {
+    let (rows, changes_at, header_state) = {
         let runtime = runtime.borrow();
-        let rows = playlist_table_rows_for(&runtime, sidebar_selection, search_text);
-        let summary = TrackSummary::of_rows(&rows.rows);
-        let header_state = playlists_header_state_for(&runtime, sidebar_selection, summary);
-        (rows, header_state)
+        let PlaylistTableRows {
+            rows,
+            changes_at,
+            album_cover,
+        } = playlist_table_rows_for(&runtime, sidebar_selection, search_text);
+        let summary = TrackSummary::of_rows(&rows);
+        let header_state =
+            playlists_header_state_for(&runtime, sidebar_selection, summary, album_cover);
+        (rows, changes_at, header_state)
     };
     let row_count = rows.len();
     sustain_profiler::profile_mark!(rows_profile, "playlist rows built ({} rows)", row_count);
@@ -318,6 +478,9 @@ fn rebuild_playlists_view(
     refresh_context.playlists_header.set_state(header_state);
     refresh_context.status_bar.update_summary(summary);
     let show_profile = sustain_profiler::ProfileScope::start();
+    if let Some(albums) = &refresh_context.playlists_albums {
+        albums.set_tracks(rows.iter().filter_map(|row| row.track_id));
+    }
     refresh_context.playlists_table.show_rows(rows, update);
     sustain_profiler::profile_mark!(
         show_profile,
@@ -330,6 +493,7 @@ fn playlists_header_state_for(
     runtime: &ApplicationRuntime,
     selection: Option<SidebarSelection>,
     summary: TrackSummary,
+    album_cover: Option<ArtworkSource>,
 ) -> Option<PlaylistsHeaderState> {
     // Music / Albums selections do not render the playlists header at
     // all (the stack shows a different child).
@@ -337,12 +501,22 @@ fn playlists_header_state_for(
         return None;
     };
     let title = playlist_item_title(runtime, item)?;
-    Some(PlaylistsHeaderState { title, summary })
+    // A picture that cannot be read leaves the album artwork shown; the
+    // failure has nothing to tell the user they could act on.
+    let cover = match (runtime.playlist_item_picture(item), album_cover) {
+        (Ok(Some(picture)), _) => PlaylistCover::Picture(picture),
+        (_, Some(source)) => PlaylistCover::Album(source),
+        (_, None) => PlaylistCover::None,
+    };
+    Some(PlaylistsHeaderState {
+        item,
+        title,
+        summary,
+        cover,
+    })
 }
 
-/// The name the playlists header shows for a sidebar item. Folders
-/// aggregate their children in the sidebar but are not themselves a
-/// playable track set, so the header has nothing meaningful to show.
+/// The name the playlists header shows for a sidebar item.
 fn playlist_item_title(runtime: &ApplicationRuntime, item: PlaylistItem) -> Option<String> {
     match item {
         PlaylistItem::Playlist(id) => runtime
@@ -355,7 +529,11 @@ fn playlist_item_title(runtime: &ApplicationRuntime, item: PlaylistItem) -> Opti
             .iter()
             .find(|playlist| playlist.id == id)
             .map(|playlist| playlist.name.clone()),
-        PlaylistItem::Folder(_) => None,
+        PlaylistItem::Folder(id) => runtime
+            .playlist_folders()
+            .iter()
+            .find(|folder| folder.id == id)
+            .map(|folder| folder.name.clone()),
     }
 }
 
@@ -366,6 +544,9 @@ struct PlaylistTableRows {
     /// When time passing alone next changes `rows`: a smart playlist's
     /// track leaving a relative date rule's window.
     changes_at: Option<SystemTime>,
+    /// The cover of the album most of the list's tracks come from, all of
+    /// them whatever the search shows: a sidebar item's own.
+    album_cover: Option<ArtworkSource>,
 }
 
 fn playlist_table_rows_for(
@@ -375,7 +556,7 @@ fn playlist_table_rows_for(
 ) -> PlaylistTableRows {
     // Carry the playlist_position alongside each Track so the row built
     // below mirrors PlaylistEntry::position one-to-one for the regular-
-    // playlist branch. Library / Smart Playlist selections never have an
+    // playlist branch. Library / Smart Playlist / folder selections never have an
     // authoritative play-order, so their pairs hold None — those rows
     // collate equal under the status column sorter and are unaffected by
     // the play-order sort.
@@ -422,9 +603,25 @@ fn playlist_table_rows_for(
                 .collect();
             (candidates, selection.changes_at)
         }
+        Some(SidebarSelection::Item(PlaylistItem::Folder(folder_id))) => {
+            let selection = runtime.playlist_folder_selection(folder_id);
+            let candidates = selection
+                .tracks
+                .into_iter()
+                .map(|track| (track.clone(), None))
+                .collect();
+            (candidates, selection.changes_at)
+        }
         _ => return PlaylistTableRows::default(),
     };
 
+    let album_cover = match selection {
+        Some(SidebarSelection::Item(_)) => list_cover_source(
+            candidates.iter().map(|(track, _)| track),
+            runtime.settings().library_path(),
+        ),
+        _ => None,
+    };
     let honor_sort_tags = runtime.settings().library.honor_sort_tags;
     let normalized = normalize_query(search_text);
     let rows = candidates
@@ -436,7 +633,11 @@ fn playlist_table_rows_for(
                 .with_playlist_position(position)
         })
         .collect();
-    PlaylistTableRows { rows, changes_at }
+    PlaylistTableRows {
+        rows,
+        changes_at,
+        album_cover,
+    }
 }
 
 pub(super) fn add_to_playlist_provider(runtime: &SharedRuntime) -> AddToPlaylistProvider {

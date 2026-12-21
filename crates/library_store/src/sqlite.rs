@@ -594,6 +594,20 @@ impl LibraryStore for SqliteLibraryStore {
         playlists::delete_playlist_folder(&connection, folder_id)
     }
 
+    fn playlist_item_picture(&self, item: PlaylistItem) -> StoreResult<Option<Vec<u8>>> {
+        let connection = self.connection_guard()?;
+        playlists::playlist_item_picture(&connection, item)
+    }
+
+    fn set_playlist_item_picture(
+        &self,
+        item: PlaylistItem,
+        picture: Option<&[u8]>,
+    ) -> StoreResult<()> {
+        let mut connection = self.connection_guard()?;
+        playlists::set_playlist_item_picture(&mut connection, item, picture)
+    }
+
     fn save_smart_playlist(&self, smart_playlist: SmartPlaylist) -> StoreResult<()> {
         let mut connection = self.connection_guard()?;
         smart_playlists::save_smart_playlist(&mut connection, smart_playlist)
@@ -1001,9 +1015,57 @@ impl LibraryStore for SqliteLibraryStore {
         Ok(events)
     }
 
+    fn visible_play_events(&self) -> StoreResult<Vec<PlayEvent>> {
+        let connection = self.connection_guard()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT track_id, played_at_unix, source, play_count
+                 FROM play_events
+                 WHERE cleared = 0
+                 ORDER BY played_at_unix DESC, id DESC",
+            )
+            .map_err(StoreError::from)?;
+        let rows = statement
+            .query_map([], |row| {
+                let track_id: i64 = row.get(0)?;
+                let played_at_unix: i64 = row.get(1)?;
+                let source_str: String = row.get(2)?;
+                let play_count: i64 = row.get(3)?;
+                Ok((track_id, played_at_unix, source_str, play_count))
+            })
+            .map_err(StoreError::from)?;
+        let mut events = Vec::new();
+        for row in rows {
+            let (raw_track_id, played_at_unix, source_str, raw_count) =
+                row.map_err(StoreError::from)?;
+            let Some(track_id) = TrackId::new(raw_track_id) else {
+                continue;
+            };
+            let Some(source) = PlaySource::parse(&source_str) else {
+                continue;
+            };
+            let play_count = u64::try_from(raw_count).unwrap_or(1).max(1);
+            events.push(PlayEvent {
+                track_id,
+                played_at_unix,
+                source,
+                play_count,
+            });
+        }
+        Ok(events)
+    }
+
+    fn clear_play_history(&self) -> StoreResult<()> {
+        let connection = self.connection_guard()?;
+        connection
+            .execute("UPDATE play_events SET cleared = 1 WHERE cleared = 0", [])
+            .map(|_| ())
+            .map_err(StoreError::from)
+    }
+
     fn pending_scrobbles(&self, now: i64) -> StoreResult<Vec<crate::PendingScrobble>> {
         let connection = self.connection_guard()?;
-        connection.execute("UPDATE play_events SET lastfm_state='expired' WHERE lastfm_state='pending' AND played_at_unix < ?1", [now - 14 * 86400])?;
+        // Sustain300e: sin caducidad de 14 días; lo pendiente se intenta siempre (Last.fm rechaza lo viejo con código 1..=3).
         let mut statement = connection.prepare("SELECT id, track_id, played_at_unix, play_count-lastfm_sent_count FROM play_events WHERE lastfm_state='pending' AND played_at_unix<=?1 ORDER BY played_at_unix,id LIMIT 50")?;
         let rows = statement.query_map([now], |row| {
             Ok(crate::PendingScrobble {
@@ -1026,6 +1088,77 @@ impl LibraryStore for SqliteLibraryStore {
     fn scrobble_status(&self) -> StoreResult<crate::ScrobbleStatus> {
         let connection = self.connection_guard()?;
         connection.query_row("SELECT COALESCE(SUM(pending),0), MAX(sent_at) FROM (SELECT CASE WHEN lastfm_state='pending' THEN play_count-lastfm_sent_count ELSE 0 END AS pending, lastfm_sent_at AS sent_at FROM play_events UNION ALL SELECT CASE WHEN state='pending' THEN 1 ELSE 0 END, sent_at FROM lastfm_legacy_queue)", [], |row| Ok(crate::ScrobbleStatus { pending: row.get::<_, i64>(0)? as u64, last_sent: row.get(1)? })).map_err(StoreError::from)
+    }
+
+    fn pending_koito(&self, now: i64, since: i64) -> StoreResult<Vec<crate::PendingKoito>> {
+        let connection = self.connection_guard()?;
+        // Sustain300e: cola independiente para Koito, sin caducidad de 14 días, orden más antigua a más reciente.
+        let mut statement = connection.prepare(
+            "SELECT p.id, p.track_id, p.played_at_unix, p.source, p.play_count, COALESCE(k.sent_count, 0) \
+             FROM play_events AS p \
+             LEFT JOIN koito_outbox AS k ON k.event_id = p.id \
+             WHERE p.played_at_unix >= ?1 \
+               AND p.played_at_unix <= ?2 \
+               AND (k.event_id IS NULL OR k.state = 'pending') \
+               AND p.play_count > COALESCE(k.sent_count, 0) \
+             ORDER BY p.played_at_unix ASC, p.id ASC \
+             LIMIT 50",
+        )?;
+        let rows = statement.query_map(params![since, now], |row| {
+            let source_str: String = row.get(3)?;
+            let play_count = row.get::<_, i64>(4)?.max(1) as u64;
+            let sent_count = row.get::<_, i64>(5)?.max(0) as u64;
+            Ok(crate::PendingKoito {
+                id: row.get(0)?,
+                track_id: TrackId::new(row.get(1)?).expect("id válido"),
+                timestamp: row.get(2)?,
+                source: PlaySource::parse(&source_str).unwrap_or(PlaySource::Laptop),
+                play_count,
+                sent_count,
+                remaining: play_count.saturating_sub(sent_count),
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(StoreError::from)
+    }
+
+    fn finish_koito(&self, id: i64, count: u64, state: &str, now: i64) -> StoreResult<()> {
+        let connection = self.connection_guard()?;
+        // Sustain300e: registrar progreso en koito_outbox sin modificar play_events.
+        connection.execute(
+            "INSERT INTO koito_outbox(event_id, sent_count, state, sent_at) \
+             SELECT p.id, ?2, CASE WHEN ?3='sent' AND ?2 < p.play_count THEN 'pending' ELSE ?3 END, CASE WHEN ?3='sent' THEN ?4 ELSE NULL END \
+             FROM play_events AS p WHERE p.id = ?1 \
+             ON CONFLICT(event_id) DO UPDATE SET \
+               sent_count = koito_outbox.sent_count + excluded.sent_count, \
+               state = CASE WHEN ?3='sent' AND koito_outbox.sent_count + excluded.sent_count < (SELECT play_count FROM play_events WHERE id = ?1) THEN 'pending' ELSE ?3 END, \
+               sent_at = CASE WHEN ?3='sent' THEN ?4 ELSE koito_outbox.sent_at END \
+             WHERE koito_outbox.state = 'pending'",
+            params![id, count as i64, state, now],
+        )?;
+        Ok(())
+    }
+
+    fn koito_status(&self, since: i64) -> StoreResult<crate::ScrobbleStatus> {
+        let connection = self.connection_guard()?;
+        let pending: i64 = connection.query_row(
+            "SELECT COALESCE(SUM(p.play_count - COALESCE(k.sent_count, 0)), 0) \
+             FROM play_events AS p \
+             LEFT JOIN koito_outbox AS k ON k.event_id = p.id \
+             WHERE p.played_at_unix >= ?1 \
+               AND (k.event_id IS NULL OR k.state = 'pending') \
+               AND p.play_count > COALESCE(k.sent_count, 0)",
+            [since],
+            |row| row.get(0),
+        )?;
+        let last_sent: Option<i64> =
+            connection.query_row("SELECT MAX(sent_at) FROM koito_outbox", [], |row| {
+                row.get(0)
+            })?;
+        Ok(crate::ScrobbleStatus {
+            pending: pending.max(0) as u64,
+            last_sent,
+        })
     }
 
     fn legacy_scrobbles_imported(&self) -> StoreResult<bool> {
@@ -1091,10 +1224,7 @@ impl LibraryStore for SqliteLibraryStore {
 
     fn pending_legacy_scrobbles(&self, now: i64) -> StoreResult<Vec<crate::LegacyScrobble>> {
         let connection = self.connection_guard()?;
-        connection.execute(
-            "UPDATE lastfm_legacy_queue SET state='expired' WHERE state='pending' AND timestamp<?1",
-            [now - 14 * 86400],
-        )?;
+        // Sustain300e: sin caducidad de 14 días; lo pendiente se intenta siempre.
         let mut statement = connection.prepare("SELECT id,artist,title,album,duration,timestamp FROM lastfm_legacy_queue WHERE state='pending' AND timestamp<=?1 ORDER BY timestamp,id LIMIT 50")?;
         statement
             .query_map([now], |row| {

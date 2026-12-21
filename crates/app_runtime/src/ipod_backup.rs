@@ -1,13 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Sustain300e: respaldo completo y verificado antes de cualquier sincronización pública.
+//! Sustain300e: respaldo verificado antes de cualquier sincronización. La música que ya
+//! está en la biblioteca no se vuelve a copiar; solo se anota de dónde sale.
 
 use std::{
+    collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use sha2::{Digest, Sha256};
+use sustain_domain::SyncDeviceId;
+use sustain_library_store::LibraryStore;
+
+/// Música del dispositivo (ruta relativa) que Sustain copió desde un archivo que
+/// todavía existe en la biblioteca. Ante cualquier duda no entra, y se respalda.
+pub(crate) fn music_in_library(
+    store: &dyn LibraryStore,
+    id: &SyncDeviceId,
+    library: Option<&Path>,
+) -> HashMap<PathBuf, PathBuf> {
+    let mut known = HashMap::new();
+    let (Some(library), Ok(manifest), Ok(tracks)) =
+        (library, store.device_manifest(id), store.tracks())
+    else {
+        return known;
+    };
+    let tracks: HashMap<_, _> = tracks.into_iter().map(|t| (t.id, t)).collect();
+    for entry in manifest {
+        let relative = PathBuf::from(entry.on_device_path.as_str());
+        let Some(track) = tracks.get(&entry.track_id) else {
+            continue;
+        };
+        if !relative.starts_with("iPod_Control/Music") || track.location.is_missing() {
+            continue;
+        }
+        let source = track.location.absolute_path(library);
+        if source.is_file() {
+            known.insert(relative, source);
+        }
+    }
+    known
+}
 
 fn digest(path: &Path) -> io::Result<Vec<u8>> {
     use io::Read;
@@ -47,6 +81,7 @@ fn inventory(root: &Path, relative: &Path, out: &mut Vec<(PathBuf, bool)>) -> io
 pub(crate) fn complete_backup(
     root: &Path,
     parent: &Path,
+    in_library: &HashMap<PathBuf, PathBuf>,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<PathBuf> {
     let root = root.canonicalize()?;
@@ -79,6 +114,7 @@ pub(crate) fn complete_backup(
     let mut entries = Vec::new();
     inventory(&root, Path::new(""), &mut entries)?;
     let mut hashes = Vec::new();
+    let mut skipped = String::new();
     for (relative, directory) in &entries {
         if cancelled() {
             return Err(io::Error::new(
@@ -90,6 +126,8 @@ pub(crate) fn complete_backup(
         let target = destination.join(relative);
         if *directory {
             fs::create_dir(&target)?;
+        } else if let Some(origin) = in_library.get(relative) {
+            skipped.push_str(&format!("{}\t{}\n", relative.display(), origin.display()));
         } else {
             if !fs::symlink_metadata(&source)?.file_type().is_file() {
                 return Err(io::Error::other("el archivo cambió durante el respaldo"));
@@ -124,6 +162,15 @@ pub(crate) fn complete_backup(
             ));
         }
     }
+    {
+        use io::Write;
+        let mut list = fs::File::create(parent.join(format!(
+            "{stamp}-{}.musica-en-biblioteca.tsv",
+            std::process::id()
+        )))?;
+        list.write_all(skipped.as_bytes())?;
+        list.sync_all()?;
+    }
     // Sustain300e: hacer duraderas también las entradas de directorio antes
     // de publicar el indicador de respaldo completo.
     #[cfg(unix)]
@@ -141,7 +188,8 @@ pub(crate) fn complete_backup(
         .create_new(true)
         .open(marker)?;
     use io::Write;
-    complete.write_all(b"SHA-256 verified; complete device snapshot\n")?;
+    complete
+        .write_all(b"SHA-256 verified; music already in the library is listed, not copied\n")?;
     complete.sync_all()?;
     #[cfg(unix)]
     fs::File::open(&parent)?.sync_all()?;
@@ -167,8 +215,13 @@ mod tests {
             fs::create_dir_all(root.join(path).parent().expect("parent")).expect("mkdir");
             fs::write(root.join(path), bytes).expect("fixture");
         }
-        let backup =
-            complete_backup(&root, &temp.path().join("backups"), &|| false).expect("backup");
+        let backup = complete_backup(
+            &root,
+            &temp.path().join("backups"),
+            &HashMap::new(),
+            &|| false,
+        )
+        .expect("backup");
         let mut paths = Vec::new();
         inventory(&root, Path::new(""), &mut paths).expect("inventory");
         for (path, directory) in paths {
@@ -179,9 +232,17 @@ mod tests {
                 );
             }
         }
-        assert!(complete_backup(&root, &root.join("backup"), &|| false).is_err());
+        assert!(complete_backup(&root, &root.join("backup"), &HashMap::new(), &|| false).is_err());
         assert!(!root.join("backup").exists());
-        assert!(complete_backup(&root, &temp.path().join("cancelled"), &|| true).is_err());
+        assert!(
+            complete_backup(
+                &root,
+                &temp.path().join("cancelled"),
+                &HashMap::new(),
+                &|| true
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -192,7 +253,12 @@ mod tests {
         fs::create_dir(&root).expect("mkdir");
         fs::write(temp.path().join("outside"), b"private").expect("fixture");
         std::os::unix::fs::symlink(temp.path().join("outside"), root.join("link")).expect("link");
-        assert!(complete_backup(&root, &temp.path().join("backup"), &|| false).is_err());
+        assert!(
+            complete_backup(&root, &temp.path().join("backup"), &HashMap::new(), &|| {
+                false
+            })
+            .is_err()
+        );
         assert_eq!(
             fs::read(temp.path().join("outside")).expect("source"),
             b"private"
@@ -216,7 +282,7 @@ mod tests {
             }
             false
         };
-        assert!(complete_backup(&root, &backups, &changed).is_err());
+        assert!(complete_backup(&root, &backups, &HashMap::new(), &changed).is_err());
         assert!(
             fs::read_dir(backups).expect("backups").all(|entry| entry
                 .expect("entry")
@@ -225,5 +291,32 @@ mod tests {
                 .is_dir())
         );
         assert_eq!(fs::read(root.join("a")).expect("source"), b"after");
+    }
+
+    #[test]
+    fn backup_lists_library_music_instead_of_copying_it() {
+        let temp = tempfile::tempdir().expect("datos de prueba");
+        let root = temp.path().join("device");
+        let music = root.join("iPod_Control/Music/F00");
+        fs::create_dir_all(&music).expect("mkdir");
+        fs::write(music.join("known.m4a"), b"known").expect("fixture");
+        fs::write(music.join("unknown.m4a"), b"unknown").expect("fixture");
+        let known = HashMap::from([(
+            PathBuf::from("iPod_Control/Music/F00/known.m4a"),
+            PathBuf::from("/biblioteca/known.m4a"),
+        )]);
+        let backups = temp.path().join("backups");
+        let backup = complete_backup(&root, &backups, &known, &|| false).expect("backup");
+        assert!(!backup.join("iPod_Control/Music/F00/known.m4a").exists());
+        assert!(backup.join("iPod_Control/Music/F00/unknown.m4a").exists());
+        let list = backup.with_file_name(format!(
+            "{}.musica-en-biblioteca.tsv",
+            backup.file_name().expect("name").to_string_lossy()
+        ));
+        assert!(
+            fs::read_to_string(list)
+                .expect("list")
+                .contains("known.m4a")
+        );
     }
 }

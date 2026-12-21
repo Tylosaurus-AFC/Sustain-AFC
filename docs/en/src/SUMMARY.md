@@ -17,6 +17,7 @@
 - [iPod Synchronization](manual/ipod.md)
 - [Podcasts, Audiobooks, Videos, and Voice Memos](manual/podcasts-audiolibros.md)
 - [Built-in Last.fm](manual/lastfm.md)
+- [Wrapped (your listening story)](manual/wrapped.md)
 - [Library Sharing and Google Cast](manual/compartir.md)
 - [Preferences](manual/preferencias.md)
 

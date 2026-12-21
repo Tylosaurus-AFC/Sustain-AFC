@@ -23,6 +23,13 @@ pub(super) fn commit(
         )
         .map_err(StoreError::from)?;
     for removed_track_id in &plan.removed_track_ids {
+        // Sustain300e: conservar el historial de reproducciones al fusionar duplicados (de 173baa0d).
+        transaction
+            .execute(
+                "UPDATE play_events SET track_id = ?1 WHERE track_id = ?2",
+                params![plan.survivor.id.get(), removed_track_id.get()],
+            )
+            .map_err(StoreError::from)?;
         tracks::delete_track(&transaction, *removed_track_id)?;
     }
     transaction.commit().map_err(StoreError::from)

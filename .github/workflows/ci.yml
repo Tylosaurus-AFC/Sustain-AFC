@@ -42,7 +42,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config libgtk-4-dev \
+            ca-certificates curl git build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libdiscid-dev \
             libclang-dev gettext xvfb xauth dbus-x11 libglib2.0-bin python3 \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \

@@ -84,9 +84,12 @@ fn album_detail_arrow() -> gtk::DrawingArea {
     arrow
 }
 
-pub(super) fn album_detail_palette_provider(palette: ArtworkPalette) -> gtk::CssProvider {
+pub(super) fn album_detail_palette_provider(
+    grid_class: &str,
+    palette: ArtworkPalette,
+) -> gtk::CssProvider {
     let provider = gtk::CssProvider::new();
-    provider.load_from_string(&album_detail_palette_css(palette));
+    provider.load_from_string(&album_detail_palette_css(grid_class, palette));
     provider
 }
 
@@ -120,7 +123,23 @@ pub(super) fn install_palette_provider(
     });
 }
 
-fn album_detail_palette_css(palette: ArtworkPalette) -> String {
+fn album_detail_palette_css(grid_class: &str, palette: ArtworkPalette) -> String {
+    let background = palette.background_css();
+    let scope = format!(".{grid_class}");
+    let block = format!(".{grid_class} .album-detail-dominant-color");
+    let panel = palette_css(&scope, &block, palette);
+    format!(
+        r#"{panel}
+        .{grid_class} .album-detail-palette-arrow {{
+            color: {background};
+        }}
+        "#,
+    )
+}
+
+/// Sustain300e: portado de upstream 4640094b. Reglas compartidas para teñir
+/// tanto el panel de detalle de Álbumes como los bloques de álbum en Artistas.
+pub(crate) fn palette_css(scope: &str, block: &str, palette: ArtworkPalette) -> String {
     let background = palette.background_css();
     let foreground = palette.foreground_css();
     let secondary = palette.secondary_css();
@@ -128,22 +147,18 @@ fn album_detail_palette_css(palette: ArtworkPalette) -> String {
     format!(
         r#"
         /* Sustain300e: las estrellas heredan el contraste de la portada. */
-        .album-detail-dominant-color .album-rating {{
+        {block} .album-rating {{
             color: {foreground};
         }}
-        .album-detail-dominant-color {{
+        {block} {{
             background-color: {background};
             border: none;
             color: {foreground};
         }}
 
-        .album-detail-palette-arrow {{
-            color: {background};
-        }}
-
-        .album-detail-palette-primary,
-        button.album-detail-palette-button,
-        image.album-detail-palette-primary {{
+        {scope} .album-detail-palette-primary,
+        {scope} button.album-detail-palette-button,
+        {scope} image.album-detail-palette-primary {{
             color: {foreground};
         }}
 
@@ -153,30 +168,30 @@ fn album_detail_palette_css(palette: ArtworkPalette) -> String {
            white/black. The track-playing speaker icon is intentionally
            not in this set: it keeps the strict-contrast foreground so
            the "now playing" cue is unmissable on any artwork. */
-        .album-detail-palette-secondary,
-        .album-detail-palette-muted {{
+        {scope} .album-detail-palette-secondary,
+        {scope} .album-detail-palette-muted {{
             color: {secondary};
         }}
 
-        .album-detail-palette-surface {{
+        {scope} .album-detail-palette-surface {{
             background-color: alpha({foreground}, 0.12);
         }}
 
-        button.album-detail-palette-button:hover,
-        button.album-detail-palette-button:active,
-        button.album-detail-palette-button:focus {{
+        {scope} button.album-detail-palette-button:hover,
+        {scope} button.album-detail-palette-button:active,
+        {scope} button.album-detail-palette-button:focus {{
             background-color: alpha({foreground}, 0.14);
         }}
 
         /* Status icons keep the strict-contrast foreground on artwork:
            a cover dominated by the theme's warning orange would hide the
            missing-file mark. The glyph itself tells the states apart. */
-        .album-track-table .track-table-status-playing,
-        .album-track-table .track-table-status-missing {{
+        {scope} .album-track-table .track-table-status-playing,
+        {scope} .album-track-table .track-table-status-missing {{
             color: {foreground};
         }}
 
-        listview.album-track-table > row:focus-visible {{
+        {scope} listview.album-track-table > row:focus-visible {{
             outline-color: {foreground};
         }}
         "#,
@@ -231,15 +246,18 @@ mod tests {
                     let title = gtk::Label::new(Some("Album"));
                     super::apply_palette_class(&title, "album-detail-palette-primary");
                     panel.append(&title);
-                    let provider = album_detail_palette_provider(palette);
+                    let provider = album_detail_palette_provider("albums-test-grid", palette);
                     let display = gdk::Display::default().expect("pantalla");
                     gtk::style_context_add_provider_for_display(
                         &display,
                         &provider,
                         gtk::STYLE_PROVIDER_PRIORITY_USER + 2,
                     );
+                    let grid = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                    grid.add_css_class("albums-test-grid");
+                    grid.append(&panel);
                     let window = gtk::Window::new();
-                    window.set_child(Some(&panel));
+                    window.set_child(Some(&grid));
                     assert_eq!(
                         title.color(),
                         gdk::RGBA::parse(palette.foreground_css()).expect("color de texto")
@@ -271,7 +289,7 @@ mod tests {
                 &theme,
                 gtk::STYLE_PROVIDER_PRIORITY_USER,
             );
-            let provider = album_detail_palette_provider(palette);
+            let provider = album_detail_palette_provider("albums-test-grid", palette);
             gtk::style_context_add_provider_for_display(
                 &display,
                 &provider,
@@ -283,8 +301,11 @@ mod tests {
             let mark = gtk::Image::from_icon_name("dialog-warning-symbolic");
             mark.add_css_class("track-table-status-missing");
             table.append(&mark);
+            let grid = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            grid.add_css_class("albums-test-grid");
+            grid.append(&table);
             let window = gtk::Window::new();
-            window.set_child(Some(&table));
+            window.set_child(Some(&grid));
 
             let shown = mark.color();
             gtk::style_context_remove_provider_for_display(&display, &provider);

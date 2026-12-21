@@ -184,6 +184,7 @@ fn build_entropy_section(
     // for the mark text so end-cap labels don't overflow the scale
     // bounds.
     let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 2.0, 1.0);
+    super::setting_scale::leave_scroll_to_the_page(&scale);
     scale.set_round_digits(0);
     scale.set_draw_value(false);
     scale.set_hexpand(true);

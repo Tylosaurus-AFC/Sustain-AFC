@@ -102,7 +102,8 @@ pub(super) fn bounded_label(text: &str) -> gtk::Label {
     label.set_hexpand(true);
     label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     label.set_max_width_chars(40);
-    label.set_tooltip_text(Some(text));
+    // Sustain300e: un globo con una descripción entera tapaba lo de alrededor.
+    label.set_tooltip_text((text.chars().count() <= 160).then_some(text));
     label
 }
 

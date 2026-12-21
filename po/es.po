@@ -6747,7 +6747,6 @@ msgstr "Emitiendo audio en {device}."
 msgid "Media type mask (1 music, 32 music video)"
 msgstr "Máscara de medios (1 música, 32 video musical)"
 
-
 # Sustain300e: pestaña Info del iPod Classic (contactos, calendarios y notas).
 msgid "Sync contacts (vCard), calendars (ICS/VCS), and notes (TXT, up to 4 KB) from local folders to your iPod Classic. Sustain only manages files it writes and never deletes other files."
 msgstr "Sincroniza contactos (vCard), calendarios (ICS/VCS) y notas (TXT, hasta 4 KB) desde carpetas locales hacia tu iPod Classic. Sustain solo administra los archivos que escribe y nunca borra los ajenos."
@@ -6845,11 +6844,11 @@ msgstr "Activa la escritura del iPod en su resumen antes de hacer cambios."
 msgid "The iPod backup failed; nothing was written: {error}"
 msgstr "Falló el respaldo del iPod; no se escribió nada: {error}"
 
-msgid "Allow changes to iPods (a complete backup is required)"
-msgstr "Permitir cambios en los iPods (se requiere un respaldo completo)"
+msgid "Allow changes to iPods (a backup is required)"
+msgstr "Permitir cambios en los iPods (se requiere un respaldo)"
 
-msgid "iPod changes: {added} files to add, {updated} to replace, {removed} to remove. A complete verified backup will be saved before writing. Games, saved games and authorizations are preserved."
-msgstr "Cambios del iPod: {added} archivos para agregar, {updated} para reemplazar y {removed} para borrar. Se guardará un respaldo completo verificado antes de escribir. Se conservan juegos, partidas y autorizaciones."
+msgid "iPod changes: {added} files to add, {updated} to replace, {removed} to remove. A verified backup (without music already in your library) will be saved before writing. Games, saved games and authorizations are preserved."
+msgstr "Cambios del iPod: {added} archivos para agregar, {updated} para reemplazar y {removed} para borrar. Antes de escribir se guardará un respaldo verificado (sin la música que ya está en la biblioteca). Se conservan juegos, partidas y autorizaciones."
 
 msgid "Confirm iPod changes"
 msgstr "Confirmar cambios del iPod"
@@ -6862,3 +6861,169 @@ msgstr "El ayudante de listas de streaming no está instalado."
 
 msgid "Download missing songs from YouTube into the incoming folder (provisional quality)"
 msgstr "Descargar canciones faltantes de YouTube a la carpeta de entrada (calidad provisional)"
+
+# Sustain300e: apariencia y densidad configurable (upstream cee6d63a, 9020c94f, be6a22d9).
+msgid "Appearance"
+msgstr "Apariencia"
+
+msgid "Follow System"
+msgstr "Seguir al sistema"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Follow System draws Sustain light or dark as the desktop's style asks."
+msgstr "Seguir al sistema muestra Sustain en modo claro u oscuro según el estilo del escritorio."
+
+msgid "Song list size"
+msgstr "Tamaño de listas de canciones"
+
+msgid "How large Music, the playlists and the other song tables draw their rows."
+msgstr "Tamaño de las filas en Música, las listas de reproducción y las demás tablas de canciones."
+
+msgid "Sidebar size"
+msgstr "Tamaño de la barra lateral"
+
+msgid "How large the sidebar draws its rows."
+msgstr "Tamaño de las filas en la barra lateral."
+
+msgctxt "list size"
+msgid "Small"
+msgstr "Pequeño"
+
+msgctxt "list size"
+msgid "Medium"
+msgstr "Mediano"
+
+msgctxt "list size"
+msgid "Large"
+msgstr "Grande"
+
+msgid "Show counts in the sidebar"
+msgstr "Mostrar conteos en la barra lateral"
+
+msgid "Shows how many songs or albums Music, Albums and each playlist hold, at the right of their rows."
+msgstr "Muestra cuántas canciones o álbumes contienen Música, Álbumes y cada lista a la derecha de sus filas."
+
+msgid "Show status bar"
+msgstr "Mostrar barra de estado"
+
+msgid "Show or hide the sidebar"
+msgstr "Mostrar u ocultar la barra lateral"
+
+msgid "About Sustain"
+msgstr "Acerca de Sustain"
+
+msgid "History"
+msgstr "Historial"
+
+msgid "Date Played"
+msgstr "Fecha de reproducción"
+
+msgid "Clear History"
+msgstr "Limpiar historial"
+
+msgid "Show History in the sidebar"
+msgstr "Mostrar Historial en la barra lateral"
+
+msgid "Lists the History view in the left column's Library section."
+msgstr "Muestra la vista Historial en la sección Biblioteca de la barra lateral."
+
+#, rust-format
+msgid "{metric}: complete"
+msgstr "{metric}: completo"
+
+#, rust-format
+msgctxt "analysis coverage"
+msgid "{metric}: {count} track missing"
+msgid_plural "{metric}: {count} tracks missing"
+msgstr[0] "{metric}: falta {count} pista"
+msgstr[1] "{metric}: faltan {count} pistas"
+
+msgid "Change Picture"
+msgstr "Cambiar imagen"
+
+msgid "Choose Picture"
+msgstr "Elegir imagen"
+
+msgid "Choose Picture…"
+msgstr "Elegir imagen…"
+
+msgid "Use Album Artwork"
+msgstr "Usar portada del álbum"
+
+msgid "View as list"
+msgstr "Ver como lista"
+
+msgid "View as albums"
+msgstr "Ver como álbumes"
+
+msgid "View as Cover Flow"
+msgstr "Ver como Cover Flow"
+
+msgid "Online retrieval is not available in this build."
+msgstr "La recuperación en línea no está disponible en esta compilación."
+
+msgid "Retrieve Tags"
+msgstr "Recuperar etiquetas"
+
+msgid "Look online for the tags left empty, and fill them in before anything is saved"
+msgstr "Buscar en línea las etiquetas vacías y rellenarlas antes de guardar nada"
+
+msgid "Retrieve Lyrics"
+msgstr "Recuperar letra"
+
+msgid "Look for the lyrics online, and show them before anything is replaced"
+msgstr "Buscar la letra en línea y mostrarla antes de reemplazar nada"
+
+msgid "Retrieving tags…"
+msgstr "Recuperando etiquetas…"
+
+msgid "This track has every tag Retrieve fills."
+msgstr "Esta pista ya tiene todas las etiquetas que rellena Recuperar."
+
+msgid "No tags found for this track."
+msgstr "No se encontraron etiquetas para esta pista."
+
+msgid "Could not retrieve tags."
+msgstr "No se pudieron recuperar las etiquetas."
+
+msgid "Retrieving lyrics…"
+msgstr "Recuperando letra…"
+
+msgid "No lyrics found for this track."
+msgstr "No se encontró letra para esta pista."
+
+msgid "Could not retrieve lyrics."
+msgstr "No se pudo recuperar la letra."
+
+msgid "The song's details changed during the lookup, so nothing was filled in."
+msgstr "Los detalles de la canción cambiaron durante la búsqueda, así que no se rellenó nada."
+
+msgid "Continue"
+msgstr "Continuar"
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Cancelled"
+msgstr "Cancelado"
+
+msgid "View"
+msgstr "Ver"
+
+# Sustain300e: vista Wrapped
+msgid "Wrapped"
+msgstr "Wrapped"
+
+msgid "Preparing your Wrapped…"
+msgstr "Preparando tu Wrapped…"
+
+msgid "Could not prepare your Wrapped:"
+msgstr "No se pudo preparar tu Wrapped:"
+
+msgid "Your Wrapped is ready. It opens in your web browser, served only on this computer."
+msgstr "Tu Wrapped está listo. Se abre en tu navegador y solo se sirve en este equipo."
+
+msgid "Open in browser"
+msgstr "Abrir en el navegador"

@@ -871,7 +871,7 @@ pub(crate) fn backup_summary() -> (&'static str, String, String) {
     };
     let detail = match when.and_then(|w| w.format("%d/%m/%Y %H:%M").ok()) {
         Some(text) => tr_format!(gettext("Last backup {when}"), when = text.to_string()),
-        None => gettext("No backup yet"),
+        None => String::new(), // el chip ya lo dice
     };
     (icon, state, detail)
 }

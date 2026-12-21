@@ -10,7 +10,7 @@ use std::{
 use sustain_artwork::validate_encoded_artwork;
 use sustain_domain::{
     LibraryManagementMode, MetadataChange, PlayableId, PlaybackCommand, Rating, TrackId,
-    TrackLocation, TrackRelativePath,
+    TrackLocation, TrackMetadata, TrackRelativePath,
 };
 use sustain_i18n::gettext;
 use sustain_metadata::audio_format_from_path;
@@ -18,7 +18,7 @@ use sustain_metadata::audio_format_from_path;
 use crate::{
     ApplicationRuntime, ApplicationRuntimeError, ApplicationRuntimeResult, ArtworkFetchResult,
     ManagedMetadataRetargetResult, MissingTrackRelocationResult,
-    artwork_fetcher::{ArtworkFetchRequest, query_from_metadata},
+    candidate_fetcher::{CandidateCompletion, CandidateRequest, query_from_metadata},
     freedesktop_trash,
     managed_library::{
         file_ops::open_regular_file_if_present, held_by_another_track,
@@ -293,8 +293,9 @@ impl ApplicationRuntime {
             validate_encoded_artwork(bytes)
                 .map_err(|_| ApplicationRuntimeError::ArtworkRejected)?;
         }
-        self.library_track(track_id)
-            .filter(|track| !track.location.is_missing())
+        let track_index = self
+            .library_track_index(track_id)
+            .filter(|&index| !self.library_tracks[index].location.is_missing())
             .ok_or(ApplicationRuntimeError::TrackUnavailable)?;
         let library_store = self
             .library_store
@@ -303,6 +304,12 @@ impl ApplicationRuntime {
         library_store
             .enqueue_tag_mirror_artwork(track_id, artwork.as_deref())
             .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)?;
+        // The store records the new embedded-artwork state with the
+        // mirror intent; hold the same, so Song Info reopened before the
+        // file is rescanned knows whether there is a cover to remove (#472).
+        let mut track = self.library_tracks[track_index].clone();
+        track.has_embedded_artwork = Some(artwork.is_some());
+        self.store_library_track(track_index, track);
         let revision = self.artwork_revision(track_id).next();
         self.artwork_revisions.insert(track_id, revision);
         self.nudge_metadata_writer();
@@ -332,7 +339,7 @@ impl ApplicationRuntime {
     }
 
     /// Submit a remote artwork fetch for `track_id`. Returns
-    /// `Err(ArtworkFetchingUnavailable)` if no remote service is
+    /// `Err(OnlineRetrievalUnavailable)` if no remote service is
     /// installed or the fetcher worker was never started — both are
     /// build-time conditions, not runtime ones, so the UI can decide
     /// up front whether to expose the click-to-fetch affordance.
@@ -348,14 +355,11 @@ impl ApplicationRuntime {
             .library_track(track_id)
             .filter(|track| !track.location.is_missing())
             .ok_or(ApplicationRuntimeError::TrackUnavailable)?;
-        let fetcher = self
-            .artwork_fetcher()
-            .ok_or(ApplicationRuntimeError::ArtworkFetchingUnavailable)?;
 
         let query = query_from_metadata(&track.metadata);
         let fetched_at = self.artwork_revision(track_id);
         let sink = self.artwork_fetch_result_sink();
-        let completion: crate::artwork_fetcher::ArtworkFetchCompletionCallback =
+        let completion: CandidateCompletion<crate::ArtworkFetchOutcome> =
             Box::new(move |outcome| {
                 if let Some(sink) = sink {
                     let _ = sink.try_send(ArtworkFetchResult {
@@ -365,7 +369,52 @@ impl ApplicationRuntime {
                     });
                 }
             });
-        fetcher.submit(ArtworkFetchRequest { query, completion });
+        self.submit_candidate_request(CandidateRequest::Artwork { query, completion })
+    }
+
+    /// Look online for the tags `metadata` lacks, without setting them.
+    /// `metadata` is what Song Info shows, unsaved edits included;
+    /// `completion` is given what the lookup found, on the fetcher's
+    /// thread, for Song Info to fill into its empty fields (#482).
+    ///
+    /// Sustain300e: portado desde upstream `ee0f41fb`. No escribe nada
+    /// hasta que el usuario pulsa Aceptar (y entonces respeta `files_read_only`).
+    pub fn fetch_tags_candidate(
+        &self,
+        metadata: TrackMetadata,
+        completion: CandidateCompletion<crate::TagsFetchOutcome>,
+    ) -> ApplicationRuntimeResult<()> {
+        let library_store = self
+            .library_store
+            .clone()
+            .ok_or(ApplicationRuntimeError::LibraryServicesUnavailable)?;
+        self.submit_candidate_request(CandidateRequest::Tags {
+            metadata: Box::new(metadata),
+            library_store,
+            completion,
+        })
+    }
+
+    /// Look online for the lyrics of the track `metadata` describes,
+    /// without setting them. `completion` is given what the lookup found,
+    /// on the fetcher's thread, for Song Info to show (#482).
+    ///
+    /// Sustain300e: portado desde upstream `ee0f41fb`.
+    pub fn fetch_lyrics_candidate(
+        &self,
+        metadata: &TrackMetadata,
+        completion: CandidateCompletion<crate::LyricsFetchOutcome>,
+    ) -> ApplicationRuntimeResult<()> {
+        self.submit_candidate_request(CandidateRequest::Lyrics {
+            query: query_from_metadata(metadata),
+            completion,
+        })
+    }
+
+    fn submit_candidate_request(&self, request: CandidateRequest) -> ApplicationRuntimeResult<()> {
+        self.candidate_fetcher()
+            .ok_or(ApplicationRuntimeError::OnlineRetrievalUnavailable)?
+            .submit(request);
         Ok(())
     }
 

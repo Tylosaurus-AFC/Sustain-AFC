@@ -18,7 +18,7 @@ use sustain_app_runtime::{
     CollationKey, ConnectedDevice, DeviceAlbumSelection, DeviceSyncOptions, DeviceSyncPlanState,
     DeviceVideoSyncMode, MediaType, PlaylistItem,
 };
-use sustain_i18n::{gettext, ngettext, plural_count, tr_format};
+use sustain_i18n::{gettext, npgettext, plural_count, tr_format};
 
 use super::checklist::{ChecklistEntry, checklist};
 use super::{
@@ -1124,7 +1124,12 @@ fn scrolled_page(child: &gtk::Box) -> gtk::ScrolledWindow {
 
 fn format_song_count(count: usize) -> String {
     tr_format!(
-        ngettext("{count} song", "{count} songs", plural_count(count)),
+        npgettext(
+            "count of songs",
+            "{count} song",
+            "{count} songs",
+            plural_count(count)
+        ),
         count = count
     )
 }
