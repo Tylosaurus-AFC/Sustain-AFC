@@ -8,11 +8,10 @@ Writing is **disabled by default**. Connecting an iPod does not authorize change
 2. Select it under **Devices** in the sidebar.
 3. Review the tabs available for your model and select music or playlists. Podcasts, audiobooks, videos, photos, and Info depend on the model and have separate verification status.
 4. Keep an external backup and recover any device-only tracks before allowing changes.
-5. In **Summary**, enable **Allow changes to iPods (a complete backup is required)** when you decide to write. This permission persists; disable it afterward to return to operation without writes.
+5. In **Summary**, enable **Allow changes to iPods (a backup is required)** when you decide to write. This permission persists; disable it afterward to return to operation without writes.
 
-<<<<<<< HEAD
-The device panel brings together capacity, music selection and synchronization options. Review the summary and preview before applying changes.
-=======
+![iPod classic panel on the Summary tab, with writing disabled](../assets/capturas/panel-ipod.png)
+
 Shuffle has neither star ratings nor native Genius. Smart playlists are copied as evaluated ordinary playlists. Classic and nano use different audio profiles; conversion controls are not identical. Transcoding caches preserve originals.
 
 ## Confirm and sync
@@ -26,4 +25,3 @@ During synchronization, available device statistics are read into SQLite before 
 Sync preserves games, saved games, and authorizations. The backup is not a firmware restorer, and there is no general button to undo an entire sync: do not copy an old database over changed files without checking consistency.
 
 Click **Eject** before unplugging.
->>>>>>> afc/editorial

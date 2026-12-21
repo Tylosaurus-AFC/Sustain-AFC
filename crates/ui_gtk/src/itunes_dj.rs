@@ -388,7 +388,9 @@ impl ItunesDjView {
                 sources.push(ItunesDjSource::Playlist(playlist.id));
             }
             for smart in rt.smart_playlists() {
-                labels.push(smart.name.clone());
+                labels.push(crate::smart_playlist_names::smart_playlist_display_name(
+                    &smart.name,
+                ));
                 sources.push(ItunesDjSource::SmartPlaylist(smart.id));
             }
             (labels, sources)

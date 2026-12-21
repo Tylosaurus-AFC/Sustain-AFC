@@ -1,5 +1,5 @@
 // Wrapped — láminas (SVG + CSS, sin imágenes). Cada una devuelve { id, nombre, dur, html, despues?(el) } sobre un lienzo de 1080×1920.
-import { MESES, MESES_C, horaTxt, fechaHora, fechaCorta, diaTxt, num } from "./datos.js";
+import { MESES, MESES_C, horaTxt, fechaHora, fechaCorta, diaTxt, num, aniosPeriodo } from "./datos.js";
 import { nuevas, ORDEN } from "./laminas2.js";
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -55,14 +55,15 @@ export function construir(S, D) {
   const pista = (id) => D.pistas[id];
   const top1 = S.topArtistas[0], tp1 = S.topPistas[0];
 
-  // 1 · Portada
+  // 1 · Portada: un año, o «2025–2026» (más chico) si el periodo abarca varios.
+  const [aIni, aFin] = aniosPeriodo(S.per, D), varios = aIni !== aFin;
   L.push({ id: "portada", nombre: "Cover", dur: 6500, html: () => `
     <div class="lam">${fondoBase(50, 45, C.ambar, 0.28)}${aros(540, 900, [180, 250, 330, 420, 520, 640], PAL, 0.65)}
       <div class="cab"><span>YOUR LISTENING ARCHIVE</span><span>${esc(S.etiqueta)}</span></div>
       <div style="position:absolute;left:72px;right:72px;top:690px;text-align:center">
-        <div class="t-kicker sube" style="--d:200">Your year in music</div>
+        <div class="t-kicker sube" style="--d:200">${varios ? "Your years in music" : "Your year in music"}</div>
         <div class="t-gran sube" style="--d:380;font-size:150px;margin-top:34px">WRAPPED</div>
-        <div class="t-gran ambar sube" style="--d:560;font-size:300px;margin-top:6px">${S.per.anio || (S.per.hasta ? S.per.hasta.slice(0, 4) : new Date(D.meta.hasta * 1000).getFullYear())}</div>
+        <div class="t-gran ambar sube" style="--d:560;font-size:${varios ? 150 : 300}px;margin-top:${varios ? 40 : 6}px">${varios ? `${aIni}–${aFin}` : aFin}</div>
       </div>
       <div class="pie-l entra" style="--d:1500"><span>TAP TO ADVANCE</span><span>${num(S.n)} PLAYS</span></div></div>` });
 

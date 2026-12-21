@@ -82,7 +82,11 @@ fn main() {
                     .load_settings()
                     .ok()
                     .and_then(|settings| settings.library.path);
-                sustain_app_runtime::wrapped::ejecutar(&paths.database, root.as_deref())
+                sustain_app_runtime::wrapped::ejecutar(
+                    &paths.database,
+                    root.as_deref(),
+                    sustain_app_runtime::wrapped::Idioma::del_entorno(),
+                )
             });
         if let Err(error) = result {
             eprintln!("Sustain Wrapped: {error}");

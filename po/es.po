@@ -7027,3 +7027,45 @@ msgstr "Tu Wrapped está listo. Se abre en tu navegador y solo se sirve en este 
 
 msgid "Open in browser"
 msgstr "Abrir en el navegador"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:14
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Recently Added"
+msgstr "Agregadas recientemente"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:15
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Recently Played"
+msgstr "Reproducidas recientemente"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:16
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Top 25 Most Played"
+msgstr "Las 25 más reproducidas"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:17
+#, rust-format
+msgctxt "default smart playlist"
+msgid "4+ Stars"
+msgstr "4+ estrellas"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:18
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Unplayed"
+msgstr "Sin reproducir"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:19
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Missing Tags"
+msgstr "Etiquetas incompletas"
+
+#: crates/ui_gtk/src/smart_playlist_names.rs:20
+#, rust-format
+msgctxt "default smart playlist"
+msgid "Missing Files"
+msgstr "Archivos faltantes"

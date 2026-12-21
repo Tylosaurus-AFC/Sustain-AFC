@@ -1,0 +1,914 @@
+{
+"index.html": [
+[
+"<html lang=\"en\">",
+"<html lang=\"es\">"
+],
+[
+"<title>Wrapped · Your listening archive</title>",
+"<title>Wrapped · Tu archivo musical</title>"
+],
+[
+"  <aside class=\"panel\" id=\"panel\" aria-label=\"Period\">",
+"  <aside class=\"panel\" id=\"panel\" aria-label=\"Periodo\">"
+],
+[
+"      <div class=\"marca\"><span class=\"marca-1\">WRAPPED</span></div>",
+"      <div class=\"marca\"><span class=\"marca-1\">WRAPPED</span></div>"
+],
+[
+"      <div class=\"marca-sub\">YOUR LISTENING ARCHIVE</div>",
+"      <div class=\"marca-sub\">TU ARCHIVO MUSICAL</div>"
+],
+[
+"      <label class=\"et\">View period</label>",
+"      <label class=\"et\">Ver periodo</label>"
+],
+[
+"        <button data-modo=\"todo\" class=\"chip\">All</button>",
+"        <button data-modo=\"todo\" class=\"chip\">Todo</button>"
+],
+[
+"        <button data-modo=\"anio\" class=\"chip\">Year</button>",
+"        <button data-modo=\"anio\" class=\"chip\">Año</button>"
+],
+[
+"        <button data-modo=\"mes\" class=\"chip\">Month</button>",
+"        <button data-modo=\"mes\" class=\"chip\">Mes</button>"
+],
+[
+"        <button data-modo=\"rango\" class=\"chip\">Range</button>",
+"        <button data-modo=\"rango\" class=\"chip\">Rango</button>"
+],
+[
+"      <label class=\"et\" for=\"sel-anio\">Year</label>",
+"      <label class=\"et\" for=\"sel-anio\">Año</label>"
+],
+[
+"      <label class=\"et\" for=\"sel-mes\">Month</label>",
+"      <label class=\"et\" for=\"sel-mes\">Mes</label>"
+],
+[
+"      <label class=\"et\" for=\"f-desde\">From</label>",
+"      <label class=\"et\" for=\"f-desde\">Desde</label>"
+],
+[
+"      <label class=\"et\" for=\"f-hasta\" style=\"margin-top:10px\">To</label>",
+"      <label class=\"et\" for=\"f-hasta\" style=\"margin-top:10px\">Hasta</label>"
+],
+[
+"      <label class=\"et\">Slides</label>",
+"      <label class=\"et\">Láminas</label>"
+],
+[
+"    <button class=\"cerrar-hoja\" id=\"cerrar-hoja\">Done</button>",
+"    <button class=\"cerrar-hoja\" id=\"cerrar-hoja\">Listo</button>"
+],
+[
+"    <div class=\"pie\">Everything is computed in your browser from your own history. Nothing leaves this computer.</div>",
+"    <div class=\"pie\">Todo se calcula en tu navegador con tu propio historial. Nada sale de este equipo.</div>"
+],
+[
+"      <div class=\"stage\" id=\"stage\" role=\"img\" aria-label=\"Stories of your year in music\"></div>",
+"      <div class=\"stage\" id=\"stage\" role=\"img\" aria-label=\"Historias de tu año en música\"></div>"
+],
+[
+"        <button class=\"ic\" id=\"b-periodo\" aria-label=\"Change period\">",
+"        <button class=\"ic\" id=\"b-periodo\" aria-label=\"Cambiar periodo\">"
+],
+[
+"        <button class=\"ic\" id=\"b-pausa\" aria-label=\"Pause\">",
+"        <button class=\"ic\" id=\"b-pausa\" aria-label=\"Pausar\">"
+],
+[
+"    <div class=\"et\">Data</div>",
+"    <div class=\"et\">Datos</div>"
+],
+[
+"    <div class=\"et\" style=\"margin-top:22px\">Shortcuts</div>",
+"    <div class=\"et\" style=\"margin-top:22px\">Atajos</div>"
+],
+[
+"    <div class=\"dato-linea\">← → change slide<br>space to pause<br>press and hold to stop</div>",
+"    <div class=\"dato-linea\">← → cambiar lámina<br>espacio pausa<br>mantén pulsado para detener</div>"
+]
+],
+"js/app.js": [
+[
+"    ? `<b>${S.etiqueta}</b><br>${num(S.n)} plays · ${num(S.horas)} h<br>${num(S.artistasN)} artists · ${num(S.pistasN)} tracks`",
+"    ? `<b>${S.etiqueta}</b><br>${num(S.n)} escuchas · ${num(S.horas)} h<br>${num(S.artistasN)} artistas · ${num(S.pistasN)} pistas`"
+],
+[
+"    : `<b>${S.etiqueta}</b><br>No plays in this period.`;",
+"    : `<b>${S.etiqueta}</b><br>Sin escuchas en este periodo.`;"
+],
+[
+"  catch (e) { stage.innerHTML = `<div class=\"lam\"><div style=\"padding:300px 72px\"><div class=\"t-gran\" style=\"font-size:90px\">No data</div><div class=\"t-cuerpo gris\" style=\"margin-top:30px\">Could not load data/escuchas.json</div></div></div>`; return; }",
+"  catch (e) { stage.innerHTML = `<div class=\"lam\"><div style=\"padding:300px 72px\"><div class=\"t-gran\" style=\"font-size:90px\">Sin datos</div><div class=\"t-cuerpo gris\" style=\"margin-top:30px\">No se pudo cargar data/escuchas.json</div></div></div>`; return; }"
+],
+[
+"  $(\"#meta-datos\").innerHTML = `${num(m.total)} plays<br>${num(m.artistas)} artists<br>${num(m.pistas)} tracks<br>${new Date(m.desde * 1000).getFullYear()} – ${new Date(m.hasta * 1000).getFullYear()}<br>Durations: ${num(m.con_duracion)}/${num(m.pistas)}<br>Mood: ${num(m.con_animo)}/${num(m.pistas)}`;",
+"  $(\"#meta-datos\").innerHTML = `${num(m.total)} escuchas<br>${num(m.artistas)} artistas<br>${num(m.pistas)} pistas<br>${new Date(m.desde * 1000).getFullYear()} – ${new Date(m.hasta * 1000).getFullYear()}<br>Duraciones: ${num(m.con_duracion)}/${num(m.pistas)}<br>Ánimo: ${num(m.con_animo)}/${num(m.pistas)}`;"
+]
+],
+"js/datos.js": [
+[
+"export const MESES = [\"January\", \"February\", \"March\", \"April\", \"May\", \"June\", \"July\", \"August\", \"September\", \"October\", \"November\", \"December\"];",
+"export const MESES = [\"enero\", \"febrero\", \"marzo\", \"abril\", \"mayo\", \"junio\", \"julio\", \"agosto\", \"septiembre\", \"octubre\", \"noviembre\", \"diciembre\"];"
+],
+[
+"export const MESES_C = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\", \"Jul\", \"Aug\", \"Sep\", \"Oct\", \"Nov\", \"Dec\"];",
+"export const MESES_C = [\"ene\", \"feb\", \"mar\", \"abr\", \"may\", \"jun\", \"jul\", \"ago\", \"sep\", \"oct\", \"nov\", \"dic\"];"
+],
+[
+"  if (per.modo === \"mes\") return `${MESES[per.mes - 1]} ${per.anio}`;",
+"  if (per.modo === \"mes\") return `${MESES[per.mes - 1]} de ${per.anio}`;"
+],
+[
+"  const f = (s) => { const [y, m, d] = s.split(\"-\"); return `${MESES_C[+m - 1]} ${+d}, ${y}`; };",
+"  const f = (s) => { const [y, m, d] = s.split(\"-\"); return `${+d} ${MESES_C[+m - 1]} ${y}`; };"
+],
+[
+"  if (S.pNoche >= 0.30) return { id: \"nocturno\", nombre: \"Loyal Night Owl\", razon: `${Math.round(S.pNoche * 100)}% of your plays happen between 10 PM and 5 AM.` };",
+"  if (S.pNoche >= 0.30) return { id: \"nocturno\", nombre: \"Nocturno Fiel\", razon: `${Math.round(S.pNoche * 100)} % de tus escuchas ocurren entre las 10 p. m. y las 5 a. m.` };"
+],
+[
+"  if (S.pMadrugada >= 0.22) return { id: \"madrugador\", nombre: \"Early Bird Speaker\", razon: `${Math.round(S.pMadrugada * 100)}% of your music plays between 5 and 9 AM.` };",
+"  if (S.pMadrugada >= 0.22) return { id: \"madrugador\", nombre: \"Madrugador de Altavoz\", razon: `${Math.round(S.pMadrugada * 100)} % de tu música suena entre las 5 y las 9 a. m.` };"
+],
+[
+"  if (topShare >= 0.12) return { id: \"fiel\", nombre: \"True Heart\", razon: `A single artist makes up ${Math.round(topShare * 100)}% of your period.` };",
+"  if (topShare >= 0.12) return { id: \"fiel\", nombre: \"Corazón Fiel\", razon: `Un solo artista concentra el ${Math.round(topShare * 100)} % de tu periodo.` };"
+],
+[
+"  if (variedad >= 0.22) return { id: \"explorador\", nombre: \"Archive Explorer\", razon: `${S.artistasN.toLocaleString(\"en-US\")} different artists in ${S.n.toLocaleString(\"en-US\")} plays.` };",
+"  if (variedad >= 0.22) return { id: \"explorador\", nombre: \"Explorador de Archivos\", razon: `${S.artistasN.toLocaleString(\"es-MX\")} artistas distintos en ${S.n.toLocaleString(\"es-MX\")} escuchas.` };"
+],
+[
+"  if (S.pTarde >= 0.42) return { id: \"tarde\", nombre: \"Afternoon Soundtrack\", razon: `${Math.round(S.pTarde * 100)}% of your music plays between 12 and 7 PM.` };",
+"  if (S.pTarde >= 0.42) return { id: \"tarde\", nombre: \"Banda Sonora de la Tarde\", razon: `${Math.round(S.pTarde * 100)} % de tu música suena entre las 12 y las 7 p. m.` };"
+],
+[
+"  return { id: \"equilibrista\", nombre: \"Sonic Tightrope Walker\", razon: \"No habit dominates: you spread your music across the day.\" };",
+"  return { id: \"equilibrista\", nombre: \"Equilibrista Sonoro\", razon: \"Ningún hábito domina: repartes tu música a lo largo del día.\" };"
+],
+[
+"export function horaTxt(h) { const s = h < 12 ? \"AM\" : \"PM\"; return `${h % 12 || 12} ${s}`; }",
+"export function horaTxt(h) { const s = h < 12 ? \"a. m.\" : \"p. m.\"; return `${h % 12 || 12} ${s}`; }"
+],
+[
+"export function fechaCorta(ts) { return new Date(ts * 1000).toLocaleDateString(\"en-US\", { timeZone: TZ, day: \"numeric\", month: \"long\", year: \"numeric\" }); }",
+"export function fechaCorta(ts) { return new Date(ts * 1000).toLocaleDateString(\"es-MX\", { timeZone: TZ, day: \"numeric\", month: \"long\", year: \"numeric\" }); }"
+],
+[
+"  const d = f.toLocaleDateString(\"en-US\", { timeZone: TZ, month: \"long\", day: \"numeric\" });",
+"  const d = f.toLocaleDateString(\"es-MX\", { timeZone: TZ, day: \"numeric\", month: \"long\" });"
+],
+[
+"  const h = f.toLocaleTimeString(\"en-US\", { timeZone: TZ, hour: \"numeric\", minute: \"2-digit\", hour12: true });",
+"  const h = f.toLocaleTimeString(\"es-MX\", { timeZone: TZ, hour: \"numeric\", minute: \"2-digit\", hour12: true }).replace(/\\s?([ap])\\.?\\s?m\\.?/i, (_, x) => ` ${x.toLowerCase()}. m.`);"
+],
+[
+"  return `${d} at ${h}`;",
+"  return `El ${d} a las ${h}`;"
+],
+[
+"export function diaTxt(diaEpoch) { return new Date(diaEpoch * 86400000).toLocaleDateString(\"en-US\", { timeZone: \"UTC\", weekday: \"long\", month: \"long\", day: \"numeric\", year: \"numeric\" }); }",
+"export function diaTxt(diaEpoch) { return new Date(diaEpoch * 86400000).toLocaleDateString(\"es-MX\", { timeZone: \"UTC\", weekday: \"long\", day: \"numeric\", month: \"long\", year: \"numeric\" }); }"
+],
+[
+"export const num = (n) => Math.round(n).toLocaleString(\"en-US\");",
+"export const num = (n) => Math.round(n).toLocaleString(\"es-MX\");"
+]
+],
+"js/analisis.js": [
+[
+"  const lab = (b) => (gran === \"año\" ? String(b) : gran === \"mes\" ? [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\", \"Jul\", \"Aug\", \"Sep\", \"Oct\", \"Nov\", \"Dec\"][b % 12] : \"\");",
+"  const lab = (b) => (gran === \"año\" ? String(b) : gran === \"mes\" ? [\"ene\", \"feb\", \"mar\", \"abr\", \"may\", \"jun\", \"jul\", \"ago\", \"sep\", \"oct\", \"nov\", \"dic\"][b % 12] : \"\");"
+],
+[
+"    const N = [\"happy\", \"sad\", \"relaxed\", \"aggressive\", \"party\", \"danceable\"], franja = (h) => (h < 6 ? 0 : h < 12 ? 1 : h < 18 ? 2 : 3);",
+"    const N = [\"feliz\", \"triste\", \"relajado\", \"agresivo\", \"fiestero\", \"bailable\"], franja = (h) => (h < 6 ? 0 : h < 12 ? 1 : h < 18 ? 2 : 3);"
+],
+[
+"  const A = e.explora ? [\"Explorer\", \"Chases the new\"] : [\"Loyal\", \"Keeper of classics\"], B = e.noche ? [\"Night-owl\", \"after midnight\"] : [\"Daytime\", \"in full daylight\"], C = e.obsesivo ? [\"Obsessive\", \"repeats to the bone\"] : [\"Varied\", \"never tied down\"];",
+"  const A = e.explora ? [\"Explorador\", \"Cazador de novedades\"] : [\"Fiel\", \"Guardián de clásicos\"], B = e.noche ? [\"Noctámbulo\", \"de madrugada\"] : [\"Diurno\", \"de luz de día\"], C = e.obsesivo ? [\"Obsesivo\", \"repite hasta el hueso\"] : [\"Variado\", \"no se ata a nada\"];"
+],
+[
+"  const nombre = `${A[0]} ${B[0]} ${C[0]}`.replace(\"Explorer Night-owl Varied\", \"Night Radar\").replace(\"Loyal Daytime Obsessive\", \"Loop Heart\");",
+"  const nombre = `${A[0]} ${B[0]} ${C[0]}`.replace(\"Explorador Noctámbulo Variado\", \"Radar Nocturno\").replace(\"Fiel Diurno Obsesivo\", \"Corazón de Bucle\");"
+],
+[
+"  return { nombre: `The ${nombre}`, frase: `${A[1]}, ${B[1]}, ${C[1]}.`, ejes: [[\"Exploration\", e.explora ? \"Explores\" : \"Loyal\"], [\"Schedule\", e.noche ? \"Night\" : \"Day\"], [\"Obsession\", e.obsesivo ? \"High\" : \"Low\"]] };",
+"  return { nombre: `El ${nombre}`, frase: `${A[1]}, ${B[1]}, ${C[1]}.`, ejes: [[\"Exploración\", e.explora ? \"Explora\" : \"Fiel\"], [\"Horario\", e.noche ? \"Noche\" : \"Día\"], [\"Obsesión\", e.obsesivo ? \"Alta\" : \"Baja\"]] };"
+]
+],
+"js/laminas.js": [
+[
+"  const ini = (nombre.match(/[A-Za-z0-9À-ɏ]/) || [\"•\"])[0].toUpperCase();",
+"  const ini = (nombre.match(/[A-Za-zÁÉÍÓÚÑáéíóúñ0-9]/) || [\"•\"])[0].toUpperCase();"
+],
+[
+"export const cab = (S, k = \"\") => `<div class=\"cab\"><span>WRAPPED</span><span>${esc(S.etiqueta)}</span></div>${k ? `<div class=\"pie-l\"><span>${k}</span><span>YOUR LISTENING ARCHIVE</span></div>` : \"\"}`;",
+"export const cab = (S, k = \"\") => `<div class=\"cab\"><span>WRAPPED</span><span>${esc(S.etiqueta)}</span></div>${k ? `<div class=\"pie-l\"><span>${k}</span><span>TU ARCHIVO MUSICAL</span></div>` : \"\"}`;"
+],
+[
+"  const fmt = (v) => v.toLocaleString(\"en-US\", { minimumFractionDigits: dec, maximumFractionDigits: dec });",
+"  const fmt = (v) => v.toLocaleString(\"es-MX\", { minimumFractionDigits: dec, maximumFractionDigits: dec });"
+],
+[
+"  L.push({ id: \"portada\", nombre: \"Cover\", dur: 6500, html: () => `",
+"  L.push({ id: \"portada\", nombre: \"Portada\", dur: 6500, html: () => `"
+],
+[
+"      <div class=\"cab\"><span>YOUR LISTENING ARCHIVE</span><span>${esc(S.etiqueta)}</span></div>",
+"      <div class=\"cab\"><span>TU ARCHIVO MUSICAL</span><span>${esc(S.etiqueta)}</span></div>"
+],
+[
+"        <div class=\"t-kicker sube\" style=\"--d:200\">${varios ? \"Your years in music\" : \"Your year in music\"}</div>",
+"        <div class=\"t-kicker sube\" style=\"--d:200\">${varios ? \"Tus años en música\" : \"Tu año en música\"}</div>"
+],
+[
+"      <div class=\"pie-l entra\" style=\"--d:1500\"><span>TAP TO ADVANCE</span><span>${num(S.n)} PLAYS</span></div></div>` });",
+"      <div class=\"pie-l entra\" style=\"--d:1500\"><span>TOCA PARA AVANZAR</span><span>${num(S.n)} ESCUCHAS</span></div></div>` });"
+],
+[
+"  L.push({ id: \"horas\", nombre: \"Total time\", dur: 7500, html: () => `",
+"  L.push({ id: \"horas\", nombre: \"Tiempo total\", dur: 7500, html: () => `"
+],
+[
+"    <div class=\"lam\">${fondoBase(50, 52, C.cobalto, 0.22)}${aros(540, 1010, [260, 360, 470, 590], [C.cobalto, C.ambar], 0.55)}${cab(S, \"TIME\")}",
+"    <div class=\"lam\">${fondoBase(50, 52, C.cobalto, 0.22)}${aros(540, 1010, [260, 360, 470, 590], [C.cobalto, C.ambar], 0.55)}${cab(S, \"TIEMPO\")}"
+],
+[
+"        <div class=\"t-gran sube\" style=\"--d:150;font-size:92px\">This period<br>you listened for</div></div>",
+"        <div class=\"t-gran sube\" style=\"--d:150;font-size:92px\">Este periodo<br>escuchaste durante</div></div>"
+],
+[
+"        <div class=\"t-cond ambar sube\" style=\"--d:900;font-size:130px;margin-top:6px\">hours</div></div>",
+"        <div class=\"t-cond ambar sube\" style=\"--d:900;font-size:130px;margin-top:6px\">horas</div></div>"
+],
+[
+"        <div class=\"t-cuerpo sube\" style=\"--d:1300\">That is <b>${dias >= 1 ? dias.toFixed(1) + \" whole days\" : Math.round(S.horas * 60) + \" minutes\"}</b> of non-stop music.</div>",
+"        <div class=\"t-cuerpo sube\" style=\"--d:1300\">Eso son <b>${dias >= 1 ? dias.toFixed(1) + \" días enteros\" : Math.round(S.horas * 60) + \" minutos\"}</b> de música sin parar.</div>"
+],
+[
+"          <span class=\"pildora entra\" style=\"--d:1700\">${num(S.n)} plays</span><span class=\"pildora entra\" style=\"--d:1850\">${num(S.artistasN)} artists</span><span class=\"pildora entra\" style=\"--d:2000\">${num(S.pistasN)} tracks</span></div>",
+"          <span class=\"pildora entra\" style=\"--d:1700\">${num(S.n)} escuchas</span><span class=\"pildora entra\" style=\"--d:1850\">${num(S.artistasN)} artistas</span><span class=\"pildora entra\" style=\"--d:2000\">${num(S.pistasN)} pistas</span></div>"
+],
+[
+"        ${S.estimado > 0.2 ? `<div class=\"mono entra gris\" style=\"--d:2400;font-size:22px;margin-top:34px;letter-spacing:.06em\">Estimate: ${Math.round(S.estimado * 100)}% of the tracks have no recorded duration yet.</div>` : \"\"}</div></div>`,",
+"        ${S.estimado > 0.2 ? `<div class=\"mono entra gris\" style=\"--d:2400;font-size:22px;margin-top:34px;letter-spacing:.06em\">Estimado: ${Math.round(S.estimado * 100)} % de las pistas aún no tiene duración registrada.</div>` : \"\"}</div></div>`,"
+],
+[
+"  L.push({ id: \"primera\", nombre: \"First song\", dur: 7000, html: () => `",
+"  L.push({ id: \"primera\", nombre: \"Primera canción\", dur: 7000, html: () => `"
+],
+[
+"    <div class=\"lam\">${fondoBase(50, 40, C.rosa, 0.2)}${cab(S, \"FIRST PLAY\")}",
+"    <div class=\"lam\">${fondoBase(50, 40, C.rosa, 0.2)}${cab(S, \"PRIMERA ESCUCHA\")}"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:300px\"><div class=\"t-kicker sube\" style=\"--d:100\">Let's start at the beginning</div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:300px\"><div class=\"t-kicker sube\" style=\"--d:100\">Empecemos desde el principio</div>"
+],
+[
+"        <div class=\"t-gran sube\" style=\"--d:300;font-size:96px;margin-top:30px\">Your first song<br>of the period</div></div>",
+"        <div class=\"t-gran sube\" style=\"--d:300;font-size:96px;margin-top:30px\">Tu primera canción<br>del periodo</div></div>"
+],
+[
+"  L.push({ id: \"hora\", nombre: \"Your hour\", dur: 7500, html: () => {",
+"  L.push({ id: \"hora\", nombre: \"Tu hora\", dur: 7500, html: () => {"
+],
+[
+"    return `<div class=\"lam\">${fondoBase(50, 48, C.ambar, 0.18)}${cab(S, \"PEAK HOUR\")}",
+"    return `<div class=\"lam\">${fondoBase(50, 48, C.ambar, 0.18)}${cab(S, \"HORA PICO\")}"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:300px\"><div class=\"t-kicker sube\" style=\"--d:100\">Your music came alive around</div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:300px\"><div class=\"t-kicker sube\" style=\"--d:100\">Tu música cobraba vida hacia las</div>"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;bottom:210px;text-align:center\"><div class=\"t-cuerpo sube\" style=\"--d:1700\">${S.pNoche >= 0.25 ? `<b class=\"ambar\">${Math.round(S.pNoche * 100)}%</b> of your plays happened between 10 PM and 5 AM.` : `Your most musical weekday: <b class=\"ambar\">${[\"Monday\", \"Tuesday\", \"Wednesday\", \"Thursday\", \"Friday\", \"Saturday\", \"Sunday\"][S.diaSemana]}</b>.`}</div></div></div>`; } });",
+"      <div style=\"position:absolute;left:72px;right:72px;bottom:210px;text-align:center\"><div class=\"t-cuerpo sube\" style=\"--d:1700\">${S.pNoche >= 0.25 ? `El <b class=\"ambar\">${Math.round(S.pNoche * 100)} %</b> de tus escuchas ocurrió entre las 10 p. m. y las 5 a. m.` : `Tu día de la semana más musical: <b class=\"ambar\">${[\"lunes\", \"martes\", \"miércoles\", \"jueves\", \"viernes\", \"sábado\", \"domingo\"][S.diaSemana]}</b>.`}</div></div></div>`; } });"
+],
+[
+"  L.push({ id: \"calor\", nombre: \"Heat map\", dur: 8000, html: () => `",
+"  L.push({ id: \"calor\", nombre: \"Mapa de calor\", dur: 8000, html: () => `"
+],
+[
+"    <div class=\"lam\">${fondoBase(50, 30, C.lima, 0.10)}${cab(S, \"HEAT MAP\")}",
+"    <div class=\"lam\">${fondoBase(50, 30, C.lima, 0.10)}${cab(S, \"MAPA DE CALOR\")}"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px\"><div class=\"t-gran sube\" style=\"--d:100;font-size:96px\">Every day<br>your music played</div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px\"><div class=\"t-gran sube\" style=\"--d:100;font-size:96px\">Cada día<br>que sonó tu casa</div>"
+],
+[
+"        <div class=\"mono gris sube\" style=\"--d:300;font-size:26px;margin-top:22px;letter-spacing:.06em\">${num(S.diasConMusica)} days with music · brighter = more plays</div></div>",
+"        <div class=\"mono gris sube\" style=\"--d:300;font-size:26px;margin-top:22px;letter-spacing:.06em\">${num(S.diasConMusica)} días con música · más intenso = más escuchas</div></div>"
+],
+[
+"  L.push({ id: \"maraton\", nombre: \"Marathon and loop\", dur: 8000, html: () => `",
+"  L.push({ id: \"maraton\", nombre: \"Maratón y bucle\", dur: 8000, html: () => `"
+],
+[
+"    <div class=\"lam\">${fondoBase(50, 55, C.rosa, 0.18)}${cab(S, \"RECORDS\")}",
+"    <div class=\"lam\">${fondoBase(50, 55, C.rosa, 0.18)}${cab(S, \"RÉCORDS\")}"
+],
+[
+"        <div class=\"t-kicker sube\" style=\"--d:100\">Your most musical day</div>",
+"        <div class=\"t-kicker sube\" style=\"--d:100\">Tu día más musical</div>"
+],
+[
+"        <div class=\"t-cuerpo sube\" style=\"--d:600;margin-top:4px\">plays in a single day.</div>",
+"        <div class=\"t-cuerpo sube\" style=\"--d:600;margin-top:4px\">escuchas en un solo día.</div>"
+],
+[
+"        <div class=\"t-kicker sube\" style=\"--d:1200\">Loop mode</div>",
+"        <div class=\"t-kicker sube\" style=\"--d:1200\">Modo bucle</div>"
+],
+[
+"        <div class=\"t-cuerpo sube\" style=\"--d:1700;margin-top:34px\">You played it <b class=\"rosa\">${S.bucle.n} times</b> on ${esc(diaTxt(S.bucle.dia).replace(/^[^,]+, /, \"\"))}.</div></div>` : \"\"}</div>`,",
+"        <div class=\"t-cuerpo sube\" style=\"--d:1700;margin-top:34px\">La pusiste <b class=\"rosa\">${S.bucle.n} veces</b> el ${esc(diaTxt(S.bucle.dia).replace(/^[^,]+, /, \"\"))}.</div></div>` : \"\"}</div>`,"
+],
+[
+"  L.push({ id: \"canciones\", nombre: \"Top songs\", dur: 9000, html: () => `",
+"  L.push({ id: \"canciones\", nombre: \"Top canciones\", dur: 9000, html: () => `"
+],
+[
+"    <div class=\"lam\">${fondoBase(50, 20, C.ambar, 0.16)}${cab(S, \"TOP SONGS\")}",
+"    <div class=\"lam\">${fondoBase(50, 20, C.ambar, 0.16)}${cab(S, \"TOP CANCIONES\")}"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:270px\"><div class=\"t-gran sube\" style=\"--d:80;font-size:100px\">Your top 5 songs</div></div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:270px\"><div class=\"t-gran sube\" style=\"--d:80;font-size:100px\">Tus 5 canciones</div></div>"
+],
+[
+"  L.push({ id: \"artistas\", nombre: \"Top artists\", dur: 9500, html: () => {",
+"  L.push({ id: \"artistas\", nombre: \"Top artistas\", dur: 9500, html: () => {"
+],
+[
+"    return `<div class=\"lam\">${fondoBase(50, 28, C.cobalto, 0.2)}${cab(S, \"TOP ARTISTS\")}",
+"    return `<div class=\"lam\">${fondoBase(50, 28, C.cobalto, 0.2)}${cab(S, \"TOP ARTISTAS\")}"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:270px\"><div class=\"t-kicker sube\" style=\"--d:80\">Who kept you company most</div></div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:270px\"><div class=\"t-kicker sube\" style=\"--d:80\">Quien más te acompañó</div></div>"
+],
+[
+"        <div class=\"mono\" style=\"font-size:30px;margin-top:20px;color:#cfcdc7;letter-spacing:.06em\">${num(a1.n)} plays · ${num(a1.seg / 3600 < 1 ? a1.seg / 60 : a1.seg / 3600)} ${a1.seg / 3600 < 1 ? \"min\" : \"h\"}</div></div></div>",
+"        <div class=\"mono\" style=\"font-size:30px;margin-top:20px;color:#cfcdc7;letter-spacing:.06em\">${num(a1.n)} escuchas · ${num(a1.seg / 3600 < 1 ? a1.seg / 60 : a1.seg / 3600)} ${a1.seg / 3600 < 1 ? \"min\" : \"h\"}</div></div></div>"
+],
+[
+"        ${resto.map((a, i) => `<div class=\"sube\" style=\"--d:${1900 - i * 450};display:flex;align-items:center;gap:22px;padding:20px;border-radius:26px;background:#ffffff0a;border:1px solid #ffffff14\"><div style=\"flex:none\">${retrato(D, art(a.id), 120)}</div><div style=\"min-width:0;flex:1\"><div class=\"mono ambar\" style=\"font-size:24px\">#${i + 2}</div><div style=\"font-weight:700;font-size:38px;line-height:1.05;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\">${esc(art(a.id))}</div><div class=\"mono gris\" style=\"font-size:22px;margin-top:6px\">${num(a.n)} plays</div></div></div>`).join(\"\")}</div></div>`; } });",
+"        ${resto.map((a, i) => `<div class=\"sube\" style=\"--d:${1900 - i * 450};display:flex;align-items:center;gap:22px;padding:20px;border-radius:26px;background:#ffffff0a;border:1px solid #ffffff14\"><div style=\"flex:none\">${retrato(D, art(a.id), 120)}</div><div style=\"min-width:0;flex:1\"><div class=\"mono ambar\" style=\"font-size:24px\">#${i + 2}</div><div style=\"font-weight:700;font-size:38px;line-height:1.05;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\">${esc(art(a.id))}</div><div class=\"mono gris\" style=\"font-size:22px;margin-top:6px\">${num(a.n)} escuchas</div></div></div>`).join(\"\")}</div></div>`; } });"
+],
+[
+"  if (S.racha.n >= 2) L.push({ id: \"racha\", nombre: \"Streak\", dur: 6500, html: () => {",
+"  if (S.racha.n >= 2) L.push({ id: \"racha\", nombre: \"Racha\", dur: 6500, html: () => {"
+],
+[
+"    return `<div class=\"lam\">${fondoBase(50, 48, C.ambar, 0.2)}${cab(S, \"STREAK\")}",
+"    return `<div class=\"lam\">${fondoBase(50, 48, C.ambar, 0.2)}${cab(S, \"RACHA\")}"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:300px\"><div class=\"t-kicker sube\" style=\"--d:100\">Your longest streak</div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:300px\"><div class=\"t-kicker sube\" style=\"--d:100\">Tu racha más larga</div>"
+],
+[
+"        <div class=\"t-gran sube\" style=\"--d:600;font-size:96px\">days in a row</div></div>",
+"        <div class=\"t-gran sube\" style=\"--d:600;font-size:96px\">días seguidos</div></div>"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;bottom:210px\"><div class=\"t-cuerpo sube\" style=\"--d:2600;text-align:center\">It ended on <b class=\"ambar\">${esc(diaTxt(S.racha.fin).replace(/^[^,]+, /, \"\"))}</b>.</div></div></div>`; },",
+"      <div style=\"position:absolute;left:72px;right:72px;bottom:210px\"><div class=\"t-cuerpo sube\" style=\"--d:2600;text-align:center\">Terminó el <b class=\"ambar\">${esc(diaTxt(S.racha.fin).replace(/^[^,]+, /, \"\"))}</b>.</div></div></div>`; },"
+],
+[
+"    const nombres = [[\"Happy\", C.lima], [\"Sad\", C.cobalto], [\"Relaxed\", \"#5FD6C0\"], [\"Aggressive\", C.rosa], [\"Party\", C.ambar], [\"Danceable\", C.alu]];",
+"    const nombres = [[\"Feliz\", C.lima], [\"Triste\", C.cobalto], [\"Relajado\", \"#5FD6C0\"], [\"Agresivo\", C.rosa], [\"Fiestero\", C.ambar], [\"Bailable\", C.alu]];"
+],
+[
+"    L.push({ id: \"animo\", nombre: \"Your mood\", dur: 8500, html: () => `",
+"    L.push({ id: \"animo\", nombre: \"Tu ánimo\", dur: 8500, html: () => `"
+],
+[
+"      <div class=\"lam\">${fondoBase(50, 40, nombres[orden[0][1]][1], 0.22)}${cab(S, \"MOOD\")}",
+"      <div class=\"lam\">${fondoBase(50, 40, nombres[orden[0][1]][1], 0.22)}${cab(S, \"ESTADO DE ÁNIMO\")}"
+],
+[
+"        <div style=\"position:absolute;left:72px;right:72px;top:300px\"><div class=\"t-kicker sube\" style=\"--d:100\">What was playing at home</div>",
+"        <div style=\"position:absolute;left:72px;right:72px;top:300px\"><div class=\"t-kicker sube\" style=\"--d:100\">Lo que sonaba en tu casa</div>"
+],
+[
+"          <div class=\"t-gran sube\" style=\"--d:300;font-size:120px;margin-top:24px\">Mood<br><span style=\"color:${nombres[orden[0][1]][1]}\">${nombres[orden[0][1]][0]}</span></div></div>",
+"          <div class=\"t-gran sube\" style=\"--d:300;font-size:120px;margin-top:24px\">Ánimo<br><span style=\"color:${nombres[orden[0][1]][1]}\">${nombres[orden[0][1]][0]}</span></div></div>"
+],
+[
+"        <div class=\"pie-l\" style=\"bottom:150px;font-size:20px\"><span>AUDIO ANALYSIS · ${Math.round(S.animo.cobertura * 100)}% OF YOUR PLAYS</span><span></span></div></div>` });",
+"        <div class=\"pie-l\" style=\"bottom:150px;font-size:20px\"><span>ANÁLISIS DE AUDIO · ${Math.round(S.animo.cobertura * 100)} % DE TUS ESCUCHAS</span><span></span></div></div>` });"
+],
+[
+"  if (ys.length > 1) L.push({ id: \"tiempo\", nombre: \"Timeline\", dur: 8000, html: () => {",
+"  if (ys.length > 1) L.push({ id: \"tiempo\", nombre: \"Línea del tiempo\", dur: 8000, html: () => {"
+],
+[
+"    return `<div class=\"lam\">${fondoBase(50, 50, C.cobalto, 0.16)}${cab(S, \"YEAR BY YEAR\")}",
+"    return `<div class=\"lam\">${fondoBase(50, 50, C.cobalto, 0.16)}${cab(S, \"AÑO POR AÑO\")}"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px\"><div class=\"t-gran sube\" style=\"--d:100;font-size:96px\">${ys.length} years<br>of music</div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px\"><div class=\"t-gran sube\" style=\"--d:100;font-size:96px\">${ys.length} años<br>de música</div>"
+],
+[
+"        <div class=\"t-cuerpo sube\" style=\"--d:400;margin-top:26px\">Your most intense year: <b class=\"lima\">${mxy}</b> with ${num(mx)} plays.</div></div>",
+"        <div class=\"t-cuerpo sube\" style=\"--d:400;margin-top:26px\">Tu año más intenso: <b class=\"lima\">${mxy}</b> con ${num(mx)} escuchas.</div></div>"
+],
+[
+"  if (S.eterno && S.eterno.anios >= 3 || S.fantasmas.length) L.push({ id: \"vinculos\", nombre: \"Eternal and ghost\", dur: 8500, html: () => {",
+"  if (S.eterno && S.eterno.anios >= 3 || S.fantasmas.length) L.push({ id: \"vinculos\", nombre: \"Eterno y fantasma\", dur: 8500, html: () => {"
+],
+[
+"    return `<div class=\"lam\">${fondoBase(50, 55, C.rosa, 0.16)}${cab(S, \"BONDS\")}",
+"    return `<div class=\"lam\">${fondoBase(50, 55, C.rosa, 0.16)}${cab(S, \"VÍNCULOS\")}"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px\"><div class=\"t-gran sube\" style=\"--d:100;font-size:96px\">The ones<br>who never leave</div></div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px\"><div class=\"t-gran sube\" style=\"--d:100;font-size:96px\">Los que<br>nunca se van</div></div>"
+],
+[
+"        ${S.eterno && S.eterno.anios >= 3 ? bloque(\"THE ETERNAL\", S.eterno.id, `Played across ${S.eterno.anios} different years`, `${num(S.eterno.n)} plays in total`, 500, C.lima) : \"\"}",
+"        ${S.eterno && S.eterno.anios >= 3 ? bloque(\"EL ETERNO\", S.eterno.id, `Sonó en ${S.eterno.anios} años distintos`, `${num(S.eterno.n)} escuchas en total`, 500, C.lima) : \"\"}"
+],
+[
+"        ${fa ? bloque(\"THE GHOST\", fa.id, `Vanished for ${Math.round(gap / 31557600)} years`, `and came back: ${num(fa.n)} plays`, 1300, C.rosa) : \"\"}</div></div>`; } });",
+"        ${fa ? bloque(\"EL FANTASMA\", fa.id, `Desapareció ${Math.round(gap / 31557600)} años`, `y volvió: ${num(fa.n)} escuchas`, 1300, C.rosa) : \"\"}</div></div>`; } });"
+],
+[
+"  if (S.per.modo !== \"todo\" && S.nuevos.length >= 3) L.push({ id: \"nuevos\", nombre: \"Discoveries\", dur: 7500, html: () => `",
+"  if (S.per.modo !== \"todo\" && S.nuevos.length >= 3) L.push({ id: \"nuevos\", nombre: \"Descubrimientos\", dur: 7500, html: () => `"
+],
+[
+"    <div class=\"lam\">${fondoBase(50, 42, C.lima, 0.14)}${cab(S, \"DISCOVERIES\")}",
+"    <div class=\"lam\">${fondoBase(50, 42, C.lima, 0.14)}${cab(S, \"DESCUBRIMIENTOS\")}"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px\"><div class=\"t-kicker sube\" style=\"--d:100\">People you did not know</div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px\"><div class=\"t-kicker sube\" style=\"--d:100\">Gente que no conocías</div>"
+],
+[
+"        <div class=\"t-gran sube\" style=\"--d:600;font-size:92px\">new artists</div></div>",
+"        <div class=\"t-gran sube\" style=\"--d:600;font-size:92px\">artistas nuevos</div></div>"
+],
+[
+"  const nombreCli = { lastfm: \"Last.fm history\", \"multi-scrobbler\": \"YouTube Music bot\", Laptop: \"Computer\", iPod: \"iPod\", \"\": \"Other\" };",
+"  const nombreCli = { lastfm: \"Historial de Last.fm\", \"multi-scrobbler\": \"Bot de YouTube Music\", Sustain300e: \"Sustain · laptop e iPod\", \"\": \"Otros\" };"
+],
+[
+"  if (S.clientes.length > 1 && S.clientes[0].n / S.n < 0.95) L.push({ id: \"dispositivos\", nombre: \"Devices\", dur: 7500, html: () => {",
+"  if (S.clientes.length > 1 && S.clientes[0].n / S.n < 0.95) L.push({ id: \"dispositivos\", nombre: \"Dispositivos\", dur: 7500, html: () => {"
+],
+[
+"    return `<div class=\"lam\">${fondoBase(50, 45, C.cobalto, 0.18)}${cab(S, \"DEVICES\")}",
+"    return `<div class=\"lam\">${fondoBase(50, 45, C.cobalto, 0.18)}${cab(S, \"DISPOSITIVOS\")}"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px\"><div class=\"t-gran sube\" style=\"--d:100;font-size:96px\">Where did<br>it play?</div></div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px\"><div class=\"t-gran sube\" style=\"--d:100;font-size:96px\">¿Desde dónde<br>sonó?</div></div>"
+],
+[
+"  L.push({ id: \"arquetipo\", nombre: \"Your archetype\", dur: 7500, html: () => `",
+"  L.push({ id: \"arquetipo\", nombre: \"Tu arquetipo\", dur: 7500, html: () => `"
+],
+[
+"    <div class=\"lam\">${fondoBase(50, 42, C.ambar, 0.24)}${cab(S, \"ARCHETYPE\")}",
+"    <div class=\"lam\">${fondoBase(50, 42, C.ambar, 0.24)}${cab(S, \"ARQUETIPO\")}"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px;text-align:center\"><div class=\"t-kicker sube\" style=\"--d:100\">Your rhythm this period</div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px;text-align:center\"><div class=\"t-kicker sube\" style=\"--d:100\">Tu ritmo en este periodo</div>"
+],
+[
+"  L.push({ id: \"cierre\", nombre: \"Final card\", dur: 12000, html: () => `",
+"  L.push({ id: \"cierre\", nombre: \"Tarjeta final\", dur: 12000, html: () => `"
+],
+[
+"      <div class=\"cab\"><span>WRAPPED</span><span>${esc(S.etiqueta)}</span></div>",
+"      <div class=\"cab\"><span>WRAPPED</span><span>${esc(S.etiqueta)}</span></div>"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:250px;text-align:center\"><div class=\"t-kicker sube\" style=\"--d:100\">Your listening archive</div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:250px;text-align:center\"><div class=\"t-kicker sube\" style=\"--d:100\">Tu archivo musical</div>"
+],
+[
+"        <div class=\"t-gran sube\" style=\"--d:250;font-size:104px;margin-top:22px\">Your summary</div></div>",
+"        <div class=\"t-gran sube\" style=\"--d:250;font-size:104px;margin-top:22px\">Tu resumen</div></div>"
+],
+[
+"        ${[[\"TIME\", `${num(S.horas)} h`, C.lima], [\"PLAYS\", num(S.n), C.ambar], [\"ARTIST #1\", dosLineas(art(top1.id), 18), C.alu], [\"SONG #1\", dosLineas(pista(tp1.id)[1], 18), C.alu], [\"PEAK HOUR\", horaTxt(S.horaPico), C.cobalto], [\"STREAK\", `${S.racha.n} days`, C.rosa]].map(([k, v, col], i) =>",
+"        ${[[\"TIEMPO\", `${num(S.horas)} h`, C.lima], [\"ESCUCHAS\", num(S.n), C.ambar], [\"ARTISTA #1\", dosLineas(art(top1.id), 18), C.alu], [\"CANCIÓN #1\", dosLineas(pista(tp1.id)[1], 18), C.alu], [\"HORA PICO\", horaTxt(S.horaPico), C.cobalto], [\"RACHA\", `${S.racha.n} días`, C.rosa]].map(([k, v, col], i) =>"
+],
+[
+"      <div class=\"pie-l entra\" style=\"--d:2200;bottom:120px\"><span>${num(D.meta.total)} PLAYS IN THE ARCHIVE</span><span>END</span></div></div>` });",
+"      <div class=\"pie-l entra\" style=\"--d:2200;bottom:120px\"><span>${num(D.meta.total)} ESCUCHAS EN EL ARCHIVO</span><span>FIN</span></div></div>` });"
+],
+[
+"  if (usados.length) L.push({ id: \"creditos\", nombre: \"Cover credits\", dur: 6000, html: () => `",
+"  if (usados.length) L.push({ id: \"creditos\", nombre: \"Créditos de carátulas\", dur: 6000, html: () => `"
+],
+[
+"    <div class=\"lam\">${fondoBase(50, 40, C.gris, 0.10)}${cab(S, \"CREDITS\")}",
+"    <div class=\"lam\">${fondoBase(50, 40, C.gris, 0.10)}${cab(S, \"CRÉDITOS\")}"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px\"><div class=\"t-gran sube\" style=\"--d:100;font-size:84px\">Cover art</div>",
+"      <div style=\"position:absolute;left:72px;right:72px;top:290px\"><div class=\"t-gran sube\" style=\"--d:100;font-size:84px\">Carátulas</div>"
+],
+[
+"        <div class=\"t-cuerpo gris sube\" style=\"--d:300;margin-top:20px;font-size:36px\">Covers of the most played albums in your own library.</div></div>",
+"        <div class=\"t-cuerpo gris sube\" style=\"--d:300;margin-top:20px;font-size:36px\">Portadas de los álbumes más escuchados de tu propia biblioteca.</div></div>"
+],
+[
+"      <div style=\"position:absolute;left:72px;right:72px;top:720px\">${usados.map(([n, f], i) => `<div class=\"sube\" style=\"--d:${500 + i * 180};padding:22px 0;border-bottom:1px solid #ffffff14\"><div style=\"font-weight:700;font-size:40px\">${esc(n)}</div><div class=\"mono gris\" style=\"font-size:24px;margin-top:8px;line-height:1.4\">${esc((f.autor || \"unknown author\").slice(0, 60))} · ${esc(f.licencia)}</div></div>`).join(\"\")}</div></div>` });",
+"      <div style=\"position:absolute;left:72px;right:72px;top:720px\">${usados.map(([n, f], i) => `<div class=\"sube\" style=\"--d:${500 + i * 180};padding:22px 0;border-bottom:1px solid #ffffff14\"><div style=\"font-weight:700;font-size:40px\">${esc(n)}</div><div class=\"mono gris\" style=\"font-size:24px;margin-top:8px;line-height:1.4\">${esc((f.autor || \"autor desconocido\").slice(0, 60))} · ${esc(f.licencia)}</div></div>`).join(\"\")}</div></div>` });"
+],
+[
+"  return { id: \"vacio\", nombre: \"No data\", dur: 60000, html: () => `<div class=\"lam\">${fondoBase(50, 45, C.gris, 0.12)}${cab(S)}",
+"  return { id: \"vacio\", nombre: \"Sin datos\", dur: 60000, html: () => `<div class=\"lam\">${fondoBase(50, 45, C.gris, 0.12)}${cab(S)}"
+],
+[
+"    <div style=\"position:absolute;left:72px;right:72px;top:760px;text-align:center\"><div class=\"t-gran sube\" style=\"--d:100;font-size:120px\">Silence</div>",
+"    <div style=\"position:absolute;left:72px;right:72px;top:760px;text-align:center\"><div class=\"t-gran sube\" style=\"--d:100;font-size:120px\">Silencio</div>"
+],
+[
+"      <div class=\"t-cuerpo gris sube\" style=\"--d:400;margin-top:34px\">There are no plays in this period.<br>Try another date range.</div></div></div>` };",
+"      <div class=\"t-cuerpo gris sube\" style=\"--d:400;margin-top:34px\">No hay escuchas en este periodo.<br>Prueba con otro rango de fechas.</div></div></div>` };"
+]
+],
+"js/laminas2.js": [
+[
+"const fd = (dia) => new Date(dia * 86400000).toLocaleDateString(\"en-US\", { timeZone: \"UTC\", month: \"long\", day: \"numeric\" });",
+"const fd = (dia) => new Date(dia * 86400000).toLocaleDateString(\"es-MX\", { timeZone: \"UTC\", day: \"numeric\", month: \"long\" });"
+],
+[
+"const fdy = (dia) => new Date(dia * 86400000).toLocaleDateString(\"en-US\", { timeZone: \"UTC\", month: \"long\", day: \"numeric\", year: \"numeric\" });",
+"const fdy = (dia) => new Date(dia * 86400000).toLocaleDateString(\"es-MX\", { timeZone: \"UTC\", day: \"numeric\", month: \"long\", year: \"numeric\" });"
+],
+[
+"const DSEM = [\"Monday\", \"Tuesday\", \"Wednesday\", \"Thursday\", \"Friday\", \"Saturday\", \"Sunday\"];",
+"const DSEM = [\"lunes\", \"martes\", \"miércoles\", \"jueves\", \"viernes\", \"sábado\", \"domingo\"];"
+],
+[
+"  add(dato(\"extremos\", \"First and last\", 8000, () => {",
+"  add(dato(\"extremos\", \"Primera y última\", 8000, () => {"
+],
+[
+"    return lam(S, \"OPEN AND CLOSE\", fondoBase(50, 40, C.rosa, 0.18), titulo(\"How it began<br>and how it ended\") + blk(740, bloque(\"THE FIRST\", E.primera.t, a, 500, C.lima) + bloque(\"THE LAST\", E.ultima.t, b, 1300, C.ambar)));",
+"    return lam(S, \"ABRIR Y CERRAR\", fondoBase(50, 40, C.rosa, 0.18), titulo(\"Cómo empezó<br>y cómo terminó\") + blk(740, bloque(\"LA PRIMERA\", E.primera.t, a, 500, C.lima) + bloque(\"LA ÚLTIMA\", E.ultima.t, b, 1300, C.ambar)));"
+],
+[
+"  if (E.previo && E.previo.n > 0) add(dato(\"previo\", \"Versus the previous period\", 7500, () => {",
+"  if (E.previo && E.previo.n > 0) add(dato(\"previo\", \"Contra el periodo anterior\", 7500, () => {"
+],
+[
+"    return lam(S, \"COMPARISON\", fondoBase(50, 50, sube ? C.lima : C.cobalto, 0.16), titulo(\"Versus the<br>previous period\") +",
+"    return lam(S, \"COMPARATIVA\", fondoBase(50, 50, sube ? C.lima : C.cobalto, 0.16), titulo(\"Contra el periodo<br>anterior\") +"
+],
+[
+"        <div class=\"t-cuerpo sube\" style=\"--d:800;margin-top:24px\">${sube ? \"You listened more\" : \"You listened less\"}: <b>${num(S.n)}</b> plays versus <b>${num(E.previo.n)}</b>.</div>",
+"        <div class=\"t-cuerpo sube\" style=\"--d:800;margin-top:24px\">${sube ? \"Escuchaste más\" : \"Escuchaste menos\"}: <b>${num(S.n)}</b> escuchas contra <b>${num(E.previo.n)}</b>.</div>"
+],
+[
+"        <div class=\"t-cuerpo gris sube\" style=\"--d:1100;margin-top:20px\">${da >= 0 ? `You explored ${num(da)} more artists` : `You went through ${num(-da)} fewer artists`} than back then.</div>`));",
+"        <div class=\"t-cuerpo gris sube\" style=\"--d:1100;margin-top:20px\">${da >= 0 ? `Descubriste ${num(da)} artistas más` : `Pasaste por ${num(-da)} artistas menos`} que entonces.</div>`));"
+],
+[
+"  add(dato(\"diversidad\", \"Diversity\", 7500, () => lam(S, \"DIVERSITY\", fondoBase(50, 45, C.cobalto, 0.18), titulo(\"Through<br>your ears\") +",
+"  add(dato(\"diversidad\", \"Diversidad\", 7500, () => lam(S, \"DIVERSIDAD\", fondoBase(50, 45, C.cobalto, 0.18), titulo(\"Pasaron por<br>tus oídos\") +"
+],
+[
+"    blk(700, [[\"artists\", S.artistasN, C.ambar], [\"songs\", S.pistasN, C.lima], [\"albums\", E.albumesN, C.rosa]].map(([k, v, col], i) => `<div class=\"sube\" style=\"--d:${400 + i * 300};display:flex;align-items:baseline;gap:30px;margin-bottom:34px;border-bottom:1px solid #ffffff14;padding-bottom:26px\"><div class=\"t-cond\" style=\"font-size:190px;color:${col};min-width:520px\">${num(v)}</div><div class=\"t-gran\" style=\"font-size:62px\">${k}</div></div>`).join(\"\") +",
+"    blk(700, [[\"artistas\", S.artistasN, C.ambar], [\"canciones\", S.pistasN, C.lima], [\"álbumes\", E.albumesN, C.rosa]].map(([k, v, col], i) => `<div class=\"sube\" style=\"--d:${400 + i * 300};display:flex;align-items:baseline;gap:30px;margin-bottom:34px;border-bottom:1px solid #ffffff14;padding-bottom:26px\"><div class=\"t-cond\" style=\"font-size:190px;color:${col};min-width:520px\">${num(v)}</div><div class=\"t-gran\" style=\"font-size:62px\">${k}</div></div>`).join(\"\") +"
+],
+[
+"      `<div class=\"t-cuerpo gris sube\" style=\"--d:1500;margin-top:10px\">Average: <b>${E.promPista.toFixed(1)}</b> plays per song. ${E.promPista > 3 ? \"You like to repeat what you love.\" : \"You like to try everything.\"}</div>`))));",
+"      `<div class=\"t-cuerpo gris sube\" style=\"--d:1500;margin-top:10px\">Promedio: <b>${E.promPista.toFixed(1)}</b> escuchas por canción. ${E.promPista > 3 ? \"Eres de repetir lo que te gusta.\" : \"Eres de probar de todo.\"}</div>`))));"
+],
+[
+"  if (E.silencio && E.silencio.dias >= 3) add(dato(\"silencio\", E.silencio.dias > 120 ? \"Your big pause\" : \"Your longest silence\", 7000, () => { const gran = E.silencio.dias > 120;",
+"  if (E.silencio && E.silencio.dias >= 3) add(dato(\"silencio\", E.silencio.dias > 120 ? \"Tu gran pausa\" : \"Tu silencio más largo\", 7000, () => { const gran = E.silencio.dias > 120;"
+],
+[
+"    return lam(S, gran ? \"BIG PAUSE\" : \"SILENCE\", fondoBase(50, 50, C.gris, 0.10), titulo(gran ? \"Your big<br>pause\" : \"Your longest<br>silence\") +",
+"    return lam(S, gran ? \"GRAN PAUSA\" : \"SILENCIO\", fondoBase(50, 50, C.gris, 0.10), titulo(gran ? \"Tu gran<br>pausa\" : \"Tu silencio<br>más largo\") +"
+],
+[
+"    blk(780, `<div class=\"t-cond sube\" style=\"--d:400;font-size:360px;color:${C.gris}\">${num(E.silencio.dias)}</div><div class=\"t-gran sube\" style=\"--d:700;font-size:96px\">days ${gran ? \"with no record\" : \"without music\"}</div>",
+"    blk(780, `<div class=\"t-cond sube\" style=\"--d:400;font-size:360px;color:${C.gris}\">${num(E.silencio.dias)}</div><div class=\"t-gran sube\" style=\"--d:700;font-size:96px\">días ${gran ? \"sin registro\" : \"sin música\"}</div>"
+],
+[
+"      <div class=\"t-cuerpo sube\" style=\"--d:1100;margin-top:36px\">From <b>${esc(fdy(E.silencio.desde))}</b><br>to <b>${esc(fdy(E.silencio.hasta))}</b>.<br><span class=\"gris\">${gran ? \"No plays recorded in that stretch: another player, or not tracked?\" : \"Vacation, broken headphones, or just life happening?\"}</span></div>`));",
+"      <div class=\"t-cuerpo sube\" style=\"--d:1100;margin-top:36px\">Del <b>${esc(fdy(E.silencio.desde))}</b><br>al <b>${esc(fdy(E.silencio.hasta))}</b>.<br><span class=\"gris\">${gran ? \"No hay escuchas registradas en ese tramo: ¿otro reproductor o sin scrobble?\" : \"¿Vacaciones, audífonos descompuestos o la vida pasando?\"}</span></div>`));"
+],
+[
+"  const nomCli = { lastfm: \"Last.fm\", \"multi-scrobbler\": \"your YouTube Music bot\", Laptop: \"your computer\", iPod: \"your iPod\", \"\": \"another source\" };",
+"  const nomCli = { lastfm: \"Last.fm\", \"multi-scrobbler\": \"tu bot de YouTube Music\", Sustain300e: \"Sustain (laptop e iPod)\", \"\": \"otro origen\" };"
+],
+[
+"  if (E.exclusivo) add(dato(\"exclusivo\", \"One device's territory\", 7000, () => lam(S, \"TERRITORY\", fondoBase(50, 40, C.ambar, 0.16), titulo(\"Exclusive<br>territory\") +",
+"  if (E.exclusivo) add(dato(\"exclusivo\", \"Territorio de un dispositivo\", 7000, () => lam(S, \"TERRITORIO\", fondoBase(50, 40, C.ambar, 0.16), titulo(\"Territorio<br>exclusivo\") +"
+],
+[
+"      <div class=\"t-cuerpo sube\" style=\"--d:1200;text-align:center;margin-top:24px\"><b class=\"lima\">${Math.round(E.exclusivo.pct * 100)} %</b> of its plays came through <b>${esc(nomCli[D.clientes[E.exclusivo.c]] ?? D.clientes[E.exclusivo.c])}</b>.</div>`))));",
+"      <div class=\"t-cuerpo sube\" style=\"--d:1200;text-align:center;margin-top:24px\"><b class=\"lima\">${Math.round(E.exclusivo.pct * 100)} %</b> de sus escuchas pasaron por <b>${esc(nomCli[D.clientes[E.exclusivo.c]] ?? D.clientes[E.exclusivo.c])}</b>.</div>`))));"
+],
+[
+"  add(dato(\"semana\", \"Days of the week\", 7500, () => {",
+"  add(dato(\"semana\", \"Días de la semana\", 7500, () => {"
+],
+[
+"    return lam(S, \"WEEK\", fondoBase(50, 55, C.ambar, 0.16), titulo(`<span class=\"lima\">${DSEM[k]}</span>s<br>are your thing`) +",
+"    return lam(S, \"SEMANA\", fondoBase(50, 55, C.ambar, 0.16), titulo(`Los <span class=\"lima\">${DSEM[k]}</span><br>son lo tuyo`) +"
+],
+[
+"      blk(1620, `<div class=\"t-cuerpo sube\" style=\"--d:1500;text-align:center\">${pct > 3 ? `<b class=\"lima\">${pct}%</b> above your average.` : \"You spread your music almost evenly across the week.\"}</div>`));",
+"      blk(1620, `<div class=\"t-cuerpo sube\" style=\"--d:1500;text-align:center\">${pct > 3 ? `Un <b class=\"lima\">${pct} %</b> por encima de tu promedio.` : \"Repartes tu música casi parejo toda la semana.\"}</div>`));"
+],
+[
+"  if (E.madrugada && E.madrugada.n >= 3) add(dato(\"madrugada\", \"The 3 AM song\", 7500, () => { const p = pista(E.madrugada.p);",
+"  if (E.madrugada && E.madrugada.n >= 3) add(dato(\"madrugada\", \"La canción de las 3 a. m.\", 7500, () => { const p = pista(E.madrugada.p);"
+],
+[
+"    return lam(S, \"AFTER MIDNIGHT\", fondoBase(50, 35, C.cobalto, 0.26), titulo(\"When everyone<br>sleeps…\") +",
+"    return lam(S, \"MADRUGADA\", fondoBase(50, 35, C.cobalto, 0.26), titulo(\"Cuando todos<br>duermen…\") +"
+],
+[
+"      blk(1180, `<div class=\"t-gran sube\" style=\"--d:900;font-size:86px;line-height:1;text-align:center\">${esc(dosLineas(p[1], 32))}</div><div class=\"t-cuerpo gris sube\" style=\"--d:1100;text-align:center;margin-top:14px\">${esc(art(p[0]))}</div><div class=\"t-cuerpo sube\" style=\"--d:1400;text-align:center;margin-top:40px\">Played <b class=\"lima\">${E.madrugada.n} times</b> between midnight and 5 AM.</div>`));",
+"      blk(1180, `<div class=\"t-gran sube\" style=\"--d:900;font-size:86px;line-height:1;text-align:center\">${esc(dosLineas(p[1], 32))}</div><div class=\"t-cuerpo gris sube\" style=\"--d:1100;text-align:center;margin-top:14px\">${esc(art(p[0]))}</div><div class=\"t-cuerpo sube\" style=\"--d:1400;text-align:center;margin-top:40px\">Sonó <b class=\"lima\">${E.madrugada.n} veces</b> entre la medianoche y las 5 a. m.</div>`));"
+],
+[
+"    const A = E.animo, COL = [C.lima, C.cobalto, \"#5FD6C0\", C.rosa, C.ambar, C.alu], NOM = [\"Happy\", \"Sad\", \"Relaxed\", \"Aggressive\", \"Party\", \"Danceable\"];",
+"    const A = E.animo, COL = [C.lima, C.cobalto, \"#5FD6C0\", C.rosa, C.ambar, C.alu], NOM = [\"Feliz\", \"Triste\", \"Relajado\", \"Agresivo\", \"Fiestero\", \"Bailable\"];"
+],
+[
+"    add(dato(\"aura\", \"Your emotional aura\", 8000, () => { const [a, b] = A.top2;",
+"    add(dato(\"aura\", \"Tu aura emocional\", 8000, () => { const [a, b] = A.top2;"
+],
+[
+"        blk(300, `<div class=\"t-kicker sube\" style=\"--d:100\">Your aura this period</div><div class=\"t-gran sube\" style=\"--d:300;font-size:140px;margin-top:30px;line-height:.95\">${NOM[a]}<br>and ${NOM[b].toLowerCase()}</div>`) +",
+"        blk(300, `<div class=\"t-kicker sube\" style=\"--d:100\">Tu aura en este periodo</div><div class=\"t-gran sube\" style=\"--d:300;font-size:140px;margin-top:30px;line-height:.95\">${NOM[a]}<br>y ${NOM[b].toLowerCase()}</div>`) +"
+],
+[
+"        blk(1560, `<div class=\"mono gris sube\" style=\"--d:1200;font-size:24px;letter-spacing:.08em\">Audio analysis on ${Math.round(A.cobertura * 100)}% of your plays.</div>`) + \"</div>\";",
+"        blk(1560, `<div class=\"mono gris sube\" style=\"--d:1200;font-size:24px;letter-spacing:.08em\">Análisis de audio sobre el ${Math.round(A.cobertura * 100)} % de tus escuchas.</div>`) + \"</div>\";"
+],
+[
+"    add(dato(\"animoDia\", \"Your mood through the day\", 8000, () => { const F = [\"After midnight\", \"Morning\", \"Afternoon\", \"Night\"];",
+"    add(dato(\"animoDia\", \"Tu ánimo en el día\", 8000, () => { const F = [\"Madrugada\", \"Mañana\", \"Tarde\", \"Noche\"];"
+],
+[
+"      return lam(S, \"AUDIO DAY\", fondoBase(50, 50, C.cobalto, 0.14), titulo(\"From dawn<br>to night\") + blk(760, F.map((f, i) => { const m = A.franjas[i]; if (!m) return \"\"; const k = m.indexOf(Math.max(...m));",
+"      return lam(S, \"AUDIO DAY\", fondoBase(50, 50, C.cobalto, 0.14), titulo(\"Del amanecer<br>a la noche\") + blk(760, F.map((f, i) => { const m = A.franjas[i]; if (!m) return \"\"; const k = m.indexOf(Math.max(...m));"
+],
+[
+"    if (A.mesFeliz && A.mesTriste) add(dato(\"mesAnimo\", \"Happiest and saddest month\", 8000, () => { const mm = (o) => `${MESES[(o.k % 100) - 1]} ${Math.floor(o.k / 100)}`;",
+"    if (A.mesFeliz && A.mesTriste) add(dato(\"mesAnimo\", \"Mes más feliz y más triste\", 8000, () => { const mm = (o) => `${nCap(MESES[(o.k % 100) - 1])} ${Math.floor(o.k / 100)}`;"
+],
+[
+"      const caja = (t, o, col, d) => `<div class=\"sube\" style=\"--d:${d};margin-bottom:60px\"><div class=\"t-kicker\" style=\"color:${col}\">${t}</div><div class=\"t-gran\" style=\"font-size:110px;margin-top:16px\">${esc(mm(o))}</div><div class=\"t-cuerpo gris\" style=\"margin-top:10px\">Its signature song: <b style=\"color:#E8E6E1\">${esc(dosLineas(pista(o.p)[1], 30))}</b></div></div>`;",
+"      const caja = (t, o, col, d) => `<div class=\"sube\" style=\"--d:${d};margin-bottom:60px\"><div class=\"t-kicker\" style=\"color:${col}\">${t}</div><div class=\"t-gran\" style=\"font-size:110px;margin-top:16px\">${esc(mm(o))}</div><div class=\"t-cuerpo gris\" style=\"margin-top:10px\">Su canción insignia: <b style=\"color:#E8E6E1\">${esc(dosLineas(pista(o.p)[1], 30))}</b></div></div>`;"
+],
+[
+"      return lam(S, \"CONTRAST\", fondoBase(50, 50, C.rosa, 0.14), titulo(\"Light and shade\") + blk(700, caja(\"THE HAPPIEST\", A.mesFeliz, C.lima, 500) + caja(\"THE MOST MELANCHOLIC\", A.mesTriste, C.cobalto, 1300)));",
+"      return lam(S, \"CONTRASTE\", fondoBase(50, 50, C.rosa, 0.14), titulo(\"Luz y sombra\") + blk(700, caja(\"EL MÁS FELIZ\", A.mesFeliz, C.lima, 500) + caja(\"EL MÁS MELANCÓLICO\", A.mesTriste, C.cobalto, 1300)));"
+],
+[
+"  if (E.fases && E.fases.length >= 3) add(dato(\"fases\", \"Your phases\", 9000, () => lam(S, \"PHASES\", fondoBase(50, 50, C.ambar, 0.14), titulo(\"The phases<br>of the period\") +",
+"  if (E.fases && E.fases.length >= 3) add(dato(\"fases\", \"Tus fases\", 9000, () => lam(S, \"FASES\", fondoBase(50, 50, C.ambar, 0.14), titulo(\"Las fases<br>del periodo\") +"
+],
+[
+"  dias.forEach((x, j) => add(dato(\"recuerdo\" + (j + 1), \"Memory \" + (j + 1), 8000, () => {",
+"  dias.forEach((x, j) => add(dato(\"recuerdo\" + (j + 1), \"Recuerdo \" + (j + 1), 8000, () => {"
+],
+[
+"    return lam(S, j === 0 ? \"YOUR MOST PLAYED DAY\" : \"MEMORY\", fondoBase(50, 55, C.ambar, 0.16), blk(230, `<div class=\"t-kicker sube\" style=\"--d:100\">${esc(diaTxt(x.dia))}</div>`) +",
+"    return lam(S, j === 0 ? \"TU DÍA MÁS ESCUCHADO\" : \"RECUERDO\", fondoBase(50, 55, C.ambar, 0.16), blk(230, `<div class=\"t-kicker sube\" style=\"--d:100\">${esc(diaTxt(x.dia))}</div>`) +"
+],
+[
+"      blk(1400, `<div class=\"mono ambar sube\" style=\"--d:900;font-size:28px;letter-spacing:.06em\">${num(x.n)} plays that day${f.lugar ? \" · \" + esc(f.lugar) : \"\"}</div><div class=\"t-gran sube\" style=\"--d:1100;font-size:62px;line-height:1.05;margin-top:16px\">${esc(dosLineas(p[1], 40))}</div><div class=\"t-cuerpo gris sube\" style=\"--d:1300;margin-top:10px\">${esc(art(p[0]))} · ${c}× that day</div>`));",
+"      blk(1400, `<div class=\"mono ambar sube\" style=\"--d:900;font-size:28px;letter-spacing:.06em\">${num(x.n)} escuchas ese día${f.lugar ? \" · \" + esc(f.lugar) : \"\"}</div><div class=\"t-gran sube\" style=\"--d:1100;font-size:62px;line-height:1.05;margin-top:16px\">${esc(dosLineas(p[1], 40))}</div><div class=\"t-cuerpo gris sube\" style=\"--d:1300;margin-top:10px\">${esc(art(p[0]))} · ${c}× ese día</div>`));"
+],
+[
+"  if (E.regresos?.length) add(dato(\"regreso\", \"The big comeback\", 7500, () => { const r = E.regresos[0], y = Math.floor(r.gap / 31557600), m = Math.round((r.gap % 31557600) / 2629800);",
+"  if (E.regresos?.length) add(dato(\"regreso\", \"El gran regreso\", 7500, () => { const r = E.regresos[0], y = Math.floor(r.gap / 31557600), m = Math.round((r.gap % 31557600) / 2629800);"
+],
+[
+"    return lam(S, \"COMEBACK\", fondoBase(50, 45, C.rosa, 0.18), titulo(\"The big<br>comeback\") + blk(740, `<div style=\"display:flex;justify-content:center\" class=\"zoom\"><div>${retrato(D, art(r.a), 360)}</div></div><div class=\"t-gran sube\" style=\"--d:800;font-size:84px;text-align:center;margin-top:40px\">${esc(dosLineas(art(r.a), 24))}</div>",
+"    return lam(S, \"REGRESO\", fondoBase(50, 45, C.rosa, 0.18), titulo(\"El gran<br>regreso\") + blk(740, `<div style=\"display:flex;justify-content:center\" class=\"zoom\"><div>${retrato(D, art(r.a), 360)}</div></div><div class=\"t-gran sube\" style=\"--d:800;font-size:84px;text-align:center;margin-top:40px\">${esc(dosLineas(art(r.a), 24))}</div>"
+],
+[
+"      <div class=\"t-cuerpo sube\" style=\"--d:1100;text-align:center;margin-top:26px\">After <b class=\"rosa\">${y ? y + (y === 1 ? \" year\" : \" years\") : \"\"}${y && m ? \" and \" : \"\"}${m ? m + (m === 1 ? \" month\" : \" months\") : \"\"}</b> of silence,<br>it returned with <b>${num(r.n)}</b> plays.</div>`));",
+"      <div class=\"t-cuerpo sube\" style=\"--d:1100;text-align:center;margin-top:26px\">Tras <b class=\"rosa\">${y ? y + (y === 1 ? \" año\" : \" años\") : \"\"}${y && m ? \" y \" : \"\"}${m ? m + (m === 1 ? \" mes\" : \" meses\") : \"\"}</b> sin sonar,<br>volvió con <b>${num(r.n)}</b> escuchas.</div>`));"
+],
+[
+"  if (E.albumRefugio) add(dato(\"album\", \"Your refuge album\", 7500, () => { const al = D.albums[E.albumRefugio.al];",
+"  if (E.albumRefugio) add(dato(\"album\", \"Tu álbum refugio\", 7500, () => { const al = D.albums[E.albumRefugio.al];"
+],
+[
+"    return lam(S, \"REFUGE ALBUM\", fondoBase(50, 40, C.lima, 0.12), titulo(\"Your refuge<br>album\") +",
+"    return lam(S, \"ÁLBUM REFUGIO\", fondoBase(50, 40, C.lima, 0.12), titulo(\"Tu álbum<br>refugio\") +"
+],
+[
+"      blk(1290, `<div class=\"t-gran sube\" style=\"--d:800;font-size:76px;line-height:1.02;text-align:center\">${esc(dosLineas(al[1], 34))}</div><div class=\"t-cuerpo gris sube\" style=\"--d:1000;text-align:center;margin-top:14px\">${esc(art(al[0]))}</div><div class=\"t-cuerpo sube\" style=\"--d:1300;text-align:center;margin-top:34px\"><b class=\"lima\">${num(E.albumRefugio.n)}</b> plays across <b>${E.albumRefugio.canciones}</b> different songs.</div>`));",
+"      blk(1290, `<div class=\"t-gran sube\" style=\"--d:800;font-size:76px;line-height:1.02;text-align:center\">${esc(dosLineas(al[1], 34))}</div><div class=\"t-cuerpo gris sube\" style=\"--d:1000;text-align:center;margin-top:14px\">${esc(art(al[0]))}</div><div class=\"t-cuerpo sube\" style=\"--d:1300;text-align:center;margin-top:34px\"><b class=\"lima\">${num(E.albumRefugio.n)}</b> escuchas en <b>${E.albumRefugio.canciones}</b> canciones distintas.</div>`));"
+],
+[
+"  const flech = [E.amorPrimera && [\"LOVE AT FIRST LISTEN\", C.rosa, pista(E.amorPrimera.p), `You played it <b>${E.amorPrimera.n} times</b> in its first week.`],",
+"  const flech = [E.amorPrimera && [\"AMOR A PRIMERA ESCUCHA\", C.rosa, pista(E.amorPrimera.p), `La pusiste <b>${E.amorPrimera.n} veces</b> en su primera semana.`],"
+],
+[
+"    E.fugaz && [\"BRIEF BUT INTENSE\", C.cobalto, pista(E.fugaz.p), `${Math.round(E.fugaz.pct * 100)}% of its plays were in ${MESES[(E.fugaz.mes % 12)]}, and then it nearly vanished.`],",
+"    E.fugaz && [\"FUGAZ PERO INTENSA\", C.cobalto, pista(E.fugaz.p), `${Math.round(E.fugaz.pct * 100)} % de sus escuchas fueron en ${MESES[(E.fugaz.mes % 12)]} y luego casi desapareció.`],"
+],
+[
+"    E.albumUno && [\"JUST ONE TRACK\", C.ambar, pista(E.albumUno.p), `From the album “${esc(D.albums[E.albumUno.al][1])}” you only play this one: ${E.albumUno.n} times. Up for the full album?`]].filter(Boolean);",
+"    E.albumUno && [\"UN SOLO TEMA\", C.ambar, pista(E.albumUno.p), `Del álbum «${esc(D.albums[E.albumUno.al][1])}» solo oyes esta: ${E.albumUno.n} veces. ¿Te animas al disco completo?`]].filter(Boolean);"
+],
+[
+"  if (flech.length) add(dato(\"flechazo\", \"Crushes and flings\", 9000, () => lam(S, \"CURIOSITIES\", fondoBase(50, 50, C.rosa, 0.14), titulo(\"Passing<br>loves\") +",
+"  if (flech.length) add(dato(\"flechazo\", \"Flechazos y fugaces\", 9000, () => lam(S, \"CURIOSIDADES\", fondoBase(50, 50, C.rosa, 0.14), titulo(\"Amores<br>de paso\") +"
+],
+[
+"  if (E.carrera && E.carrera.etiquetas.length >= 3) add(dato(\"carrera\", \"Artist race\", 9000, () => {",
+"  if (E.carrera && E.carrera.etiquetas.length >= 3) add(dato(\"carrera\", \"Carrera de artistas\", 9000, () => {"
+],
+[
+"    return lam(S, \"RACE\", fondoBase(50, 55, C.cobalto, 0.14), titulo(\"The race<br>of your artists\") +",
+"    return lam(S, \"CARRERA\", fondoBase(50, 55, C.cobalto, 0.14), titulo(\"La carrera<br>de tus artistas\") +"
+],
+[
+"  if (E.aniosN >= 3 && E.inmortales.length) add(dato(\"lealtad\", \"Loyalty year after year\", 9000, () => {",
+"  if (E.aniosN >= 3 && E.inmortales.length) add(dato(\"lealtad\", \"Lealtad año tras año\", 9000, () => {"
+],
+[
+"    return lam(S, \"LOYALTY\", fondoBase(50, 50, C.lima, 0.10), titulo(\"The ones<br>who never left\") +",
+"    return lam(S, \"LEALTAD\", fondoBase(50, 50, C.lima, 0.10), titulo(\"Los que<br>nunca se fueron\") +"
+],
+[
+"      blk(1620, `<div class=\"t-cuerpo sube\" style=\"--d:1800;text-align:center\">${esc(art(E.inmortales[0].a))} plays in <b class=\"lima\">${E.inmortales[0].anios.length} of ${ys.length}</b> years.</div>`));",
+"      blk(1620, `<div class=\"t-cuerpo sube\" style=\"--d:1800;text-align:center\">${esc(art(E.inmortales[0].a))} suena en <b class=\"lima\">${E.inmortales[0].anios.length} de ${ys.length}</b> años.</div>`));"
+],
+[
+"  if (E.maratonArt?.length) add(dato(\"maratonArt\", \"Marathons by artist\", 8500, () => { const mx = E.maratonArt[0].n;",
+"  if (E.maratonArt?.length) add(dato(\"maratonArt\", \"Maratones por artista\", 8500, () => { const mx = E.maratonArt[0].n;"
+],
+[
+"    return lam(S, \"MARATHONS\", fondoBase(50, 50, C.rosa, 0.14), titulo(\"Your marathon<br>days\") + blk(700, E.maratonArt.map((r, i) => `<div class=\"sube\" style=\"--d:${400 + i * 300};margin-bottom:40px\"><div style=\"display:flex;justify-content:space-between;align-items:baseline;gap:20px\"><div class=\"t-gran\" style=\"font-size:52px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\">${esc(art(r.a))}</div><div class=\"mono lima\" style=\"font-size:30px;white-space:nowrap\">${r.n} in one day</div></div><div class=\"mono gris\" style=\"font-size:24px;margin:6px 0 12px\">${esc(fdy(r.dia))}</div><div style=\"height:18px;border-radius:9px;background:#ffffff12;overflow:hidden\"><div class=\"barra-x\" style=\"--d:${600 + i * 300};--w:${r.n / mx};height:100%;width:100%;background:${PAL[i % 4]};border-radius:9px\"></div></div></div>`).join(\"\")));",
+"    return lam(S, \"MARATONES\", fondoBase(50, 50, C.rosa, 0.14), titulo(\"Tus días de<br>maratón\") + blk(700, E.maratonArt.map((r, i) => `<div class=\"sube\" style=\"--d:${400 + i * 300};margin-bottom:40px\"><div style=\"display:flex;justify-content:space-between;align-items:baseline;gap:20px\"><div class=\"t-gran\" style=\"font-size:52px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\">${esc(art(r.a))}</div><div class=\"mono lima\" style=\"font-size:30px;white-space:nowrap\">${r.n} el mismo día</div></div><div class=\"mono gris\" style=\"font-size:24px;margin:6px 0 12px\">${esc(fdy(r.dia))}</div><div style=\"height:18px;border-radius:9px;background:#ffffff12;overflow:hidden\"><div class=\"barra-x\" style=\"--d:${600 + i * 300};--w:${r.n / mx};height:100%;width:100%;background:${PAL[i % 4]};border-radius:9px\"></div></div></div>`).join(\"\")));"
+],
+[
+"  if (E.sesion && E.sesion.n >= 8) add(dato(\"sesion\", \"In one go\", 7500, () => lam(S, \"IN ONE GO\", fondoBase(50, 50, C.ambar, 0.18), titulo(\"In<br>one go\") +",
+"  if (E.sesion && E.sesion.n >= 8) add(dato(\"sesion\", \"De un tirón\", 7500, () => lam(S, \"DE UN TIRÓN\", fondoBase(50, 50, C.ambar, 0.18), titulo(\"De un<br>tirón\") +"
+],
+[
+"    blk(740, `<div class=\"t-cond lima sube\" style=\"--d:400;font-size:230px;line-height:1\">${hhmm(E.sesion.span)}</div><div class=\"t-cuerpo sube\" style=\"--d:800;margin-top:30px\"><b>${num(E.sesion.n)}</b> songs in a row, with no breaks longer than 30 minutes.</div><div class=\"mono ambar sube\" style=\"--d:1100;font-size:30px;margin-top:26px\">${esc(diaTxt(Math.floor((E.sesion.ini - 6 * 3600) / 86400)))}</div>`))));",
+"    blk(740, `<div class=\"t-cond lima sube\" style=\"--d:400;font-size:230px;line-height:1\">${hhmm(E.sesion.span)}</div><div class=\"t-cuerpo sube\" style=\"--d:800;margin-top:30px\"><b>${num(E.sesion.n)}</b> canciones seguidas, sin pausas de más de 30 minutos.</div><div class=\"mono ambar sube\" style=\"--d:1100;font-size:30px;margin-top:26px\">${esc(diaTxt(Math.floor((E.sesion.ini - 6 * 3600) / 86400)))}</div>`))));"
+],
+[
+"  if (E.hoy && E.hoy.anios.length >= 2) add(dato(\"hoy\", \"On this day\", 8000, () => lam(S, \"ON THIS DAY\", fondoBase(50, 50, C.cobalto, 0.16), titulo(`On ${MESES[E.hoy.M - 1]} ${E.hoy.D}…`) +",
+"  if (E.hoy && E.hoy.anios.length >= 2) add(dato(\"hoy\", \"Un día como hoy\", 8000, () => lam(S, \"UN DÍA COMO HOY\", fondoBase(50, 50, C.cobalto, 0.16), titulo(`Un ${E.hoy.D} de<br>${MESES[E.hoy.M - 1]}…`) +"
+],
+[
+"  if (E.personalidad) add(dato(\"personalidad\", \"Your personality\", 8000, () => lam(S, \"PERSONALITY\", fondoBase(50, 42, C.ambar, 0.2), blk(290, `<div class=\"t-kicker sube\" style=\"--d:100\">Your listening personality</div><div class=\"t-gran sube\" style=\"--d:300;font-size:120px;margin-top:24px;line-height:.95\">${esc(E.personalidad.nombre)}</div>`) +",
+"  if (E.personalidad) add(dato(\"personalidad\", \"Tu personalidad\", 8000, () => lam(S, \"PERSONALIDAD\", fondoBase(50, 42, C.ambar, 0.2), blk(290, `<div class=\"t-kicker sube\" style=\"--d:100\">Tu personalidad de escucha</div><div class=\"t-gran sube\" style=\"--d:300;font-size:120px;margin-top:24px;line-height:.95\">${esc(E.personalidad.nombre)}</div>`) +"
+],
+[
+"  add(dato(\"ticket\", \"Your receipt\", 9000, () => {",
+"  add(dato(\"ticket\", \"Tu ticket de súper\", 9000, () => {"
+],
+[
+"    return `<div class=\"lam\">${fondoBase(50, 50, C.gris, 0.10)}${cab(S, \"RECEIPT\")}",
+"    return `<div class=\"lam\">${fondoBase(50, 50, C.gris, 0.10)}${cab(S, \"TICKET\")}"
+],
+[
+"        <div style=\"text-align:center;font-weight:600;font-size:38px;letter-spacing:.14em\">WRAPPED</div><div style=\"text-align:center;font-size:24px;margin-top:6px\">YOUR LISTENING ARCHIVE</div>",
+"        <div style=\"text-align:center;font-weight:600;font-size:38px;letter-spacing:.14em\">WRAPPED</div><div style=\"text-align:center;font-size:24px;margin-top:6px\">TU ARCHIVO MUSICAL</div>"
+],
+[
+"        <div style=\"border-top:3px dashed #0B0C0E;margin:26px 0 22px\"></div><div style=\"font-size:24px;display:flex;justify-content:space-between\"><span>RECEIPT</span><span>${esc(S.etiqueta)}</span></div>",
+"        <div style=\"border-top:3px dashed #0B0C0E;margin:26px 0 22px\"></div><div style=\"font-size:24px;display:flex;justify-content:space-between\"><span>RECIBO</span><span>${esc(S.etiqueta)}</span></div>"
+],
+[
+"        <div style=\"display:flex;justify-content:space-between;font-weight:600;font-size:32px\"><span>TOP 10 TOTAL</span><span>${num(total)} PLAYS</span></div>",
+"        <div style=\"display:flex;justify-content:space-between;font-weight:600;font-size:32px\"><span>TOTAL TOP 10</span><span>${num(total)} REP.</span></div>"
+],
+[
+"        <div style=\"text-align:center;font-size:22px;margin:26px 0 18px\">THANKS FOR LISTENING</div>",
+"        <div style=\"text-align:center;font-size:22px;margin:26px 0 18px\">GRACIAS POR ESCUCHAR</div>"
+],
+[
+"  if (E.topArt18?.length >= 9) add(dato(\"festival\", \"Your festival\", 9000, () => { const T = E.topArt18, N = (i) => esc(dosLineas(art(T[i].a), 22)), A = String(aniosPeriodo(S.per, D)[1]);",
+"  if (E.topArt18?.length >= 9) add(dato(\"festival\", \"Tu festival\", 9000, () => { const T = E.topArt18, N = (i) => esc(dosLineas(art(T[i].a), 22)), A = String(aniosPeriodo(S.per, D)[1]);"
+],
+[
+"      ${blk(240, `<div class=\"t-kicker sube\" style=\"--d:100;text-align:center;color:${C.lima}\">3 days · 1 stage · your place</div><div class=\"t-gran sube\" style=\"--d:250;font-size:130px;text-align:center;margin-top:22px;line-height:.95\">YOUR FEST<br><span class=\"ambar\">${A}</span></div>`)}",
+"      ${blk(240, `<div class=\"t-kicker sube\" style=\"--d:100;text-align:center;color:${C.lima}\">3 días · 1 escenario · tu casa</div><div class=\"t-gran sube\" style=\"--d:250;font-size:130px;text-align:center;margin-top:22px;line-height:.95\">TU FEST<br><span class=\"ambar\">${A}</span></div>`)}"
+],
+[
+"      ${blk(780, [0, 1, 2].map((i) => `<div class=\"sube\" style=\"--d:${600 + i * 350};text-align:center;margin-bottom:22px\"><div class=\"mono gris\" style=\"font-size:22px;letter-spacing:.3em\">${[\"FRIDAY\", \"SATURDAY\", \"SUNDAY\"][i]}</div><div class=\"t-cond\" style=\"font-size:${i === 0 ? 132 : 112}px;color:${PAL[i]};white-space:nowrap;overflow:hidden;text-overflow:ellipsis\">${N(i).toUpperCase()}</div></div>`).join(\"\"))}",
+"      ${blk(780, [0, 1, 2].map((i) => `<div class=\"sube\" style=\"--d:${600 + i * 350};text-align:center;margin-bottom:22px\"><div class=\"mono gris\" style=\"font-size:22px;letter-spacing:.3em\">${[\"VIERNES\", \"SÁBADO\", \"DOMINGO\"][i]}</div><div class=\"t-cond\" style=\"font-size:${i === 0 ? 132 : 112}px;color:${PAL[i]};white-space:nowrap;overflow:hidden;text-overflow:ellipsis\">${N(i).toUpperCase()}</div></div>`).join(\"\"))}"
+],
+[
+"  add(dato(\"roast\", \"Roast mode\", 10000, () => {",
+"  add(dato(\"roast\", \"Modo roast\", 10000, () => {"
+],
+[
+"    if (S.bucle.n >= 10) f.push(`You played “${esc(dosLineas(pista(S.bucle.pista)[1], 30))}” <b>${S.bucle.n} times</b> in a single day. Everything okay at home?`);",
+"    if (S.bucle.n >= 10) f.push(`Pusiste «${esc(dosLineas(pista(S.bucle.pista)[1], 30))}» <b>${S.bucle.n} veces</b> en un solo día. ¿Todo bien en casa?`);"
+],
+[
+"    if (S.pNoche >= 0.3) f.push(`<b>${Math.round(S.pNoche * 100)}%</b> of your music plays between 10 PM and 5 AM. Your neighbors say hi.`);",
+"    if (S.pNoche >= 0.3) f.push(`El <b>${Math.round(S.pNoche * 100)} %</b> de tu música suena entre las 10 p. m. y las 5 a. m. Los vecinos te mandan saludos.`);"
+],
+[
+"    if (E.madrugada && E.madrugada.n >= 8) f.push(`Your 3 AM anthem is “${esc(dosLineas(pista(E.madrugada.p)[1], 30))}”, <b>${E.madrugada.n} times</b>. That is a habit, not insomnia.`);",
+"    if (E.madrugada && E.madrugada.n >= 8) f.push(`Tu himno de las 3 a. m. es «${esc(dosLineas(pista(E.madrugada.p)[1], 30))}», <b>${E.madrugada.n} veces</b>. Eso ya es un hábito, no un insomnio.`);"
+],
+[
+"    if (sh >= 0.1) f.push(`<b>${esc(art(top1.id))}</b> is <b>${Math.round(sh * 100)}%</b> of your musical life. That is a relationship.`);",
+"    if (sh >= 0.1) f.push(`<b>${esc(art(top1.id))}</b> es el <b>${Math.round(sh * 100)} %</b> de tu vida musical. Eso ya es una relación.`);"
+],
+[
+"    if (S.racha.n >= 45) f.push(`<b>${S.racha.n} days in a row</b> with music. Such discipline… a pity you do not bring it to exercise.`);",
+"    if (S.racha.n >= 45) f.push(`<b>${S.racha.n} días seguidos</b> con música. Qué disciplina… lástima que no la tienes con el ejercicio.`);"
+],
+[
+"    if (E.silencio?.dias >= 20 && E.silencio.dias <= 120) f.push(`You went <b>${E.silencio.dias} days</b> without music. Did the headphones break, or life?`);",
+"    if (E.silencio?.dias >= 20 && E.silencio.dias <= 120) f.push(`Pasaste <b>${E.silencio.dias} días</b> sin música. ¿Se descompusieron los audífonos o la vida?`);"
+],
+[
+"    if (E.albumUno) f.push(`From the album “${esc(dosLineas(D.albums[E.albumUno.al][1], 26))}” you only play one song (${E.albumUno.n} times). The rest of the record says hi.`);",
+"    if (E.albumUno) f.push(`Del álbum «${esc(dosLineas(D.albums[E.albumUno.al][1], 26))}» solo oyes una canción (${E.albumUno.n} veces). El resto del disco te manda saludos.`);"
+],
+[
+"    if (S.topPistas[0].n >= 60) f.push(`Your #1 song has <b>${S.topPistas[0].n} plays</b>. You know it by heart. We all do now.`);",
+"    if (S.topPistas[0].n >= 60) f.push(`Tu canción #1 suma <b>${S.topPistas[0].n} escuchas</b>. Ya te la sabes. Ya todos nos la sabemos.`);"
+],
+[
+"    if (!f.length) f.push(\"Your taste is so balanced I found nothing to tease you about. How boring… or how healthy.\");",
+"    if (!f.length) f.push(\"Tu gusto es tan equilibrado que no encontré de qué burlarme. Qué aburrido… o qué sano.\");"
+],
+[
+"    return lam(S, \"ROAST\", fondoBase(50, 45, C.rosa, 0.2), titulo(\"Friendly<br>roast\", 100, 110) + blk(740, f.slice(0, 4).map((t, i) => `<div class=\"sube\" style=\"--d:${500 + i * 700};font-size:44px;line-height:1.3;margin-bottom:40px;padding-left:34px;border-left:8px solid ${PAL[i % 4]}\">${t}</div>`).join(\"\")) +",
+"    return lam(S, \"ROAST\", fondoBase(50, 45, C.rosa, 0.2), titulo(\"Roast<br>cariñoso\", 100, 110) + blk(740, f.slice(0, 4).map((t, i) => `<div class=\"sube\" style=\"--d:${500 + i * 700};font-size:44px;line-height:1.3;margin-bottom:40px;padding-left:34px;border-left:8px solid ${PAL[i % 4]}\">${t}</div>`).join(\"\")) +"
+],
+[
+"      blk(1640, `<div class=\"mono gris entra\" style=\"--d:3600;font-size:22px\">With love. Rule-based on your real data, nothing made up.</div>`));",
+"      blk(1640, `<div class=\"mono gris entra\" style=\"--d:3600;font-size:22px\">Con cariño. Basado en reglas sobre tus datos reales, sin inventar nada.</div>`));"
+],
+[
+"          (resp !== null ? `<div class=\"t-cuerpo sube\" style=\"--d:0;font-size:36px;margin:8px 0 28px\">${resp === p.c ? \"✔ \" : \"✘ \"}${p.dato}</div><button class=\"btn-sig\" data-n>${i === preguntas.length - 1 ? \"See result\" : \"Next\"}</button>` : \"\");",
+"          (resp !== null ? `<div class=\"t-cuerpo sube\" style=\"--d:0;font-size:36px;margin:8px 0 28px\">${resp === p.c ? \"✔ \" : \"✘ \"}${p.dato}</div><button class=\"btn-sig\" data-n>${i === preguntas.length - 1 ? \"Ver resultado\" : \"Siguiente\"}</button>` : \"\");"
+],
+[
+"  return quiz(S, { id: \"quizTop\", nombre: \"Quiz: which was your #1?\", kicker: \"QUIZ\", titulo: \"TOP SONG QUIZ\",",
+"  return quiz(S, { id: \"quizTop\", nombre: \"Quiz: ¿cuál fue tu #1?\", kicker: \"QUIZ\", titulo: \"TOP SONG QUIZ\","
+],
+[
+"    preguntas: [{ q: \"Which was your #1 song this period?\", o: orden.map((i) => `${dosLineas(pista(t[i].id)[1], 26)} — ${dosLineas(art(pista(t[i].id)[0]), 16)}`), c,",
+"    preguntas: [{ q: \"¿Cuál fue tu canción #1 de este periodo?\", o: orden.map((i) => `${dosLineas(pista(t[i].id)[1], 26)} — ${dosLineas(art(pista(t[i].id)[0]), 16)}`), c,"
+],
+[
+"      dato: `“${esc(dosLineas(tp[1], 30))}” played <b>${num(t[0].n)}</b> times${primera ? \", the first on \" + esc(fechaCorta(primera)) : \"\"}.` }],",
+"      dato: `«${esc(dosLineas(tp[1], 30))}» sonó <b>${num(t[0].n)}</b> veces${primera ? \", la primera el \" + esc(fechaCorta(primera)) : \"\"}.` }],"
+],
+[
+"    cierre: () => `<div class=\"t-kicker\">Your #1 of the period</div><div class=\"t-gran lima\" style=\"font-size:100px;margin-top:30px;line-height:1\">${esc(dosLineas(tp[1], 30))}</div><div class=\"t-cuerpo gris\" style=\"margin-top:20px\">${esc(art(tp[0]))}</div><div class=\"t-cond ambar\" style=\"font-size:240px;margin-top:40px\">${num(t[0].n)}×</div><button class=\"btn-sig\" data-sig style=\"margin-top:50px\">Continue</button>` });",
+"    cierre: () => `<div class=\"t-kicker\">Tu #1 del periodo</div><div class=\"t-gran lima\" style=\"font-size:100px;margin-top:30px;line-height:1\">${esc(dosLineas(tp[1], 30))}</div><div class=\"t-cuerpo gris\" style=\"margin-top:20px\">${esc(art(tp[0]))}</div><div class=\"t-cond ambar\" style=\"font-size:240px;margin-top:40px\">${num(t[0].n)}×</div><button class=\"btn-sig\" data-sig style=\"margin-top:50px\">Continuar</button>` });"
+],
+[
+"  return quiz(S, { id: \"quizHabitos\", nombre: \"Quiz: how well do you know yourself?\", kicker: \"QUIZ\", titulo: \"HOW WELL DO YOU KNOW YOURSELF?\",",
+"  return quiz(S, { id: \"quizHabitos\", nombre: \"Quiz: ¿cuánto te conoces?\", kicker: \"QUIZ\", titulo: \"¿CUÁNTO TE CONOCES?\","
+],
+[
+"      { q: \"At what hour do you listen to the most music?\", o: q1.o.map(horaTxt), c: q1.c, dato: `Your peak hour: <b>${horaTxt(S.horaPico)}</b> (${num(S.hist[S.horaPico])} plays).` },",
+"      { q: \"¿A qué hora escuchas más música?\", o: q1.o.map(horaTxt), c: q1.c, dato: `Tu hora pico: <b>${horaTxt(S.horaPico)}</b> (${num(S.hist[S.horaPico])} escuchas).` },"
+],
+[
+"      { q: \"Which is your most musical weekday?\", o: q2.o.map((d) => DSEM[d]), c: q2.c, dato: `<b>${DSEM[rep]}</b>, with ${num(S.semana[rep])} plays.` },",
+"      { q: \"¿Cuál es tu día de la semana más musical?\", o: q2.o.map((d) => nCap(DSEM[d])), c: q2.c, dato: `Los <b>${DSEM[rep]}</b>, con ${num(S.semana[rep])} escuchas.` },"
+],
+[
+"      { q: \"How many different artists did you listen to?\", o: q3.o.map(num), c: q3.c, dato: `It was <b>${num(S.artistasN)}</b> different artists.` },",
+"      { q: \"¿Cuántos artistas distintos escuchaste?\", o: q3.o.map(num), c: q3.c, dato: `Fueron <b>${num(S.artistasN)}</b> artistas distintos.` },"
+],
+[
+"      { q: \"What was your longest streak, in days in a row?\", o: q4.o.map((x) => `${x} days`), c: q4.c, dato: `Your streak: <b>${S.racha.n} days</b> in a row.` }],",
+"      { q: \"¿Cuál fue tu racha más larga, en días seguidos?\", o: q4.o.map((x) => `${x} días`), c: q4.c, dato: `Tu racha: <b>${S.racha.n} días</b> seguidos.` }],"
+],
+[
+"    cierre: (ok, n, pct) => `<div class=\"t-kicker\">Result</div><div class=\"t-cond ${pct >= 75 ? \"lima\" : pct >= 50 ? \"ambar\" : \"rosa\"}\" style=\"font-size:330px;margin-top:20px;line-height:1\">${ok}/${n}</div><div class=\"t-gran\" style=\"font-size:86px;line-height:1\">${pct >= 75 ? \"You know yourself by heart\" : pct >= 50 ? \"You know yourself fairly well\" : \"Your ears keep secrets\"}</div><div class=\"t-cuerpo gris\" style=\"margin-top:26px\">You know <b>${pct}%</b> of your own habits.</div><button class=\"btn-sig\" data-sig style=\"margin-top:50px\">Continue</button>` });",
+"    cierre: (ok, n, pct) => `<div class=\"t-kicker\">Resultado</div><div class=\"t-cond ${pct >= 75 ? \"lima\" : pct >= 50 ? \"ambar\" : \"rosa\"}\" style=\"font-size:330px;margin-top:20px;line-height:1\">${ok}/${n}</div><div class=\"t-gran\" style=\"font-size:86px;line-height:1\">${pct >= 75 ? \"Te conoces de memoria\" : pct >= 50 ? \"Más o menos te conoces\" : \"Tus oídos te guardan secretos\"}</div><div class=\"t-cuerpo gris\" style=\"margin-top:26px\">Conoces el <b>${pct} %</b> de tus propios hábitos.</div><button class=\"btn-sig\" data-sig style=\"margin-top:50px\">Continuar</button>` });"
+]
+]
+}

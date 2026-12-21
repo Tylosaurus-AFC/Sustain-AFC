@@ -12,7 +12,7 @@ El historial registra trabajo en sincronización, volumen, recuperación de audi
 
 Se usaron worktrees de Git para separar tareas y copias de compilación en un chroot Debian 13. Esta separación evita que dos tareas escriban simultáneamente sobre los mismos archivos de trabajo, pero no evita por sí sola los errores al integrar ramas.
 
-El flujo previsto incluía investigación, pruebas automáticas, revisión del diff e integración. La validación física fue una etapa separada y sigue pendiente para varias funciones. La [matriz de compatibilidad](../compatibilidad.md) indica cuáles.
+El flujo previsto incluía investigación, pruebas automáticas, revisión de los cambios (*diff*) e integración. La validación física fue una etapa separada y sigue pendiente para varias funciones. La [matriz de compatibilidad](../compatibilidad.md) indica cuáles.
 
 ## Errores documentados
 

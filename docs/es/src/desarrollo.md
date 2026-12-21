@@ -1,6 +1,6 @@
 # Desarrollo y compilación desde fuente
 
-Sustain-AFC usa Rust (edición 2024; MSRV declarado: 1.89), GTK4 ≥ 4.18, GStreamer y SQLite. Usa **rustup** y **1.95.0**, fijado en `rust-toolchain.toml`; el Rust de Debian 13 puede ser anterior al requerido.
+Sustain-AFC usa Rust (edición 2024; MSRV declarado: 1.89), GTK4 ≥ 4.18, GStreamer y SQLite. Instala **rustup** y la versión **1.95.0**, fijada en `rust-toolchain.toml`, ya que el Rust de Debian 13 puede ser anterior al requerido.
 
 ## Dependencias en Debian 13 (amd64)
 
@@ -15,7 +15,7 @@ sudo apt install build-essential pkg-config git gettext curl ca-certificates \
 
 ## Compilar con la identidad pública
 
-Con rustup instalado:
+Con `rustup` instalado:
 
 ```bash
 git clone https://github.com/Tylosaurus-AFC/Sustain-AFC.git
@@ -31,7 +31,7 @@ mkdir -p prueba-local
 (cd prueba-local && ../target/release/sustain --local-scope)
 ```
 
-El paquete Cargo es `sustain-app`; su binario es **`target/release/sustain`**. El paquete Debian instala el lanzador `sustain-afc`. `--local-scope` aísla configuración, base y cachés en el directorio de trabajo. Usa música de prueba: el aislamiento no crea copias del audio.
+El paquete Cargo es `sustain-app` y su binario es **`target/release/sustain`**. El paquete Debian instala el lanzador `sustain-afc`. `--local-scope` aísla la configuración, la base y las cachés en el directorio de trabajo. Usa música de prueba: el aislamiento no crea copias del audio.
 
 Para generar el paquete público sin instalarlo:
 
@@ -44,7 +44,7 @@ La salida queda en `target/deb/sustain-afc/`. La versión Rust `1.0.0-beta.1` se
 
 ## Pruebas y calidad
 
-El workspace rechaza `unsafe` salvo excepciones explícitas en los límites FFI de HashAB, i18n y prioridad del runtime. Ejecuta las pruebas GTK con pantalla y bus de sesión aislados:
+El workspace rechaza `unsafe`, salvo excepciones explícitas en los límites FFI de HashAB, i18n y prioridad del runtime. Ejecuta las pruebas GTK con pantalla y bus de sesión aislados:
 
 ```bash
 cargo fmt --all -- --check

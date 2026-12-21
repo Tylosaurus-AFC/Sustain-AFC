@@ -10,11 +10,7 @@ The incoming folder detects files for **review before you confirm import**. Conf
 
 ## Import playlists from iTunes XML
 
-<<<<<<< HEAD
-Choose the iTunes XML in the file selector. After importing, review the summary of imported tracks and playlists and any missing files.
-=======
 The public interface **does not provide a full iTunes database migration**. It imports M3U, M3U8, or XML playlists and matches them to tracks already indexed in Sustain-AFC.
->>>>>>> afc/editorial
 
 1. Keep a backup of your iTunes library and XML.
 2. Copy the music you want to Linux and scan it as described above.

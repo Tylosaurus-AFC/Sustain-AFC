@@ -40,7 +40,7 @@ Built on top of commit `b3a41491b0eb2cf8845c718fce49b2284da2032a`:
 - **iPod nano 6G & HashAB support:** `crates/hashab` (wrapping public-domain HashAB C code behind a safe Rust boundary) and space-aware substitution journal for constrained storage.
 - **Safety-first sync workflow:** Dry-run preview before writing, automatic pre-sync backups, and explicit warnings before removing tracks.
 - **Offline Genius & Genius Mixes (`crates/genius`):** Local acoustic/metadata similarity engine, per-device artist caps, and export to compatible iPods.
-- **Classic iTunes ergonomics:** Cover Flow view, album star ratings, nested smart playlist groups (all/any) with JSON import/export, discography views (Artists, Genres, Composers), fullscreen Visualizer, Voice Memos media type, and touch-friendly 1366×768 layout.
+- **Classic iTunes ergonomics:** Cover Flow view, album star ratings, smart playlists (all/any) with JSON import/export, discography views (Artists, Genres, Composers), fullscreen Visualizer, Voice Memos media type, and touch-friendly 1366×768 layout.
 - **Connected & home features:** Built-in Last.fm scrobbling with offline SQLite queue (local + iPod plays), DAAP local library sharing with Avahi, Google Cast output (`crates/chromecast`), iPod Info (contacts, calendars, notes), and Spanish (`es`) translation.
 - **Documentation & technical book:** Bilingual user manual and technical book (*Sustain-AFC: Anatomía de un gestor musical*).
 

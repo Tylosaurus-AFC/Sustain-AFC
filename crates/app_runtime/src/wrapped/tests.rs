@@ -124,6 +124,7 @@ fn servidor_local_sirve_web_datos_y_404() {
         escuchas: "{\"ok\":1}".into(),
         artistas: "{\"a\":1}".into(),
         imagenes: HashMap::from([("img/artistas/0".to_owned(), ("image/png", vec![1, 2, 3]))]),
+        ..Default::default()
     };
     let hilo = std::thread::spawn(move || servir(&oyente, &datos, Some(8)));
     let _ociosa = TcpStream::connect(dir).unwrap(); // como la conexión de reserva de Chrome
@@ -144,4 +145,77 @@ fn servidor_local_sirve_web_datos_y_404() {
 fn clave_web_coincide_con_snorm_de_la_web() {
     assert_eq!(clave_web("Café Tacvba"), "cafe tacvba");
     assert_eq!(clave_web("  División Mínúscula!! "), "division minuscula");
+}
+
+#[test]
+fn idioma_se_deduce_del_codigo_de_locale() {
+    assert_eq!(Idioma::desde_codigo("es_MX.UTF-8"), Idioma::Espanol);
+    assert_eq!(Idioma::desde_codigo("es"), Idioma::Espanol);
+    assert_eq!(Idioma::desde_codigo("es-419"), Idioma::Espanol);
+    assert_eq!(Idioma::desde_codigo("es_ES:en"), Idioma::Espanol);
+    assert_eq!(Idioma::desde_codigo("en_US.UTF-8"), Idioma::Ingles);
+    assert_eq!(Idioma::desde_codigo("fr_FR"), Idioma::Ingles);
+    assert_eq!(Idioma::desde_codigo("C"), Idioma::Ingles);
+    assert_eq!(Idioma::desde_codigo(""), Idioma::Ingles);
+}
+
+/// Cada línea en inglés de la tabla debe existir tal cual en el recurso: si alguien cambia el
+/// texto en inglés sin actualizar `i18n/es.json`, esta prueba falla en vez de dejar la web a medias.
+#[test]
+fn tabla_es_coincide_con_las_lineas_en_ingles() {
+    let tabla = tabla_es();
+    assert!(!tabla.is_empty());
+    for (archivo, pares) in tabla {
+        let (_, _, cuerpo) = RECURSOS
+            .iter()
+            .find(|r| r.0 == archivo)
+            .unwrap_or_else(|| panic!("recurso desconocido en la tabla: {archivo}"));
+        let texto = String::from_utf8_lossy(cuerpo).replace("\r\n", "\n");
+        let lineas: std::collections::HashSet<&str> = texto.split('\n').collect();
+        for (en, es) in pares {
+            assert!(
+                lineas.contains(en.as_str()),
+                "{archivo}: la línea en inglés ya no existe: {en}"
+            );
+            assert!(!es.is_empty());
+            assert!(
+                !es.contains("RESONANCIA") && !es.contains("America/Mexico_City"),
+                "{archivo}: marca o zona fija heredada: {es}"
+            );
+        }
+    }
+}
+
+#[test]
+fn web_en_espanol_traduce_y_la_en_ingles_queda_igual() {
+    let es = Contenido {
+        idioma: Idioma::Espanol,
+        ..Default::default()
+    };
+    let en = Contenido::default();
+    for ruta in [
+        "/",
+        "/js/laminas.js",
+        "/js/laminas2.js",
+        "/js/datos.js",
+        "/js/app.js",
+    ] {
+        let (_, _, cuerpo_es) = responder(ruta, &es);
+        let (_, _, cuerpo_en) = responder(ruta, &en);
+        assert_ne!(cuerpo_es, cuerpo_en, "{ruta} sin traducir");
+    }
+    let index = String::from_utf8(responder("/", &es).2).unwrap();
+    assert!(index.contains("<html lang=\"es\">") && index.contains("Tu archivo musical"));
+    assert!(index.contains("WRAPPED") && !index.contains("RESONANCIA"));
+    let index_en = String::from_utf8(responder("/", &en).2).unwrap();
+    assert!(index_en.contains("<html lang=\"en\">") && index_en.contains("YOUR LISTENING ARCHIVE"));
+    // lo que no es texto (estilos, fuentes) se sirve igual
+    assert_eq!(
+        responder("/css/estilo.css", &es).2,
+        responder("/css/estilo.css", &en).2
+    );
+    // la hora y el calendario siguen la zona del navegador, no una fija
+    let datos = String::from_utf8(responder("/js/datos.js", &es).2).unwrap();
+    assert!(datos.contains("const TZ = undefined") && datos.contains("\"es-MX\""));
+    assert!(!datos.contains("Mexico_City"));
 }

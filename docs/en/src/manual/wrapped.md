@@ -9,9 +9,15 @@
 - **Noise filtering:** bursts of many plays within seconds, machine-regular loops and ambient tracks repeated 30+ times in a day (typical of bulk imports or sleep sounds) are left out of the statistics.
 
 ## Opening it
-- **Wrapped** row in the sidebar (Library section), or **☰ → Wrapped**, or `sustain --wrapped` from a terminal.
+- **Wrapped** row in the sidebar (Library section), or **☰ → Wrapped**, or `sustain-afc --wrapped` from a terminal.
 - If your build includes the embedded web view (WebKitGTK), the story opens inside the window. Builds without it (for example the default public `.deb`) open it in your default web browser; the page closes its server about a minute after you close the tab.
 
+![Wrapped row in the sidebar of the public package, with the “Open in browser” button](../assets/capturas/wrapped-fila.png)
+
+![Wrapped cover page in the browser, with a fictitious history](../assets/capturas/wrapped-web.png)
+
+![Wrapped “Heat map” page, with a fictitious history](../assets/capturas/wrapped-web-5.png)
+
 ## Known limits
-- The story pages are written in English, with dates shown in your browser's time zone.
+- The story pages follow the language of the app (English or Spanish; any other language falls back to English), with dates shown in your browser's time zone.
 - The durations come from your library; tracks without a duration count as 3.5 minutes when staggering repeated plays of the same event.

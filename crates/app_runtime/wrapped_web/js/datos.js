@@ -58,6 +58,13 @@ export function etiquetaPeriodo(per, D) {
   return `${f(per.desde)} – ${f(per.hasta)}`;
 }
 
+/** Primer y último año que abarca el periodo (para la portada y el festival). */
+export function aniosPeriodo(per, D) {
+  if (per.modo === "todo") return [D.anios[0], D.anios[D.anios.length - 1]];
+  if (per.modo === "rango") return [+per.desde.slice(0, 4), +per.hasta.slice(0, 4)];
+  return [per.anio, per.anio];
+}
+
 export function rango(per, D) {
   if (per.modo === "todo") return [0, 4e9];
   if (per.modo === "anio") return [epochLocal(per.anio, 1, 1), epochLocal(per.anio, 12, 31, true)];

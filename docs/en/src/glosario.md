@@ -1,16 +1,16 @@
 # Glossary
 
-- **ALAC:** Apple Lossless Audio Codec.
-- **Cover Flow:** Album view displaying a centered cover with reflection and tilted neighboring covers.
-- **DAAP:** Digital Audio Access Protocol for local network library sharing.
-- **DRM:** Digital Rights Management (e.g., FairPlay `.m4p`). Not supported.
-- **FLAC:** Free Lossless Audio Codec. Played natively and transcoded on the fly to AAC when syncing to iPods.
-- **Gapless:** Continuous playback between consecutive tracks without artificial silence.
-- **Genius / Genius Mixes:** Offline local similarity engine and continuous mixes.
-- **HashAB:** Signature used by nano 6G/7G to validate the catalogue. Sharing a signature format does not imply equal hardware verification; see the matrix.
-- **iTunesDB / iTunesCDB / iTunesSD:** Internal database formats used by iPod Classic, nano 6G, and shuffle 4G.
-- **MPRIS:** Linux D-Bus media player interface for desktop controls and lyrics.
-- **ReplayGain / Sound Check:** Loudness leveling mechanisms. Classic/nano use catalogue fields; shuffle may receive gain baked into an audio copy, preserving originals.
-- **Scrobble:** Play record sent to Last.fm.
-- **SQLite (WAL mode):** Local database storing library metadata, playlists, and statistics, with auxiliary `-wal` and `-shm` files while WAL is in use.
-- **VoiceOver (iPod shuffle 4G):** Locally generated spoken announcements for track titles and playlists.
+- **ALAC (Apple Lossless Audio Codec):** lossless audio compression format, compatible with iPod Classic and other players.
+- **Cover Flow:** visual album view that shows the selected cover centered with a reflection and neighboring covers tilted to the sides.
+- **DAAP (Digital Audio Access Protocol):** local network protocol for sharing music libraries between computers.
+- **DRM (Digital Rights Management):** usage-restriction encryption (such as FairPlay in `.m4p` files). Sustain-AFC does not play or sync DRM-protected files.
+- **FLAC (Free Lossless Audio Codec):** free lossless audio compression format. Sustain-AFC plays it natively and can transcode it on the fly to AAC when syncing to an iPod.
+- **Gapless:** continuous playback between consecutive tracks, without artificial silence.
+- **Genius / Genius Mixes:** Sustain-AFC's local engine that suggests playlists and continuous mixes based on acoustic and metadata affinity, with no external servers.
+- **HashAB:** signature used by nano 6G and 7G to validate their catalogue. Sharing this signature does not mean both models have the same level of testing; check the matrix.
+- **iTunesDB / iTunesCDB / iTunesSD:** internal database formats used by different iPod generations (Classic, nano 6G, shuffle 4G).
+- **MPRIS:** standard Linux interface (D-Bus) that lets the desktop display the current track, lyrics, and media controls.
+- **ReplayGain / Sound Check:** perceived loudness leveling mechanisms. Classic and nano use catalogue fields; shuffle can receive gain baked into the audio copy without modifying the original.
+- **Scrobble:** play record of a listened track sent to Last.fm.
+- **SQLite (WAL mode):** local database engine where Sustain-AFC stores the library, playlists, and statistics. While operating in WAL mode it creates auxiliary `-wal` and `-shm` files.
+- **VoiceOver (iPod shuffle 4G):** locally generated audio clips so the iPod shuffle can announce the track title, artist, and playlist name by voice.

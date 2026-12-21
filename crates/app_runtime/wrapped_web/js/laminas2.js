@@ -1,6 +1,6 @@
 // Wrapped — láminas nuevas (investigación: puntos 4 y 5) + cuestionarios. Cada función devuelve una lámina o null si no hay datos.
 import { esc, C, PAL, hash, rng, fondoBase, cab, aros, contar, dosLineas, retrato, snorm } from "./laminas.js";
-import { MESES, horaTxt, fechaCorta, diaTxt, num } from "./datos.js";
+import { MESES, horaTxt, fechaCorta, diaTxt, num, aniosPeriodo } from "./datos.js";
 
 /** Orden narrativo (tabla del punto 5). Lo que no esté aquí va al final antes de la tarjeta. */
 export const ORDEN = ["portada", "extremos", "horas", "previo", "diversidad", "calor", "racha", "silencio", "dispositivos", "exclusivo", "hora", "semana", "madrugada",
@@ -175,7 +175,7 @@ export function nuevas(S, D, { art, pista }) {
   }));
 
   // ─ Cartel de festival
-  if (E.topArt18?.length >= 9) add(dato("festival", "Your festival", 9000, () => { const T = E.topArt18, N = (i) => esc(dosLineas(art(T[i].a), 22)), A = String(S.per.anio || S.per.modo === "todo" ? (S.per.anio || "26") : new Date(D.meta.hasta * 1000).getFullYear()).slice(-4);
+  if (E.topArt18?.length >= 9) add(dato("festival", "Your festival", 9000, () => { const T = E.topArt18, N = (i) => esc(dosLineas(art(T[i].a), 22)), A = String(aniosPeriodo(S.per, D)[1]);
     return `<div class="lam"><div class="fondo" style="background:linear-gradient(160deg,#3D7EFF55,transparent 45%),linear-gradient(20deg,#E83E8C66,transparent 55%),#0B0C0E"></div><div class="grano"></div>${cab(S, "FESTIVAL")}
       ${blk(240, `<div class="t-kicker sube" style="--d:100;text-align:center;color:${C.lima}">3 days · 1 stage · your place</div><div class="t-gran sube" style="--d:250;font-size:130px;text-align:center;margin-top:22px;line-height:.95">YOUR FEST<br><span class="ambar">${A}</span></div>`)}
       ${blk(780, [0, 1, 2].map((i) => `<div class="sube" style="--d:${600 + i * 350};text-align:center;margin-bottom:22px"><div class="mono gris" style="font-size:22px;letter-spacing:.3em">${["FRIDAY", "SATURDAY", "SUNDAY"][i]}</div><div class="t-cond" style="font-size:${i === 0 ? 132 : 112}px;color:${PAL[i]};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${N(i).toUpperCase()}</div></div>`).join(""))}

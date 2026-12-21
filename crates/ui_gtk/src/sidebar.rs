@@ -2166,7 +2166,12 @@ fn build_row_factory(
             return;
         };
         let playlist_item = sidebar_item.item;
-        let label_text = sidebar_item.name.clone();
+        let label_text = match playlist_item {
+            PlaylistItem::SmartPlaylist(_) => {
+                crate::smart_playlist_names::smart_playlist_display_name(&sidebar_item.name)
+            }
+            _ => sidebar_item.name.clone(),
+        };
         let icon_name = playlist_item_icon(sidebar_item.item);
         drop(sidebar_item);
 

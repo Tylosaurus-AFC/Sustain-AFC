@@ -6,9 +6,9 @@ Sustain ya tenía pruebas de dominio, servicios, SQLite, análisis, widgets y fu
 
 ## Un inventario verificable
 
-El recuento estático del 8 de diciembre de 2026 encontró **2 731 declaraciones de prueba** en los 28 miembros del workspace. Se recorrieron archivos `.rs` de `crates/` y `xtask/`, excluyendo `target`, y se contaron atributos de línea `#[test]`, `#[tokio::test]`, `#[gtk::test]` y `#[rstest]`, con posibles parámetros. En este árbol, el recuento corresponde a atributos `#[test]`. También se encontraron 12 atributos `#[ignore...]`.
+El recuento estático del 8 de diciembre de 2026 encontró **2 731 declaraciones de prueba** en los 28 miembros del espacio de trabajo. Se recorrieron archivos `.rs` de `crates/` y `xtask/`, excluyendo `target`, y se contaron atributos de línea `#[test]`, `#[tokio::test]`, `#[gtk::test]` y `#[rstest]`, con posibles parámetros. En este árbol, el recuento corresponde a atributos `#[test]`. También se encontraron 12 atributos `#[ignore...]`.
 
-Este es un censo de fuentes, **no 2 731 pruebas aprobadas**. No incluye doctests ni los dos targets del workspace separado `fuzz/`; las condiciones de compilación, los saltos internos y el arnés determinan qué se ejecuta realmente. Un helper que recorre todas las versiones de esquema es una prueba declarada con muchos casos, no 47 pruebas separadas.
+Este es un censo de fuentes, **no 2 731 pruebas aprobadas**. No incluye doctests ni los dos objetivos (*targets*) del espacio de trabajo separado `fuzz/`; las condiciones de compilación, los saltos internos y el arnés determinan qué se ejecuta realmente. Una función auxiliar que recorre todas las versiones de esquema es una prueba declarada con muchos casos, no 47 pruebas separadas.
 
 | Miembro | Declaraciones | Atributos ignore |
 |---|---:|---:|
@@ -93,7 +93,7 @@ Ejemplo ficticio: sembrar id 17 con cuatro estrellas, veinte reproducciones y do
 
 ## GTK: esperar una condición, no una corazonada
 
-GTK debe inicializarse una vez y usarse desde su hilo. `test_support::with_gtk` mantiene un hilo dedicado y envía trabajos por canal; los casos de widgets se ejecutan allí, mientras las pruebas sin GTK conservan paralelismo. Si GTK no logra inicializarse, algunos helpers omiten las aserciones de widgets. Por eso ejecutar sin display y ver verde puede ser evidencia insuficiente.
+GTK debe inicializarse una vez y usarse desde su hilo. `test_support::with_gtk` mantiene un hilo dedicado y envía trabajos por canal; los casos de widgets se ejecutan allí, mientras las pruebas sin GTK conservan paralelismo. Si GTK no logra inicializarse, algunos auxiliares omiten las aserciones de widgets. Por eso ejecutar sin pantalla gráfica (*display*) y ver verde puede ser evidencia insuficiente.
 
 Se usa Xvfb con backend X11 explícito y renderizador Cairo:
 
@@ -122,7 +122,7 @@ Estas simulaciones reproducen errores de operaciones concretas; no simulan con f
 
 ## Formato, lints, documentación y fuzzing
 
-`cargo fmt --all -- --check` verifica formato; Clippy busca errores y patrones problemáticos; ninguno reproduce música. El gate documentado incluye:
+`cargo fmt --all -- --check` verifica formato; Clippy busca errores y patrones problemáticos; ninguno reproduce música. La puerta de verificación (*gate*) documentada incluye:
 
 ```bash
 cargo fmt --all -- --check
@@ -133,9 +133,9 @@ RUSTDOCFLAGS="-D warnings" \
   cargo doc --workspace --locked --no-deps --document-private-items
 ```
 
-Los catálogos gettext tienen comprobaciones de extracción/traducción; los cambios de interfaz deben pasar por ellas. El formato del código y la generación del libro son verificaciones diferentes. Un problema preexistente de Clippy se registra y no se disfraza como «limpio» porque solo se editó Markdown.
+Los catálogos gettext tienen comprobaciones de extracción y traducción; los cambios de interfaz deben pasar por ellas. El formato del código y la generación del libro son verificaciones diferentes. Un problema preexistente de Clippy se registra y no se disfraza como «limpio» porque solo se editó Markdown.
 
-`fuzz/` es un workspace separado con dos targets: `managed_path_plan` somete el planificador de rutas a entradas hostiles y `sqlite_track_roundtrip` comprueba ida y vuelta de metadatos/rutas. Se compilan y ejecutan con nightly y `cargo-fuzz`; no forman parte de `cargo test --workspace`.
+`fuzz/` es un espacio de trabajo separado con dos objetivos (*targets*): `managed_path_plan` somete el planificador de rutas a entradas hostiles y `sqlite_track_roundtrip` comprueba la ida y vuelta de metadatos y rutas. Se compilan y ejecutan con nightly y `cargo-fuzz`; no forman parte de `cargo test --workspace`.
 
 ```bash
 cargo +nightly fuzz run managed_path_plan -- \

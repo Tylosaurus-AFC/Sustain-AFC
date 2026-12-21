@@ -1,12 +1,12 @@
 # Listas que se calculan
 
-Una lista normal conserva miembros y posiciones. Una lista inteligente conserva una pregunta: «¿cuáles canciones cumplen estas condiciones ahora?». La diferencia parece pequeña hasta que una canción gana una estrella, pasa un día o se escucha en el iPod. Entonces la pregunta puede tener otra respuesta sin que nadie arrastre una sola fila.
+Una lista normal conserva miembros y posiciones. Una lista inteligente conserva una pregunta: «¿qué canciones cumplen estas condiciones ahora?». La diferencia parece pequeña hasta que una canción gana una estrella, pasa un día o se escucha en el iPod. Entonces la pregunta puede tener otra respuesta sin que arrastres una sola fila.
 
 Sustain ya tenía reglas tipadas y un evaluador. Sustain300e añadió intercambio JSON, casillas, selección congelada, tipos de medio y traducción a reglas del iPod. El árbol de referencia de este capítulo es `ebbc307`. Hay una limitación central: **el modelo interno vigente es plano**. La existencia de reglas nativas del iPod no implica soporte de grupos anidados arbitrarios en el editor.
 
 ## De una pregunta a tipos concretos
 
-`SmartPlaylist` contiene id, nombre, carpeta, posición y un `SmartPlaylistRuleSet`. Este último tiene criterio `All` o `Any`, vector de reglas, límite opcional, filtro `checked_only` y miembros congelados opcionales. `All` significa cumplir todas; `Any`, al menos una. Un conjunto sin reglas no selecciona canciones; el runtime rechaza guardarlo desde el flujo normal.
+`SmartPlaylist` contiene id, nombre, carpeta, posición y un `SmartPlaylistRuleSet`. Este último tiene criterio `All` o `Any`, un vector de reglas, límite opcional, filtro `checked_only` y miembros congelados opcionales. `All` exige cumplir todas las reglas; `Any`, al menos una. Un conjunto sin reglas no selecciona canciones, y el runtime rechaza guardarlo desde el flujo normal.
 
 | Familia | Campos y operaciones |
 |---|---|
@@ -16,17 +16,17 @@ Sustain ya tenía reglas tipadas y un evaluador. Sustain300e añadió intercambi
 | Fecha | Agregada, última reproducción y último salto; antes/después de fecha, dentro/fuera de últimos días, presencia/ausencia |
 | Otros | Casilla, letra, archivo presente/faltante y máscara de tipo de medio |
 
-Texto, números y fechas también distinguen valor vacío de presente. Una duración desconocida no es lo mismo que duración cero. Una última reproducción ausente no debe convertirse silenciosamente en «escuchada ayer». La normalización de texto procede de las reglas de búsqueda; no depende de cómo se vean las mayúsculas en la tabla.
+Texto, números y fechas también distinguen entre valor vacío y presente. Una duración desconocida no es lo mismo que duración cero. Una última reproducción ausente no debe convertirse silenciosamente en «escuchada ayer». La normalización de texto procede de las reglas de búsqueda y no depende de cómo se vean las mayúsculas en la tabla.
 
-`SmartPlaylistMatcher` lee el reloj una sola vez por evaluación y prepara constantes por regla: texto normalizado, ventanas temporales y calendario. Así todas las canciones se comparan contra el mismo «ahora» y no se repite ese trabajo por cada fila.
+`SmartPlaylistMatcher` lee el reloj una sola vez por evaluación y prepara constantes por regla: texto normalizado, ventanas temporales y calendario. Así todas las canciones se comparan contra el mismo «ahora» y no se repite ese trabajo en cada fila.
 
 ## Límite, orden y actualización
 
-Primero se evalúan las condiciones, incluido `checked_only`; después se aplica el límite. `SmartPlaylistLimit` requiere una cantidad positiva y un método de selección. Hay orden por álbum, artista, género o título; valoración alta/baja; reproducción reciente/antigua; más/menos escuchadas; fecha de agregado reciente/antigua; y aleatorio. El modelo expresa un límite de **canciones**, no un presupuesto en minutos o gigabytes. La tabla puede tener su propio orden de presentación; eso no debe confundirse con el criterio que decide cuáles entran al cupo.
+Primero se evalúan las condiciones, incluido `checked_only`, y después se aplica el límite. `SmartPlaylistLimit` requiere una cantidad positiva y un método de selección. Hay orden por álbum, artista, género o título; valoración alta/baja; reproducción reciente/antigua; más/menos escuchadas; fecha de agregado reciente/antigua; y aleatorio. El modelo expresa un límite de **canciones**, no un presupuesto en minutos o gigabytes. La tabla puede tener su propio orden de presentación; no hay que confundirlo con el criterio que decide cuáles entran al cupo.
 
-Las listas vivas se consultan sobre el catálogo actual. Los cambios de biblioteca y de estadísticas pueden cambiar su resultado; el evaluador también calcula `selection_changes_at` para los vencimientos relativos por paso del tiempo. Una fecha de calendario usa el calendario suministrado por el reloj, mientras que una ventana de días usa intervalos de 86 400 segundos.
+Las listas vivas se consultan sobre el catálogo actual. Los cambios de biblioteca y de estadísticas pueden alterar su resultado; el evaluador también calcula `selection_changes_at` para los vencimientos relativos por paso del tiempo. Una fecha de calendario usa el calendario suministrado por el reloj, mientras que una ventana de días usa intervalos de 86 400 segundos.
 
-Para `live: false`, el parser marca una selección que debe congelarse. Al crear o editar, `freeze_smart_playlist_selection` calcula los ids una vez y conserva su orden. `None` significa dinámica; `Some([])` significa fija vacía. Al consultar una fija se resuelven los ids conservados y se omiten los eliminados: no se vuelve a decidir su membresía por las reglas actuales. Renombrarla sin cambiar reglas conserva incluso una selección fija vacía.
+Para `live: false`, el analizador (*parser*) marca una selección que debe congelarse. Al crear o editar, `freeze_smart_playlist_selection` calcula los ids una vez y conserva su orden. `None` significa dinámica; `Some([])` significa fija vacía. Al consultar una lista fija se resuelven los ids conservados y se omiten los eliminados: no se vuelve a decidir su membresía por las reglas actuales. Renombrarla sin cambiar reglas conserva incluso una selección fija vacía.
 
 ## Ejemplo reproducible con datos ficticios
 
@@ -68,11 +68,11 @@ SmartPlaylistRuleSet {
 
 El resultado es **18, 21**. El id 17 cumple, pero queda fuera del límite. Si la 18 acumula más escuchas, la selección puede cambiar. Con `live: false` se conservarían los ids calculados al guardar.
 
-En este dialecto JSON, «menor que 30 días» compara antigüedad y se convierte en `DateInLast`. «Menor que ayer» se transforma en `DateNotInLast(DateAdded, 1)` cuando el campo es fecha añadida; no es un sinónimo general de comparación entre fechas absolutas. Meses y años en duraciones son aproximaciones de 30 y 365 días. Para fechas explícitas se admite ISO `AAAA-MM-DD`.
+En este dialecto JSON, «menor que 30 días» compara antigüedad y se convierte en `DateInLast`. «Menor que ayer» se transforma en `DateNotInLast(DateAdded, 1)` cuando el campo es fecha añadida; no es un sinónimo general de comparación entre fechas absolutas. Meses y años en duraciones son aproximaciones de 30 y 365 días. Para fechas explícitas se admite el formato ISO `AAAA-MM-DD`.
 
 ## Grupos anidados: lo que sí se aplana y lo que se rechaza
 
-`SmartPlaylistRule` no tiene variante `Group`. `rules_from_json` recorre grupos JSON y aplana los equivalentes: `All(A, All(B, C))` se vuelve `All(A, B, C)`. Un grupo con una sola regla puede integrarse aunque su criterio difiera. Un grupo de varias reglas con criterio distinto al padre devuelve error.
+`SmartPlaylistRule` no tiene variante `Group`. `rules_from_json` recorre grupos JSON y aplana los equivalentes: `All(A, All(B, C))` se vuelve `All(A, B, C)`. Un grupo con una sola regla puede integrarse aunque su criterio difiera. En cambio, un grupo de varias reglas con criterio distinto al padre devuelve error.
 
 ```mermaid
 flowchart TD
@@ -82,28 +82,28 @@ flowchart TD
     C --> E[género es Jazz]
 ```
 
-Esta pregunta, «cuatro estrellas y además Rock o Jazz», **no se puede importar como ese árbol** en la versión descrita. Aplanarla a `all` exigiría dos géneros simultáneos; a `any` aceptaría canciones sin cuatro estrellas. Rechazarla evita una conversión falsa. Construir un árbol recursivo en dominio, almacenamiento, editor y escritor sería una ampliación futura, no algo que se obtiene agregando una llave al JSON.
+Esta pregunta, «cuatro estrellas y además Rock o Jazz», **no se puede importar como ese árbol** en la versión descrita. Aplanarla a `all` exigiría dos géneros simultáneos; a `any` aceptaría canciones sin cuatro estrellas. Rechazarla evita una conversión falsa. Construir un árbol recursivo en dominio, almacenamiento, editor y escritor sería una ampliación futura, no algo que se obtenga agregando una llave al JSON.
 
-El importador admite un objeto o un arreglo de listas, valida reglas y órdenes y produce errores en vez de adivinar campos desconocidos. La exportación conserva reglas y opciones; no exporta como contrato portátil los ids SQLite de una selección fija. Importar `live: false` en otra biblioteca calcula allí una nueva selección al guardarla. El diálogo GTK de JSON conecta ese intercambio con los comandos del runtime.
+El importador admite un objeto o un arreglo de listas, valida reglas y órdenes, y produce errores en vez de adivinar campos desconocidos. La exportación conserva reglas y opciones, pero no exporta como contrato portátil los ids SQLite de una selección fija. Importar `live: false` en otra biblioteca calcula allí una nueva selección al guardarla. El diálogo GTK de JSON conecta ese intercambio con los comandos del runtime.
 
 ## XML de iTunes: intercambio de miembros
 
 El XML plist usa ids, metadatos y listas de miembros. `library_exchange::itunes_xml` genera ids persistentes derivados del id SQLite; las estrellas se multiplican por 20. La ventana obtiene los ids resueltos también de las inteligentes y los entrega como `ExchangePlaylist`.
 
-Eso permite intercambiar el resultado de una inteligente como lista, pero **no garantiza una ida y vuelta de su definición**. En este módulo no se serializan `Smart Info` y `Smart Criteria` como un árbol equivalente de iTunes. El lector de listas XML/M3U resuelve archivos y reporta faltantes. Los importadores históricos específicos de iTunes no deben confundirse con un editor universal de todos sus criterios.
+Eso permite intercambiar el resultado de una lista inteligente como lista fija, pero **no garantiza una ida y vuelta de su definición**. En este módulo no se serializan `Smart Info` y `Smart Criteria` como un árbol equivalente de iTunes. El lector de listas XML/M3U resuelve archivos y reporta faltantes. Los importadores históricos específicos de iTunes no deben confundirse con un editor universal de todos sus criterios.
 
 ## Del dominio al firmware: MHOD 50 y 51
 
 El iPod puede evaluar ciertas listas sin depender de que el programa esté abierto. `device_sync::ipod_library::smart_rules` intenta traducir cada regla a campos y acciones del formato nativo. Si alguna no tiene equivalente, devuelve `None`: se envían los miembros ya calculados como una lista fija. Letras, faltantes y ciertos campos de texto no deben anunciarse como criterios nativos universales.
 
-La traducción escala duración a milisegundos y estrellas a 0–100. Como el comparador entero nativo no ofrece directamente todos los operadores del dominio, `Rating >= 4` se expresa como `rating > 79`: campo `0x19`, acción `0x10`. No sería equivalente usar `> 4`. Para fechas absolutas se usa el desplazamiento de época Mac de 2 082 844 800 segundos; las relativas llevan el identificador `0x2dae2dae2dae2dae`, días negativos y unidades de 86 400 segundos.
+La traducción escala la duración a milisegundos y las estrellas a 0–100. Como el comparador entero nativo no ofrece directamente todos los operadores del dominio, `Rating >= 4` se expresa como `rating > 79`: campo `0x19`, acción `0x10`. No sería equivalente usar `> 4`. Para fechas absolutas se usa el desplazamiento de época Mac de 2 082 844 800 segundos; las relativas llevan el identificador `0x2dae2dae2dae2dae`, días negativos y unidades de 86 400 segundos.
 
 El escritor de `itunesdb.rs` produce:
 
 - **MHOD 50**, preferencias: actualización viva, verificación de reglas, límite, método de orden, casillas y sentido inverso. El registro tiene 0x60 bytes; `checked_only` está en +0x24 y el orden inverso en +0x25.
-- **MHOD 51**, criterios: encabezado `SLst`, número de reglas y coincidencia `all`/`any`; el cuerpo usa big-endian. Los textos se codifican UTF-16 big-endian y los valores numéricos llevan su payload estructurado.
+- **MHOD 51**, criterios: encabezado `SLst`, número de reglas y coincidencia `all`/`any`; el cuerpo usa big-endian. Los textos se codifican en UTF-16 big-endian y los valores numéricos llevan su carga estructurada.
 
-El encabezado exterior MHOD sigue sus propias convenciones de endianess; no se puede escribir todo el registro como una estructura nativa de Rust. `SmartRules` y `SmartValue` separan los valores lógicos de su serialización.
+El encabezado exterior MHOD sigue sus propias convenciones de orden de bytes (*endianness*); no se puede escribir todo el registro como una estructura nativa de Rust. `SmartRules` y `SmartValue` separan los valores lógicos de su serialización.
 
 ### Por qué no escribir con libgpod
 
@@ -113,7 +113,7 @@ Hay dos límites independientes: evitar el recorte de libgpod y representar una 
 
 ## Qué se ha demostrado
 
-Las pruebas de `smart_json.rs` cubren parseo, exportación y rechazo de grupos incompatibles. Las del evaluador usan relojes controlados para límites, fechas, vacíos y selección. SQLite tiene regresiones para listas fijas y migraciones de sus miembros. `device_sync/src/tests/ipod.rs` verifica traducción de comparadores, fechas, casillas y tipo de medio; `ipod/src/itunesdb/tests.rs` inspecciona los registros serializados.
+Las pruebas de `smart_json.rs` cubren lectura, exportación y rechazo de grupos incompatibles. Las del evaluador usan relojes controlados para límites, fechas, vacíos y selección. SQLite tiene regresiones para listas fijas y migraciones de sus miembros. `device_sync/src/tests/ipod.rs` verifica traducción de comparadores, fechas, casillas y tipo de medio; `ipod/src/itunesdb/tests.rs` inspecciona los registros serializados.
 
 Comparar bytes demuestra estructura y semántica codificada en los casos cubiertos. No demuestra que todo firmware muestre, ordene o actualice la lista igual que el evaluador del escritorio. Las validaciones históricas de bases escritas y las comprobaciones físicas pendientes son categorías distintas. No se realizó una nueva escritura en un iPod para redactar este capítulo.
 

@@ -92,6 +92,7 @@ mod sidebar_context;
 mod sleep_monitor;
 mod smart_json_dialog;
 mod smart_playlist_editor;
+mod smart_playlist_names;
 mod statistics;
 mod statistics_charts;
 mod status_bar;
