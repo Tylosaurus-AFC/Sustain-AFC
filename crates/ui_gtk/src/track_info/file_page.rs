@@ -1,30 +1,67 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 AnnoyingTechnology
 
-use std::{fs, path::Path};
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use gtk::prelude::*;
 use sustain_app_runtime::Track;
 use sustain_i18n::gettext;
 
+use crate::{SharedRuntime, track_context_ops::show_path_in_folder};
+
 use super::{
-    form::attach_readonly_field,
+    form::{attach_field_pair, field_label, labelled_by, readonly_value},
     format::{
         format_channels, format_duration_label, format_kind, format_modified, format_optional_unit,
         format_sample_rate, format_size_label,
     },
 };
 
+/// The lines a location can take before it is cut short.
+const LOCATION_LINES: i32 = 4;
+
 pub(super) struct FilePage {
     pub(super) widget: gtk::Box,
+    /// Shows the file in its folder. The dialog shows it in its bottom
+    /// bar while the tab is shown.
+    pub(super) show_in_folder: gtk::Button,
+    shown_path: Rc<RefCell<Option<PathBuf>>>,
 }
 
 impl FilePage {
-    pub(super) fn new(track: &Track, absolute_path: Option<&Path>) -> Self {
+    pub(super) fn new(
+        runtime: &SharedRuntime,
+        track: &Track,
+        absolute_path: Option<&Path>,
+    ) -> Self {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 6);
         widget.add_css_class("track-info-file");
         widget.set_margin_top(10);
-        let page = Self { widget };
+
+        let shown_path: Rc<RefCell<Option<PathBuf>>> = Rc::new(RefCell::new(None));
+        let show_in_folder = gtk::Button::with_label(&gettext("Show in Folder"));
+        show_in_folder.connect_clicked({
+            let runtime = runtime.clone();
+            let shown_path = shown_path.clone();
+            move |button| {
+                let path = shown_path.borrow().clone();
+                if let (Some(path), Some(window)) =
+                    (path, button.root().and_downcast::<gtk::Window>())
+                {
+                    show_path_in_folder(&runtime, &window, &path);
+                }
+            }
+        });
+        let page = Self {
+            widget,
+            show_in_folder,
+            shown_path,
+        };
         page.reload(track, absolute_path);
         page
     }
@@ -34,13 +71,16 @@ impl FilePage {
             self.widget.remove(&child);
         }
         self.widget.append(&build_grid(track, absolute_path));
+        self.show_in_folder.set_sensitive(absolute_path.is_some());
+        self.shown_path
+            .replace(absolute_path.map(Path::to_path_buf));
     }
 }
 
 fn build_grid(track: &Track, absolute_path: Option<&Path>) -> gtk::Grid {
     let grid = gtk::Grid::new();
-    grid.set_row_spacing(4);
-    grid.set_column_spacing(12);
+    grid.set_row_spacing(6);
+    grid.set_column_spacing(10);
     grid.set_hexpand(true);
 
     let file_metadata = absolute_path.and_then(|path| fs::metadata(path).ok());
@@ -57,87 +97,94 @@ fn build_grid(track: &Track, absolute_path: Option<&Path>) -> gtk::Grid {
     } else {
         format_kind(absolute_path)
     };
-    attach_summary_field(&grid, row, &gettext("Kind"), &kind);
-    row += 1;
-    attach_summary_field(
+    attach_field_pair(
         &grid,
         row,
-        &gettext("Duration"),
-        &format_duration_label(track.metadata.duration),
-    );
-    row += 1;
-    attach_summary_field(
-        &grid,
-        row,
-        &gettext("Size"),
-        &format_size_label(
-            file_metadata
-                .as_ref()
-                .map(|metadata| metadata.len())
-                .or(track.file_size_bytes),
+        (&gettext("Kind"), &readonly_value(&kind)),
+        (
+            &gettext("Duration"),
+            &readonly_value(&format_duration_label(track.metadata.duration)),
         ),
     );
     row += 1;
-    attach_summary_field(
+    attach_field_pair(
         &grid,
         row,
-        &gettext("Bit rate"),
-        &format_optional_unit(track.metadata.bitrate_kbps, "kbps"),
-    );
-    row += 1;
-    attach_summary_field(
-        &grid,
-        row,
-        &gettext("Sample rate"),
-        &format_sample_rate(track.metadata.sample_rate_hz),
-    );
-    row += 1;
-    attach_summary_field(
-        &grid,
-        row,
-        &gettext("Channels"),
-        &format_channels(track.metadata.channels),
-    );
-    row += 1;
-    attach_summary_field(
-        &grid,
-        row,
-        &gettext("Date modified"),
-        &format_modified(
-            file_metadata
-                .as_ref()
-                .and_then(|metadata| metadata.modified().ok())
-                .or(track.file_modified_at),
+        (
+            &gettext("Size"),
+            &readonly_value(&format_size_label(
+                file_metadata
+                    .as_ref()
+                    .map(|metadata| metadata.len())
+                    .or(track.file_size_bytes),
+            )),
+        ),
+        (
+            &gettext("Bit rate"),
+            &readonly_value(&format_optional_unit(track.metadata.bitrate_kbps, "kbps")),
         ),
     );
     row += 1;
-    attach_summary_field(
+    attach_field_pair(
         &grid,
         row,
-        &gettext("Play count"),
-        &crate::status_bar::grouped(track.statistics.play_count),
+        (
+            &gettext("Sample rate"),
+            &readonly_value(&format_sample_rate(track.metadata.sample_rate_hz)),
+        ),
+        (
+            &gettext("Channels"),
+            &readonly_value(&format_channels(track.metadata.channels)),
+        ),
     );
     row += 1;
-    let location_text = absolute_path
-        .map(|path| path.display().to_string())
-        .unwrap_or_else(|| String::from("\u{2014}"));
-    attach_summary_field(&grid, row, &gettext("Location"), &location_text);
+    attach_field_pair(
+        &grid,
+        row,
+        (
+            &gettext("Date modified"),
+            &readonly_value(&format_modified(
+                file_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.modified().ok())
+                    .or(track.file_modified_at),
+            )),
+        ),
+        (
+            &gettext("Play count"),
+            &readonly_value(&crate::status_bar::grouped(track.statistics.play_count)),
+        ),
+    );
+    row += 1;
+
+    // A location is far longer than the other values: it takes the lines
+    // it needs under them.
+    let location = location_value(absolute_path);
+    let location_label = field_label(&gettext("Location"));
+    location_label.set_valign(gtk::Align::Start);
+    grid.attach(&location_label, 0, row, 1, 1);
+    grid.attach(&location, 1, row, 3, 1);
+    labelled_by(location.upcast_ref(), &[&location_label]);
 
     grid
 }
 
-// Sustain300e: dos columnas de propiedades, con la ubicacion a todo el ancho.
-fn attach_summary_field(grid: &gtk::Grid, row: i32, label: &str, value: &str) {
-    let field = gtk::Grid::new();
-    field.set_column_spacing(8);
-    field.set_hexpand(true);
-    field.add_css_class("track-info-summary-field");
-    attach_readonly_field(&field, 0, label, value);
-    grid.attach(
-        &field,
-        if row == 8 { 0 } else { row % 2 },
-        row / 2,
-        if row == 8 { 2 } else { 1 },
-        1,
+/// The file's path, wrapped over as many lines as it needs up to
+/// [`LOCATION_LINES`].
+fn location_value(absolute_path: Option<&Path>) -> gtk::Label {
+    let text = absolute_path.map_or_else(
+        || String::from("\u{2014}"),
+        |path| path.display().to_string(),
     );
+    let location = readonly_value(&text);
+    location.set_wrap(true);
+    location.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    location.set_lines(LOCATION_LINES);
+    location.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    // The page gives the label its width: left to its own, a wrapping
+    // label asks for the whole path on one line and widens the dialog.
+    location.set_width_chars(1);
+    location.set_max_width_chars(1);
+    location.set_tooltip_text(Some(&text));
+    location
 }

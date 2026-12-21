@@ -30,7 +30,12 @@ dpkg --validate-version "$version"
 export SUSTAIN_APP_ID="$app_id" SUSTAIN_APP_NAME="$nombre"
 export SUSTAIN_BINARY_NAME="$paquete" SUSTAIN_XDG_NAME="$paquete"
 export SUSTAIN_INSTALLED_LOCALE_DIR="/usr/lib/$paquete/locale"
-cargo build --release --locked -p sustain-app
+# Wrapped integrado (WebKitGTK) solo en el paquete privado; el público abre el Wrapped en el navegador.
+if [[ "$modo" == publico ]]; then
+  cargo build --release --locked -p sustain-app --no-default-features --features optical
+else
+  cargo build --release --locked -p sustain-app
+fi
 # Cada identidad conserva su carpeta de salida.
 salida="${SUSTAIN_DEB_OUTPUT:-/root/deb-${DESTINO:-sustain-build}}/$paquete"
 mkdir -p "$salida"
@@ -48,7 +53,7 @@ install -m644 tools/genius/README.md "$etapa/usr/share/doc/$paquete/genius.md"
 install -m755 "packaging/deb/$paquete-lanzar" "$etapa/usr/bin/$paquete"
 install -m644 "packaging/deb/$app_id.desktop" "$etapa/usr/share/applications/"
 install -m644 "data/icons/$app_id.svg" "$etapa/usr/share/icons/hicolor/scalable/apps/"
-install -m644 data/icons/hicolor/scalable/actions/sustain-statistics-symbolic.svg \
+install -m644 data/icons/hicolor/scalable/actions/sustain300e-statistics-symbolic.svg \
   "$etapa/usr/share/icons/hicolor/scalable/actions/"
 if [[ "$modo" == publico ]]; then
   mkdir -p "$etapa/usr/share/metainfo"
@@ -123,6 +128,8 @@ fi
 chmod 755 "$etapa/DEBIAN/postinst"
 # No se activan servicios, reglas de acceso ni permisos de escritura en público.
 archivo="$salida/${paquete}_${version}_amd64.deb"
+# Sustain300e: una copia de trabajo de Windows trae CRLF; systemd y udev deben recibir LF.
+find "$etapa" -type f \( -name '*.service' -o -name '*.timer' -o -name '*.rules' -o -name '*.svg' \) -exec sed -i 's/\r$//' {} +
 dpkg-deb --root-owner-group -Zxz --build "$etapa" "$archivo"
 (cd "$salida" && sha256sum "$(basename "$archivo")" > "$(basename "$archivo").sha256")
 printf '%s\n' "$archivo"

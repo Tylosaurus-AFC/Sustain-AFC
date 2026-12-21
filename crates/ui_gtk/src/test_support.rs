@@ -108,6 +108,8 @@ fn gtk_thread() -> &'static GtkThread {
                     // Process-global style setup belongs to the one
                     // thread that owns GTK, done once for all jobs.
                     crate::app_css::install_app_css();
+                    let ui = sustain_app_runtime::UiSettings::default();
+                    crate::list_size::apply_list_sizes(ui.song_list_size, ui.sidebar_size);
                     // GTK's own input method, not the desktop's: an
                     // input-method module such as IBus keeps text widgets
                     // alive, which the tests that a closed window is
@@ -280,6 +282,19 @@ pub(crate) fn runtime_with_tracks_and_clock(
         )
         .expect("the runtime takes the store")
         .with_clock(clock);
+    std::rc::Rc::new(std::cell::RefCell::new(runtime))
+}
+
+/// Sustain300e: runtime de pruebas sobre un `SqliteLibraryStore` ya poblado.
+pub(crate) fn runtime_with_store(
+    store: sustain_library_store::SqliteLibraryStore,
+) -> crate::SharedRuntime {
+    let runtime = sustain_app_runtime::ApplicationRuntime::new()
+        .with_library_services(
+            std::sync::Arc::new(store),
+            std::sync::Arc::new(TestFiles { cover: None }),
+        )
+        .expect("the runtime takes the store");
     std::rc::Rc::new(std::cell::RefCell::new(runtime))
 }
 

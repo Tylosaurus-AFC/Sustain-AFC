@@ -28,7 +28,7 @@ use sustain_domain::{
     SmartPlaylistLimitSelection, SmartPlaylistMatchKind, SmartPlaylistRule, SmartPlaylistRuleSet,
     SmartPlaylistTextField, SmartPlaylistTextOperator, Track, TrackId, TrackLocation,
     TrackMetadata, TrackRelativePath, UiSettings, UiSidebarSelection, UiWindowSize, UserSettings,
-    VolumePercent,
+    ViewAs, VolumePercent,
 };
 use sustain_library_store::{
     AcousticFeatures, AnalysisCapabilities, AnalysisContext, AnalysisDue, AnalyzerVersions,
@@ -4676,9 +4676,12 @@ fn runtime_saves_ui_settings_with_settings_store() {
         device_sync_options: Default::default(),
         cover_flow_height: Some(380),
         search_text: "jazz".to_owned(),
-        sidebar_selection: UiSidebarSelection::Albums,
+        sidebar_selection: UiSidebarSelection::Music,
+        music_view_as: ViewAs::CoverFlow,
+        playlists_view_as: ViewAs::Albums,
         sidebar_collapsed: true,
         sidebar_width: Some(212),
+        artist_list_width: Some(280),
         column_browser_visible: true,
         column_browser_height: Some(180),
         genius_sidebar_visible: true,
@@ -4686,7 +4689,13 @@ fn runtime_saves_ui_settings_with_settings_store() {
         playlists_section_collapsed: false,
         sidebar_show_duplicates: false,
         sidebar_show_statistics: true,
+        sidebar_show_counts: true,
+        status_bar_visible: true,
+        sidebar_show_history: true,
         now_playing_waveform: true,
+        appearance: crate::Appearance::Light,
+        song_list_size: crate::ListSize::Medium,
+        sidebar_size: crate::ListSize::Large,
         window_size: Some(UiWindowSize {
             width: 1280,
             height: 800,
@@ -5478,6 +5487,92 @@ fn play_queue_track_starts_upcoming_entry_without_rebuilding_the_queue() {
 }
 
 #[test]
+fn play_list_starts_the_first_track_in_order_with_shuffle_off() {
+    let root = unique_test_directory();
+    let mut runtime = three_track_playback_runtime(&root);
+    assert_eq!(
+        runtime.handle_command(ApplicationCommand::Playback(
+            PlaybackCommand::SetShuffleMode(ShuffleMode::Smart)
+        )),
+        Ok(())
+    );
+
+    assert_eq!(
+        runtime.handle_command(ApplicationCommand::Playback(PlaybackCommand::PlayList {
+            queue: PlaybackQueueRequest {
+                source: PlaybackQueueSource::Album,
+                ordered_track_ids: vec![track_id(3), track_id(1), track_id(2)],
+            },
+            shuffle: false,
+        })),
+        Ok(())
+    );
+
+    assert_eq!(runtime.playback_options().shuffle_mode, ShuffleMode::Off);
+    assert_eq!(runtime.playback_state().playable(), Some(playable(3)));
+    assert_eq!(
+        runtime
+            .playback_queue_upcoming_preview(10)
+            .iter()
+            .map(|entry| entry.track_id())
+            .collect::<Vec<_>>(),
+        &[playable(1), playable(2)]
+    );
+
+    std::fs::remove_dir_all(root).expect("remove test library");
+}
+
+#[test]
+fn play_list_shuffled_starts_anywhere_in_the_list_with_pure_shuffle() {
+    let root = unique_test_directory();
+    let mut runtime = three_track_playback_runtime(&root);
+    let list = vec![track_id(1), track_id(2), track_id(3)];
+
+    assert_eq!(
+        runtime.handle_command(ApplicationCommand::Playback(PlaybackCommand::PlayList {
+            queue: PlaybackQueueRequest {
+                source: PlaybackQueueSource::Album,
+                ordered_track_ids: list.clone(),
+            },
+            shuffle: true,
+        })),
+        Ok(())
+    );
+
+    assert_eq!(runtime.playback_options().shuffle_mode, ShuffleMode::Pure);
+    let Some(sustain_domain::PlayableId::Library(started)) = runtime.playback_state().playable()
+    else {
+        panic!("a shuffled list starts playing");
+    };
+    assert!(list.contains(&started));
+    assert_eq!(runtime.playback_queue_upcoming_preview(10).len(), 2);
+
+    std::fs::remove_dir_all(root).expect("remove test library");
+}
+
+#[test]
+fn play_list_without_a_playable_track_changes_nothing() {
+    let root = unique_test_directory();
+    let mut runtime = three_track_playback_runtime(&root);
+
+    assert_eq!(
+        runtime.handle_command(ApplicationCommand::Playback(PlaybackCommand::PlayList {
+            queue: PlaybackQueueRequest {
+                source: PlaybackQueueSource::Album,
+                ordered_track_ids: vec![track_id(99)],
+            },
+            shuffle: true,
+        })),
+        Ok(())
+    );
+
+    assert_eq!(runtime.playback_options().shuffle_mode, ShuffleMode::Off);
+    assert_eq!(runtime.playback_state(), PlaybackState::Stopped);
+
+    std::fs::remove_dir_all(root).expect("remove test library");
+}
+
+#[test]
 fn repopulate_queue_preserves_curated_up_next_before_widened_continuation() {
     let root = unique_test_directory();
     let mut runtime = three_track_playback_runtime(&root);
@@ -6042,6 +6137,45 @@ fn a_fetched_cover_is_not_applied_over_artwork_set_since_the_fetch_began() {
         }),
         Ok(())
     );
+    std::fs::remove_dir_all(root).expect("remove test library");
+}
+
+#[test]
+fn setting_or_clearing_artwork_updates_the_held_track() {
+    let root = unique_test_directory();
+    std::fs::create_dir_all(&root).expect("create test library");
+    std::fs::write(root.join("track.flac"), b"not real audio").expect("write fake track");
+    let track_id = track_id(1);
+    let store = Arc::new(SqliteLibraryStore::open_in_memory().expect("in-memory SQLite store"));
+    assert_eq!(store.save_track(test_track(track_id, "track.flac")), Ok(()));
+    let mut runtime = ApplicationRuntime::with_settings_store(Box::new(TestSettingsStore::new(
+        UserSettings::with_library_path(Some(root.clone())),
+    )))
+    .expect("load settings")
+    .with_library_services(store, Arc::new(RecordingMetadataService::new(false)))
+    .expect("library services initialize");
+    let has_embedded_artwork =
+        |runtime: &ApplicationRuntime| runtime.library_tracks()[0].has_embedded_artwork;
+
+    assert_eq!(
+        runtime.handle_command(ApplicationCommand::SetArtwork {
+            track_id,
+            artwork: Some(crate::test_artwork::valid_artwork()),
+        }),
+        Ok(())
+    );
+    assert_eq!(has_embedded_artwork(&runtime), Some(true));
+
+    // Song Info reopened after Remove Artwork reads this (#472).
+    assert_eq!(
+        runtime.handle_command(ApplicationCommand::SetArtwork {
+            track_id,
+            artwork: None,
+        }),
+        Ok(())
+    );
+    assert_eq!(has_embedded_artwork(&runtime), Some(false));
+
     std::fs::remove_dir_all(root).expect("remove test library");
 }
 
@@ -7515,6 +7649,55 @@ fn runtime_creates_renames_and_deletes_playlist_folders() {
 }
 
 #[test]
+fn a_list_keeps_the_picture_chosen_for_it_until_it_returns_to_album_artwork() {
+    let store = Arc::new(library_without_starter_set());
+    let mut runtime = ApplicationRuntime::new()
+        .with_library_services(store, Arc::new(TestMetadataService))
+        .expect("library services initialize");
+    assert_eq!(
+        runtime.handle_command(ApplicationCommand::CreatePlaylistFolder {
+            name: "Mixes".to_owned(),
+            parent_folder_id: None,
+        }),
+        Ok(())
+    );
+    let item = PlaylistItem::Folder(folder_id(1));
+    let picture = crate::test_artwork::valid_artwork();
+
+    assert_eq!(runtime.playlist_item_picture(item), Ok(None));
+    assert_eq!(
+        runtime.handle_command(ApplicationCommand::SetPlaylistItemPicture {
+            item,
+            picture: Some(picture.clone()),
+        }),
+        Ok(())
+    );
+    assert_eq!(runtime.playlist_item_picture(item), Ok(Some(picture)));
+    assert_eq!(
+        runtime.handle_command(ApplicationCommand::SetPlaylistItemPicture {
+            item,
+            picture: Some(b"not an image".to_vec()),
+        }),
+        Err(ApplicationRuntimeError::ArtworkRejected)
+    );
+    assert_eq!(
+        runtime.handle_command(ApplicationCommand::SetPlaylistItemPicture {
+            item: PlaylistItem::Folder(folder_id(2)),
+            picture: None,
+        }),
+        Err(ApplicationRuntimeError::PlaylistFolderNotFound)
+    );
+    assert_eq!(
+        runtime.handle_command(ApplicationCommand::SetPlaylistItemPicture {
+            item,
+            picture: None,
+        }),
+        Ok(())
+    );
+    assert_eq!(runtime.playlist_item_picture(item), Ok(None));
+}
+
+#[test]
 fn runtime_rejects_blank_playlist_folder_names() {
     let store = Arc::new(SqliteLibraryStore::open_in_memory().expect("in-memory SQLite store"));
     let mut runtime = ApplicationRuntime::new()
@@ -7587,6 +7770,84 @@ fn deleting_a_folder_cascades_and_reloads_runtime_state() {
     assert!(runtime.playlist_folders().is_empty());
     assert!(runtime.playlists().is_empty());
     assert!(runtime.smart_playlists().is_empty());
+}
+
+#[test]
+fn a_folder_lists_its_nested_lists_in_sidebar_order_each_track_once() {
+    let store = Arc::new(library_without_starter_set());
+    for id in 1..=5 {
+        let mut track = test_track(track_id(id), &format!("{id}.flac"));
+        if id == 3 {
+            track.metadata.artist = Some("Portishead".to_owned());
+        }
+        store.save_track(track).expect("save track");
+    }
+    let mut runtime = ApplicationRuntime::new()
+        .with_library_services(store, Arc::new(TestMetadataService))
+        .expect("library services initialize");
+    let mut run = |command| runtime.handle_command(command).expect("command succeeds");
+    run(ApplicationCommand::CreatePlaylistFolder {
+        name: "Mixes".to_owned(),
+        parent_folder_id: None,
+    });
+    run(ApplicationCommand::CreatePlaylist {
+        name: "First".to_owned(),
+        parent_folder_id: Some(folder_id(1)),
+    });
+    run(ApplicationCommand::AddTracksToPlaylist {
+        playlist_id: playlist_id(1),
+        track_ids: vec![track_id(2), track_id(1)],
+    });
+    run(ApplicationCommand::CreatePlaylistFolder {
+        name: "Inner".to_owned(),
+        parent_folder_id: Some(folder_id(1)),
+    });
+    run(ApplicationCommand::CreateSmartPlaylist {
+        name: "Portishead".to_owned(),
+        parent_folder_id: Some(folder_id(2)),
+        rules: test_rule_set(),
+    });
+    run(ApplicationCommand::CreatePlaylist {
+        name: "Second".to_owned(),
+        parent_folder_id: Some(folder_id(2)),
+    });
+    run(ApplicationCommand::AddTracksToPlaylist {
+        playlist_id: playlist_id(2),
+        track_ids: vec![track_id(1), track_id(4)],
+    });
+
+    assert_eq!(
+        runtime.playlist_item_track_ids(PlaylistItem::Folder(folder_id(1))),
+        Some(vec![track_id(2), track_id(1), track_id(3), track_id(4)])
+    );
+    assert_eq!(
+        runtime.playlist_item_track_ids(PlaylistItem::Folder(folder_id(2))),
+        Some(vec![track_id(3), track_id(1), track_id(4)])
+    );
+    assert_eq!(
+        runtime.playlist_item_track_ids(PlaylistItem::Folder(folder_id(9))),
+        None
+    );
+    // Each sidebar count is the length of the list its view shows.
+    let counts = runtime.playlist_item_track_counts();
+    assert_eq!(counts.len(), 5);
+    for (item, count) in counts {
+        assert_eq!(
+            Some(count),
+            runtime.playlist_item_track_ids(item).map(|ids| ids.len()),
+            "{item:?}"
+        );
+    }
+    assert_eq!(
+        runtime
+            .playlist_folder_track_verdicts(folder_id(1), &[track_id(4), track_id(3), track_id(5)])
+            .statuses,
+        [
+            SmartPlaylistTrackStatus::Included,
+            SmartPlaylistTrackStatus::Included,
+            SmartPlaylistTrackStatus::Excluded,
+        ]
+    );
 }
 
 #[test]
@@ -10744,6 +11005,18 @@ impl LibraryStore for CallCountingLibraryStore {
 
     fn delete_smart_playlist(&self, smart_playlist_id: SmartPlaylistId) -> StoreResult<()> {
         self.inner.delete_smart_playlist(smart_playlist_id)
+    }
+
+    fn playlist_item_picture(&self, item: PlaylistItem) -> StoreResult<Option<Vec<u8>>> {
+        self.inner.playlist_item_picture(item)
+    }
+
+    fn set_playlist_item_picture(
+        &self,
+        item: PlaylistItem,
+        picture: Option<&[u8]>,
+    ) -> StoreResult<()> {
+        self.inner.set_playlist_item_picture(item, picture)
     }
 
     fn load_track_column_layout(

@@ -40,17 +40,3 @@ def write_json(path, value):
 def open_database(path):
     # El URI escapado admite espacios, # y ? sin cambiar el archivo abierto.
     return sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)
-
-
-def api_key():
-    key = os.environ.get('LASTFM_API_KEY', '').strip()
-    if not key:
-        try:
-            credentials = Path(os.environ.get('SUSTAIN_GENIUS_CREDENTIALS_FILE') or CONFIG_DIR / 'lastfm.json')
-            with credentials.open(encoding='utf-8') as stream:
-                key = json.load(stream).get('api_key', '').strip()
-        except (OSError, ValueError, AttributeError):
-            pass
-    if not key:
-        raise SystemExit('Configure Last.fm en la app o LASTFM_API_KEY; puede usar --offline sin credenciales.')
-    return key

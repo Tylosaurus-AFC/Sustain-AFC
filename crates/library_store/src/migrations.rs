@@ -13,20 +13,21 @@ use sustain_domain::{MusicalKey, TrackMetadata};
 use crate::{
     StoreError, StoreResult,
     schema::{
-        ADD_SYNC_DEVICE_ARTISTS_SQL, ADD_SYNC_MANIFEST_ANLZ_SQL, ADD_SYNC_PIONEER_EXPORT_SQL,
-        ADD_SYNC_PLAYLIST_FILES_SQL, ADD_TRACK_BEAT_GRID_SQL, ADD_TRACK_BIT_DEPTH_SQL,
-        ADD_TRACK_BPM_SET_BY_USER_SQL, ADD_TRACK_COLUMN_SORT_SQL, ADD_TRACK_KEY_ORIGIN_SQL,
-        BACKFILL_GENERATED_SORT_FIELDS_SQL, INDEX_PLAYLIST_ENTRIES_BY_TRACK_SQL,
-        MOVE_WAVEFORMS_TO_CACHE_SQL, NORMALIZE_EMPTY_TRACK_METADATA_SQL,
-        RECORD_CHECKED_LIBRARY_ROOT_SQL, RECORD_TAG_MIRROR_FIELDS_SQL,
-        RENAME_SYNC_CATALOGUE_RECORD_SQL, RETRY_EMPTY_CONTAINER_ANALYSIS_ATTEMPTS_SQL,
-        RETRY_EMPTY_FLAC_ANALYSIS_ATTEMPTS_SQL, RETRY_HIGH_RATE_MP4_ANALYSIS_ATTEMPTS_SQL,
-        SCHEMA_SQL, STORE_BPM_IN_HUNDREDTHS_SQL, STORE_SMART_PLAYLIST_RULE_DATES_AS_DAYS_SQL,
-        VERSION_ANALYSIS_PER_CAPABILITY_SQL, VERSION_ONLINE_ATTEMPTS_PER_CAPABILITY_SQL,
+        ADD_PLAYLIST_ITEM_PICTURES_SQL, ADD_SYNC_DEVICE_ARTISTS_SQL, ADD_SYNC_MANIFEST_ANLZ_SQL,
+        ADD_SYNC_PIONEER_EXPORT_SQL, ADD_SYNC_PLAYLIST_FILES_SQL, ADD_TRACK_BEAT_GRID_SQL,
+        ADD_TRACK_BIT_DEPTH_SQL, ADD_TRACK_BPM_SET_BY_USER_SQL, ADD_TRACK_COLUMN_SORT_SQL,
+        ADD_TRACK_KEY_ORIGIN_SQL, BACKFILL_GENERATED_SORT_FIELDS_SQL,
+        INDEX_PLAYLIST_ENTRIES_BY_TRACK_SQL, MOVE_WAVEFORMS_TO_CACHE_SQL,
+        NORMALIZE_EMPTY_TRACK_METADATA_SQL, RECORD_CHECKED_LIBRARY_ROOT_SQL,
+        RECORD_TAG_MIRROR_FIELDS_SQL, RENAME_SYNC_CATALOGUE_RECORD_SQL,
+        RETRY_EMPTY_CONTAINER_ANALYSIS_ATTEMPTS_SQL, RETRY_EMPTY_FLAC_ANALYSIS_ATTEMPTS_SQL,
+        RETRY_HIGH_RATE_MP4_ANALYSIS_ATTEMPTS_SQL, SCHEMA_SQL, STORE_BPM_IN_HUNDREDTHS_SQL,
+        STORE_SMART_PLAYLIST_RULE_DATES_AS_DAYS_SQL, VERSION_ANALYSIS_PER_CAPABILITY_SQL,
+        VERSION_ONLINE_ATTEMPTS_PER_CAPABILITY_SQL,
     },
 };
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 46;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 49;
 
 #[derive(Clone, Copy)]
 struct Migration {
@@ -318,6 +319,28 @@ const MIGRATIONS: &[Migration] = &[
         description: "Sustain300e: tipo de medio nota de voz en song_options",
         step: MigrationStep::Sql(
             "CREATE TABLE song_options_new (track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE, start_ms INTEGER CHECK(start_ms >= 0), stop_ms INTEGER CHECK(stop_ms > COALESCE(start_ms,0)), remember_position INTEGER NOT NULL DEFAULT 0 CHECK(remember_position IN (0,1)), skip_shuffle INTEGER NOT NULL DEFAULT 0 CHECK(skip_shuffle IN (0,1)), gapless_album INTEGER NOT NULL DEFAULT 0 CHECK(gapless_album IN (0,1)), volume_percent INTEGER NOT NULL DEFAULT 0 CHECK(volume_percent BETWEEN -100 AND 100), bookmark_ms INTEGER NOT NULL DEFAULT 0 CHECK(bookmark_ms >= 0), audiobook INTEGER NOT NULL DEFAULT 0 CHECK(audiobook IN (0,1)), media_type TEXT NOT NULL DEFAULT 'music' CHECK(media_type IN ('music','music_video','movie','tv_show','home_video','voice_memo')), tv_show TEXT, season_number INTEGER CHECK(season_number >= 0), episode_number INTEGER CHECK(episode_number >= 0)); INSERT INTO song_options_new (track_id,start_ms,stop_ms,remember_position,skip_shuffle,gapless_album,volume_percent,bookmark_ms,audiobook,media_type,tv_show,season_number,episode_number) SELECT track_id,start_ms,stop_ms,remember_position,skip_shuffle,gapless_album,volume_percent,bookmark_ms,audiobook,media_type,tv_show,season_number,episode_number FROM song_options; DROP TABLE song_options; ALTER TABLE song_options_new RENAME TO song_options;",
+        ),
+    },
+    // Sustain300e: marca de ocultación para la vista Historial sobre play_events (sin borrar eventos).
+    Migration {
+        version: 47,
+        description: "Sustain300e: columna cleared en play_events para limpiar vista Historial",
+        step: MigrationStep::Sql(
+            "ALTER TABLE play_events ADD COLUMN cleared INTEGER NOT NULL DEFAULT 0;",
+        ),
+    },
+    // Sustain300e: portado del original (80ee6a58, migración 29 -> v48).
+    Migration {
+        version: 48,
+        description: "keep the picture a user chose for a playlist, smart playlist or folder",
+        step: MigrationStep::Sql(ADD_PLAYLIST_ITEM_PICTURES_SQL),
+    },
+    // Sustain300e: cola aditiva e independiente para envíos directos a Koito.
+    Migration {
+        version: 49,
+        description: "Sustain300e: tabla koito_outbox para envios directos a Koito",
+        step: MigrationStep::Sql(
+            "CREATE TABLE IF NOT EXISTS koito_outbox (event_id INTEGER PRIMARY KEY REFERENCES play_events(id) ON DELETE CASCADE, sent_count INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','sent','skipped','rejected')), sent_at INTEGER); CREATE INDEX IF NOT EXISTS idx_koito_outbox_state ON koito_outbox(state);",
         ),
     },
 ];
@@ -641,12 +664,14 @@ mod tests {
     const EXPECTED_TABLES: &[&str] = &[
         "album_ratings",
         "checked_library_root",
+        "koito_outbox",
         "lastfm_handover_tracks",
         "lastfm_legacy_import",
         "lastfm_legacy_queue",
         "play_events",
         "playlist_entries",
         "playlist_folders",
+        "playlist_item_pictures",
         "playlists",
         "podcast_device_policy",
         "podcast_episodes",
@@ -2723,6 +2748,38 @@ WHERE track_id IN (SELECT id FROM tracks WHERE musical_key IS NOT NULL);
     }
 
     #[test]
+    fn upgrade_from_v47_keeps_every_list_and_gives_none_a_picture() {
+        let connection = Connection::open_in_memory().expect("connection");
+        apply_pending_from_registry(&connection, &MIGRATIONS[..47]).expect("schema version 47");
+        connection
+            .execute_batch(
+                "INSERT INTO playlist_folders (id, name, position) VALUES (1, 'Moods', 0);
+                 INSERT INTO playlists (id, name, parent_folder_id, position)
+                 VALUES (2, 'Calm', 1, 0);",
+            )
+            .expect("seed a folder and a playlist");
+
+        apply_pending(&connection).expect("upgrade");
+
+        let lists: i64 = connection
+            .query_row(
+                "SELECT (SELECT count(*) FROM playlist_folders)
+                      + (SELECT count(*) FROM playlists)",
+                [],
+                |row| row.get(0),
+            )
+            .expect("lists");
+        assert_eq!(lists, 2);
+        let pictures: i64 = connection
+            .query_row("SELECT count(*) FROM playlist_item_pictures", [], |row| {
+                row.get(0)
+            })
+            .expect("pictures");
+        assert_eq!(pictures, 0);
+        assert_eq!(schema_text(&connection), fresh_schema_text());
+    }
+
+    #[test]
     fn only_pending_migrations_are_applied() {
         let connection = Connection::open_in_memory().expect("connection");
         connection
@@ -2822,6 +2879,9 @@ WHERE track_id IN (SELECT id FROM tracks WHERE musical_key IS NOT NULL);
         0xfc9c9b31d8fee0e2,
         0xb62482046d9d20a1,
         0x6680bf6dff0f9b8c,
+        0xe4abbccf6e4a9f31,
+        0xf3c612c1b464fd3e,
+        0xaaa6f6be85b0d1ec,
     ];
 
     fn migration_fingerprint(migration: &Migration) -> u64 {

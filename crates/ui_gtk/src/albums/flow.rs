@@ -22,6 +22,7 @@ struct FlowData {
     playback: PlaybackChangedCallback,
     locate: LocateMissingTrackCallback,
     playing: Rc<Cell<Option<TrackId>>>,
+    flow_toggle: gtk::ToggleButton,
 }
 
 mod imp {
@@ -358,6 +359,17 @@ impl CoverFlow {
                 }
             }
         });
+        let selector = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        selector.add_css_class("linked");
+        selector.set_halign(gtk::Align::Center);
+        // Sustain300e: el selector principal vive ahora en la barra de estado (View As)
+        // para no robar altura en 1366x768.
+        selector.set_visible(false);
+        let grid = gtk::ToggleButton::with_label(&gettext("Grid"));
+        let flow = gtk::ToggleButton::with_label(&gettext("Cover Flow"));
+        flow.set_group(Some(&grid));
+        selector.append(&grid);
+        selector.append(&flow);
         *obj.imp().data.borrow_mut() = Some(FlowData {
             albums: view.albums.clone(),
             loader: view.artwork_loader.clone(),
@@ -372,19 +384,12 @@ impl CoverFlow {
             playback: view.playback_changed.clone(),
             locate: view.locate_missing_track.clone(),
             playing: view.playing_track_id.clone(),
+            flow_toggle: flow.clone(),
         });
-        let selector = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        selector.add_css_class("linked");
-        selector.set_halign(gtk::Align::Center);
-        let grid = gtk::ToggleButton::with_label(&gettext("Grid"));
-        let flow = gtk::ToggleButton::with_label(&gettext("Cover Flow"));
-        flow.set_group(Some(&grid));
-        selector.append(&grid);
-        selector.append(&flow);
         view.root.append(&selector);
         view.root.append(&view.scroller);
         view.root.append(&panel);
-        let enabled = view.runtime.borrow().settings().ui.albums_cover_flow;
+        let enabled = view.cover_flow_enabled.get();
         flow.set_active(enabled);
         grid.set_active(!enabled);
         panel.set_visible(enabled);
@@ -394,6 +399,7 @@ impl CoverFlow {
         let weak_grid = view.scroller.downgrade();
         let runtime = view.runtime.clone();
         let controller = view.command_controller.clone();
+        let is_library = view.source == AlbumsSource::Library;
         flow.connect_toggled(move |button| {
             let enabled = button.is_active();
             if let Some(panel) = weak_panel.upgrade() {
@@ -410,16 +416,28 @@ impl CoverFlow {
                     obj.imp().animation.borrow_mut().take();
                 }
             }
-            let mut settings = runtime.borrow().settings().ui.clone();
-            settings.albums_cover_flow = enabled;
-            let result = runtime.borrow_mut().save_ui_settings(settings);
-            if let Err(error) = result {
-                controller.report_command_error(&error);
+            if is_library {
+                let mut settings = runtime.borrow().settings().ui.clone();
+                if settings.albums_cover_flow != enabled {
+                    settings.albums_cover_flow = enabled;
+                    let result = runtime.borrow_mut().save_ui_settings(settings);
+                    if let Err(error) = result {
+                        controller.report_command_error(&error);
+                    }
+                }
             }
         });
         obj.connect_map(|obj| obj.load_visible());
         obj.install_input();
         obj
+    }
+
+    pub(super) fn set_enabled(&self, enabled: bool) {
+        if let Some(data) = self.imp().data.borrow().as_ref()
+            && data.flow_toggle.is_active() != enabled
+        {
+            data.flow_toggle.set_active(enabled);
+        }
     }
 
     pub(super) fn refresh(&self) {

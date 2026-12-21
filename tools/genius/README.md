@@ -31,8 +31,7 @@ que siempre obtiene estos campos directamente de SQLite.
 |---|---|---|
 | `genius_actualizar.sh` | `genius_actualizar.py` | Argumentos/entorno → proceso Python |
 | `genius_actualizar.py` | Los dos recolectores, `genius_datos.py`, `genius_exportar.py`, `genius_config.py` | SQLite y caché → respaldos, log, JSON y grafo local |
-| `genius_lastfm.py` | `genius_config.py`, biblioteca estándar | `tracks` y API → `lastfm-similares.json`: artistas, canciones, tags de artista |
-| `genius_lastfm2.py` | `genius_lastfm.py`, `genius_config.py` | `tracks` y API → misma caché: identidad completa y tags de canción |
+| `genius_deezer.py` | `genius_config.py`, biblioteca estándar | `tracks` y Deezer (sin clave) → `lastfm-similares.json`: artistas parecidos que falten |
 | `genius_datos.py` | `genius_motor2.py`, `genius_motor_v1.py` | SQLite y caché → `genius-datos.json`; opcionalmente referencias Python |
 | `genius_motor2.py` | `genius_motor_v1.py`, funciones Paso A de `genius_datos.py` | Identidad, tags, metadatos y acústica → puntuaciones y candidatas |
 | `genius_motor_v1.py` | `genius_config.py`, biblioteca estándar | `tracks LEFT JOIN track_acoustics` y caché → metadatos y vectores normalizados |
@@ -61,14 +60,11 @@ cuando no hay una raíz nueva explícita. La app pasa la biblioteca realmente
 abierta, identidad, caché y ruta exacta de credenciales
 (`SUSTAIN_GENIUS_CREDENTIALS_FILE`), también con `--local-scope` y `--database`.
 
-La red es opcional. Los recolectores usan solamente `api_key` del `lastfm.json`
-de la app o `LASTFM_API_KEY` del usuario. No necesitan contraseña, sesión ni
-`shared_secret`, y no hacen scrobbling. Consultan por HTTPS
-`https://ws.audioscrobbler.com/2.0/`: `artist.getSimilar`, `artist.getTopTags`,
-`track.getSimilar`, `artist.getInfo` y `track.getTopTags`. **Envían nombres de
-artistas y títulos**. No envían audio ni rutas. Si faltan credenciales o falla la
-red se continúa con la caché. `--offline` o `GENIUS_SIN_RED=1` omiten ambos
-recolectores: el cálculo y la reproducción posteriores son locales.
+La red es opcional. `genius_deezer.py` consulta por HTTPS `https://api.deezer.com`
+(búsqueda de artista y artistas relacionados), sin clave ni cuenta. **Envía solo
+nombres de artistas**. No envía audio, títulos ni rutas. Si falla la red se continúa
+con la caché; `--offline` o `GENIUS_SIN_RED=1` omiten la consulta. Last.fm no se
+consulta: desde diciembre de 2026 exige Pro para leer y queda solo para scrobble.
 
 La ejecución mantiene un candado exclusivo, baja prioridad cuando la inicia la
 app, un hilo numérico y pausas cooperativas (`GENIUS_PAUSA_ARCHIVO`). Guarda

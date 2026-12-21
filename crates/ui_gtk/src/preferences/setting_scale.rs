@@ -22,6 +22,18 @@ pub(super) fn connect_setting_scale(scale: &gtk::Scale, apply: impl Fn(f64) -> f
     });
 }
 
+/// Sustain300e: desplazar la página sobre un control no debe cambiar su valor.
+pub(super) fn leave_scroll_to_the_page(scale: &gtk::Scale) {
+    let controllers = scale.observe_controllers();
+    let scrolls: Vec<_> = (0..controllers.n_items())
+        .filter_map(|index| controllers.item(index))
+        .filter_map(|item| item.downcast::<gtk::EventControllerScroll>().ok())
+        .collect();
+    for controller in scrolls {
+        scale.remove_controller(&controller);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -29,7 +41,21 @@ mod tests {
 
     use gtk::prelude::*;
 
-    use super::connect_setting_scale;
+    use super::{connect_setting_scale, leave_scroll_to_the_page};
+
+    #[test]
+    fn scrolling_over_a_slider_is_left_to_the_page() {
+        crate::test_support::with_gtk(|| {
+            let scale = three_stop_scale();
+            leave_scroll_to_the_page(&scale);
+            let controllers = scale.observe_controllers();
+            assert!((0..controllers.n_items()).all(|index| {
+                controllers
+                    .item(index)
+                    .is_none_or(|item| !item.is::<gtk::EventControllerScroll>())
+            }));
+        });
+    }
 
     fn three_stop_scale() -> gtk::Scale {
         let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 2.0, 1.0);

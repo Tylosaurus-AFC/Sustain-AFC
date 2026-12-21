@@ -25,8 +25,10 @@ mod accent;
 mod album_rating;
 mod albums;
 mod app_css;
+mod appearance;
 mod artwork_color;
 mod artwork_loader;
+mod artwork_picker;
 mod backdrop_blur;
 mod bottom_controls;
 mod cast_output;
@@ -51,6 +53,7 @@ mod genius_dialog;
 mod genius_mixes_dialog;
 mod genius_sidebar;
 mod genius_updater;
+mod history;
 mod import_failures_dialog;
 mod incoming_dialog;
 mod ipod_card;
@@ -60,6 +63,7 @@ mod library_consolidation;
 mod library_exchange;
 mod library_import;
 mod library_picker;
+mod list_size;
 mod startup_maintenance;
 mod visualizer;
 pub use library_picker::choose_library_at_startup;
@@ -67,12 +71,14 @@ mod audiobooks;
 mod create_version;
 mod library_scan;
 mod library_view_update;
+mod list_playback;
 mod local_time_zone_monitor;
 mod main_window;
 mod metadata_diff;
 mod missing_track;
 mod now_playing;
 mod playlists_header;
+mod playlists_page;
 mod podcasts;
 mod preferences;
 mod primary_window;
@@ -103,8 +109,9 @@ mod track_table;
 mod util;
 mod verified_duplicates;
 mod videos;
+mod view_as;
 mod wall_clock_alarm;
-mod window_chrome;
+mod wrapped_view;
 mod youtube_audio_replacement;
 mod youtube_music;
 
@@ -118,7 +125,7 @@ const MEDIA_ICON_SIZE: i32 = 32;
 const TITLEBAR_GAP: i32 = TITLEBAR_HEIGHT / 2;
 /// How narrow the top bar's blank spaces get in a narrow window.
 const TITLEBAR_MIN_GAP: i32 = 12;
-const NOW_PLAYING_ICON_SIZE: i32 = 16;
+const NOW_PLAYING_ICON_SIZE: i32 = 21;
 const NOW_PLAYING_SIDE_WIDTH: i32 = 58;
 const NOW_PLAYING_WIDTH: i32 = 600;
 /// How narrow the now-playing area gets in a narrow window.
@@ -128,8 +135,6 @@ const PREFERENCES_WIDTH: i32 = 720;
 const SMART_PLAYLIST_EDITOR_WIDTH: i32 = 620;
 // Sustain300e: 240 (antes 360): crece con las reglas; vacío se veía hueco.
 const SMART_PLAYLIST_EDITOR_HEIGHT: i32 = 240;
-const RESIZE_CORNER_SIZE: i32 = 18;
-const RESIZE_EDGE_THICKNESS: i32 = 6;
 // Sustain300e: 240 en 1366 px (los nombres largos necesitan espacio).
 const SIDEBAR_DEFAULT_WIDTH: i32 = 240;
 // Sustain300e: con 150 px el contenido (expulsar, nombres) se recortaba por la izquierda.
@@ -139,7 +144,6 @@ const VOLUME_WIDTH: i32 = 192;
 /// How narrow the volume slider gets in a narrow window.
 const VOLUME_MIN_WIDTH: i32 = VOLUME_WIDTH / 2;
 const VOLUME_MAGNET_THRESHOLD: f64 = 0.90;
-const WINDOW_SHADOW_MARGIN: i32 = 24;
 /// Fixed reverse-DNS id of the installed `.desktop` entry / icon theme name.
 ///
 /// This is the value used when **looking up the application's icon** (window
@@ -159,6 +163,7 @@ const PLAYLISTS_VIEW: &str = "playlists";
 const DEVICES_VIEW: &str = "devices";
 const CD_IMPORT_VIEW: &str = "cd-import";
 const DUPLICATES_VIEW: &str = "duplicates";
+const HISTORY_VIEW: &str = "history";
 const ITUNES_DJ_VIEW: &str = "itunes-dj";
 /// Style class for a view's main `ScrolledWindow`: the status bar floats
 /// over the bottom of the content (#316), and `app.css` ends the scrolled
@@ -249,28 +254,28 @@ pub fn run(
     }
     sustain_profiler::profile_mark!(run_profile, "metadata writer started");
 
-    // Start the artwork fetcher and install its result sink. The
+    // Start the candidate fetcher and install its result sink. The
     // fetcher only runs when a remote metadata service was installed
     // by the app entry; otherwise this is a no-op and any
-    // `FetchArtwork` command returns `ArtworkFetchingUnavailable` at
+    // `FetchArtwork` command returns `OnlineRetrievalUnavailable` at
     // dispatch time. The matching receiver is wired into the main
     // window below so successful fetches drive a `SetArtwork`
     // follow-up on the GTK main thread.
     let (fetch_result_tx, fetch_result_rx) =
         async_channel::unbounded::<sustain_app_runtime::ArtworkFetchResult>();
     runtime.set_artwork_fetch_result_sink(fetch_result_tx);
-    sustain_profiler::profile_mark!(run_profile, "artwork fetcher start requested");
-    if let Err(error) = runtime.start_artwork_fetcher() {
+    sustain_profiler::profile_mark!(run_profile, "candidate fetcher start requested");
+    if let Err(error) = runtime.start_candidate_fetcher() {
         // The only legitimate failure here is "no remote metadata
         // service installed", which is a normal state for builds
         // without networking enabled. Log and continue; the click-
-        // to-fetch affordance simply stays inert.
+        // to-fetch affordances simply stay inert.
         eprintln!(
-            "Sustain: remote artwork retrieval disabled ({error:?}); the missing-artwork tile will not be clickable."
+            "Sustain: online retrieval disabled ({error:?}); the missing-artwork tile and the Song Info Retrieve buttons stay inert."
         );
     }
 
-    sustain_profiler::profile_mark!(run_profile, "artwork fetcher started");
+    sustain_profiler::profile_mark!(run_profile, "candidate fetcher started");
 
     let (youtube_audio_result_tx, youtube_audio_result_rx) =
         async_channel::unbounded::<sustain_app_runtime::YoutubeAudioDownloadResult>();
@@ -307,7 +312,7 @@ pub fn run(
     // Start the paced background analysis scheduler. The progress sink
     // is installed before `start_analysis_scheduler` so the worker's
     // first Idle/Tick has somewhere to land. As with the metadata
-    // writer and artwork fetcher, the scheduler only runs when the
+    // writer and candidate fetcher, the scheduler only runs when the
     // user has toggled at least one analysis capability on in
     // Preferences — at startup with all tickboxes off, the worker
     // emits one Idle and blocks until a settings change.
@@ -452,7 +457,7 @@ pub fn run(
     runtime_guard.shutdown_device_sync_scheduler();
     runtime_guard.shutdown_analysis_scheduler();
     runtime_guard.shutdown_online_scheduler();
-    runtime_guard.shutdown_artwork_fetcher();
+    runtime_guard.shutdown_candidate_fetcher();
     runtime_guard.shutdown_youtube_audio_downloader();
     runtime_guard.shutdown_metadata_writer();
     exit_code

@@ -1,45 +1,28 @@
-/* Sustain300e: con más especificidad que `window.background`/`window.csd`
-   del tema WhiteSur (misma prioridad USER): las ventanas sin decoración
-   dibujan su propio marco y el tema no debe pintar otro detrás. */
-window.app-window,
-window.app-window.background,
-window.app-window.csd {
-    background: none;
-    border: none;
-    box-shadow: none;
-}
-
-/* Sustain300e: las ventanas secundarias (ecualizador, Genius, renombrar…) siempre con fondo opaco del tema; el
-   ecualizador se veía transparente sobre la lista. */
-window.background:not(.app-window) {
+/* Sustain300e: todas las ventanas (principal, Preferencias, ecualizador,
+   Genius, renombrar…) con fondo opaco del tema. */
+window.background {
     background-color: @window_bg_color;
 }
 
-.window-frame {
-    border-radius: 10px;
-    box-shadow:
-        0 6px 18px 0 alpha(black, 0.30),
-        0 1px 6px 0 alpha(black, 0.22);
+/* GNOME's window corners: libadwaita rounds all four by 15px. GTK's own
+   theme, which Sustain uses, rounds only the top two, by 8px. A maximized,
+   fullscreen or tiled window keeps its square corners. */
+window.csd {
+    border-radius: 15px;
 }
 
-.preferences-frame {
-    border-radius: 10px;
-    box-shadow:
-        0 6px 18px 0 alpha(black, 0.30),
-        0 1px 6px 0 alpha(black, 0.22);
-}
-
-.app-shell {
-    background-color: @window_bg_color;
-}
-
-.window-frame .app-shell {
-    border-radius: 10px;
+window.csd.maximized,
+window.csd.fullscreen,
+window.csd.tiled,
+window.csd.tiled-top,
+window.csd.tiled-right,
+window.csd.tiled-bottom,
+window.csd.tiled-left {
+    border-radius: 0;
 }
 
 .preferences-panel {
     background-color: @window_bg_color;
-    border-radius: 10px;
 }
 
 /* Sustain300e: encabezados y líneas finas que separan secciones dentro de Preferencias (estilo iTunes). */
@@ -138,6 +121,13 @@ button.now-playing-lcd-chip:focus {
     background-color: transparent;
 }
 
+/* The artwork and lyrics window casts a light shadow, the status pill's,
+   rounded as its surface is. */
+.now-playing-overlay-window.csd {
+    border-radius: 10px;
+    box-shadow: 0 6px 20px alpha(black, 0.22);
+}
+
 .now-playing-overlay-surface {
     background-color: @window_bg_color;
     border-radius: 10px;
@@ -183,8 +173,8 @@ button.now-playing-side-button {
     border-radius: 999px;
     box-shadow: none;
     color: alpha(@theme_fg_color, 0.64);
-    min-height: 20px;
-    min-width: 20px;
+    min-height: 21px;
+    min-width: 21px;
     padding: 0;
 }
 
@@ -372,13 +362,59 @@ button.preferences-tab-button:focus-visible {
     margin-bottom: 4px;
 }
 
-/* The status bar floats over the bottom of the content, which shows
-   through it blurred (`BackdropBlur`, #316); a faint veil of the window
-   background keeps the summary legible over it. */
+/* Sustain300e: barra de estado y cápsula flotante opacas (sin BackdropBlur)
+   para mantener el rendimiento fluido en N5100. */
 .status-bar {
     min-height: 28px;
-    background-color: alpha(@theme_bg_color, 0.6);
-    border-top: 1px solid alpha(@theme_fg_color, 0.08);
+    background-color: @window_bg_color;
+    border-top: 1px solid alpha(@theme_fg_color, 0.10);
+}
+
+.status-bar.status-pill {
+    min-height: 28px;
+    margin-bottom: 10px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background-color: @window_bg_color;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    box-shadow: 0 2px 8px alpha(black, 0.18);
+    transition: opacity 160ms ease;
+}
+
+.status-bar.status-pill.status-pill-dodging {
+    opacity: 0.15;
+}
+
+/* View As (view_as.rs, #464): selector compacto en la barra de estado,
+   táctil y sin robar altura en 1366x768. El color de acento va en accent.rs. */
+.status-bar-end {
+    margin-right: 4px;
+}
+
+.view-as-switch {
+    padding: 2px;
+    border-radius: 7px;
+    background-color: alpha(@theme_fg_color, 0.08);
+}
+
+.view-as-switch > button {
+    min-height: 22px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    box-shadow: none;
+    font-size: 0.9em;
+}
+
+.view-as-switch > button:hover:not(:checked) {
+    background-color: alpha(@theme_fg_color, 0.10);
+}
+
+.status-notification-action {
+    min-height: 0;
+    padding: 1px 6px;
+    font-weight: 600;
 }
 
 /* Each view's main scroller (`STATUS_BAR_INSET`) ends its content, and its
@@ -590,9 +626,33 @@ button.album-detail-icon-button:focus {
     border-bottom: 1px solid alpha(@theme_fg_color, 0.08);
 }
 
+/* Sustain300e: relleno uniforme de 12 px para que la cabecera con portada
+   de 84 px no supere ~110 px verticales en 1366×768. */
+.playlists-header.with-cover {
+    padding: 12px;
+}
+
+menubutton.playlists-header-cover-button > button {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    min-height: 0;
+    min-width: 0;
+    padding: 0;
+}
+
+menubutton.playlists-header-cover-button > button:hover {
+    opacity: 0.85;
+}
+
 .playlists-header-title {
     font-size: 1.5em;
     font-weight: bold;
+}
+
+/* Beside the large cover the name is a heading. */
+.playlists-header.with-cover .playlists-header-title {
+    font-size: 2em;
 }
 
 .playlists-header-subtitle {
@@ -705,8 +765,8 @@ listview.album-track-table > row:focus-visible {
 /* Shared section-header row geometry. Static headers only use this spacing;
    the Playlists disclosure header also uses it as the click/focus target. */
 .playlist-sidebar-section-header-row {
-    margin: 10px 8px 4px 8px;
-    padding: 2px 4px;
+    margin: 14px 8px 3px 8px;
+    padding: 2px 8px;
     border-radius: 4px;
 }
 
@@ -729,14 +789,33 @@ listview.album-track-table > row:focus-visible {
 
 /* Shared chrome for every selectable sidebar row — standalone rows under
    Library/Devices and every playlist/folder/smart-playlist row under Playlists.
-   No border-radius: the accent selection background painted by accent.rs
-   spans the full row width with square edges, matching the GTK default
-   `listview > row:selected` rectangle so the two row populations look
-   uniform. */
-/* Sustain300e: altura mínima de 28 px coherente con las filas de tablas. */
+   The accent selection painted by accent.rs fills this frame: a pill with
+   rounded ends, inset from both sides of the sidebar, a pixel clear of
+   the rows above and below. */
+/* Sustain300e: altura y relleno vertical siguen la preferencia de tamaño de
+   la barra lateral (`list_size.rs`; Medium mantiene los 28 px y 4 px actuales). */
 .playlist-sidebar-row {
-    min-height: 28px;
-    padding: 4px 8px;
+    margin: 1px 8px;
+    padding-left: 8px;
+    padding-right: 8px;
+    border-radius: 6px;
+}
+
+/* A playlist folder's disclosure triangle and each step of a nested
+   list's indent take the same width, so a folder's lists sit under its
+   icon. GTK's own theme makes an indent step half the triangle's width. */
+treeexpander.playlist-sidebar-row > expander,
+treeexpander.playlist-sidebar-row > indent {
+    -gtk-icon-size: 16px;
+}
+
+/* The track count at the right of a sidebar row: muted, in figures of
+   one width so counts line up. A selected row's label colour reaches it
+   too; the opacity keeps it quieter than the name. */
+.playlist-sidebar-count {
+    opacity: 0.7;
+    font-size: 0.9em;
+    font-feature-settings: "tnum";
 }
 
 /* A standalone sidebar row (Library destination, Devices row) takes
@@ -884,11 +963,15 @@ listview.playlist-sidebar-list > row:focus {
     padding: 0;
 }
 
+/* A cell's height and the width of the hairline under it are the row's
+   pitch, which follows the Song list size preference: `list_size.rs`
+   writes both. The hairline's color stays here, where the selected row
+   can clear it. */
 .track-table-cell {
     margin: 0;
-    min-height: 28px;
     padding: 0;
-    border-bottom: 1px solid alpha(@theme_fg_color, 0.05);
+    border-bottom-style: solid;
+    border-bottom-color: alpha(@theme_fg_color, 0.05);
 }
 
 /* Inline cell editor. A single click on an editable cell of the
@@ -925,10 +1008,20 @@ columnview.track-table listview row:not(:selected) cell {
     color: alpha(currentColor, 0.55);
 }
 
-/* The selected-row colors go on the cell, which draws its text in its
-   own color. */
-.track-table listview row:selected .track-table-cell {
+/* The selected row paints its fill in one piece, so no seam shows where
+   its cells meet. A cell draws its text in its own color, so the
+   selected-row foreground goes on the cells. */
+columnview.track-table listview row:selected {
     background-color: @theme_selected_bg_color;
+    background-image: none;
+}
+
+columnview.track-table listview row:selected cell {
+    background-color: transparent;
+    background-image: none;
+}
+
+.track-table listview row:selected .track-table-cell {
     border-bottom-color: transparent;
     color: @theme_selected_fg_color;
 }
@@ -1085,6 +1178,22 @@ columnview.track-table listview row:selected .track-table-status-missing {
     padding: 14px;
 }
 
+/* The header names the song as a heading: the title, then the artist
+   and the album, each quieter than the line above it. */
+.track-info-title {
+    font-size: 1.5em;
+    font-weight: bold;
+}
+
+.track-info-artist {
+    font-size: 1.15em;
+    color: alpha(@theme_fg_color, 0.72);
+}
+
+.track-info-album {
+    color: alpha(@theme_fg_color, 0.55);
+}
+
 .track-info-cover {
     background: none;
     border: none;
@@ -1209,40 +1318,31 @@ listview.device-sync-checklist > row {
     to { -gtk-icon-transform: rotate(1turn); }
 }
 
-/* Per-metric analysis readiness in the Pioneer export panel. Theme-aware
-   semantic colours from the same Adwaita palette as @error_color above,
-   so they read correctly in both light and dark. */
-.device-analysis-ok {
-    color: @success_color;
+/* Sustain300e: chips de estado de análisis y respaldo portados de upstream
+   (edacf048, 0e0d63bd): gris neutro cuando está completo, color de aviso
+   del tema cuando hay elementos pendientes. */
+.device-analysis-chip {
+    min-height: 28px;
+    padding: 4px 12px;
+    border-radius: 10px;
+    font-size: 0.92em;
+    font-weight: 600;
 }
 
-.device-analysis-warn {
+.device-analysis-chip.complete {
+    color: alpha(@theme_fg_color, 0.72);
+    background-color: alpha(@theme_fg_color, 0.08);
+}
+
+.device-analysis-chip.missing {
     color: @warning_color;
-}
-
-/* The round status badge: a filled success/warning disc with the symbolic
-   tick / mark recoloured to the badge's base so it reads on the fill in
-   both themes. */
-.device-analysis-badge {
-    border-radius: 9999px;
-    min-width: 14px;
-    min-height: 14px;
-    padding: 2px;
-    color: @theme_base_color;
-}
-
-.device-analysis-badge.ok {
-    background-color: @success_color;
-}
-
-.device-analysis-badge.warn {
-    background-color: @warning_color;
+    background-color: alpha(@warning_color, 0.16);
 }
 
 /* Fixed footer: no fill of its own, just a darker separator above it and
    generous padding so the occupation bar and actions breathe. */
 .device-sync-bottom-bar {
-    padding: 18px;
+    padding: 12px 18px;
     /* Clear of the status bar, which floats over the bottom of the page. */
     margin-bottom: 28px;
     border-top: 1px solid alpha(@theme_fg_color, 0.15);
@@ -1272,70 +1372,78 @@ listview.device-sync-checklist > row {
 }
 
 /* Sustain300e: vista del iPod estilo iTunes 11, adaptada al tema claro/oscuro
-   y al táctil de la Lenovo 300e (1366×768). */
+   y al táctil de la Lenovo 300e (1366×768). Jerarquía y objetivos táctiles
+   de 34–36 px inspirados en upstream (6beb4f68, 045846b7, edacf048, 0e0d63bd). */
 .ipod-tabs-bar {
-    padding: 4px 12px;
-    min-height: 34px;
-    border-bottom: 1px solid alpha(@theme_fg_color, 0.16);
-    background-color: alpha(@theme_fg_color, 0.06);
+    padding: 5px 14px;
+    min-height: 44px;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.14);
+    background-color: @window_bg_color;
 }
 
 .ipod-tabs-device-name {
-    font-size: 0.92em;
+    font-size: 0.96em;
     font-weight: 700;
     color: @theme_fg_color;
 }
 
 .ipod-eject-button {
-    min-height: 28px;
-    min-width: 28px;
-    padding: 2px 4px;
+    min-height: 34px;
+    min-width: 34px;
+    padding: 0;
     border-radius: 999px;
 }
 
+.ipod-tabs-pills {
+    padding: 2px;
+    border-radius: 9px;
+    background-color: alpha(@theme_fg_color, 0.06);
+}
+
 .ipod-tab-pill {
-    min-height: 28px;
-    padding: 2px 11px;
-    border-radius: 999px;
+    min-height: 34px;
+    padding: 0 13px;
+    border-radius: 7px;
     border: 1px solid transparent;
     background-color: transparent;
     background-image: none;
     box-shadow: none;
-    font-size: 0.9em;
+    font-size: 0.92em;
     font-weight: 500;
-    color: alpha(@theme_fg_color, 0.82);
+    color: alpha(@theme_fg_color, 0.80);
 }
 
-.ipod-tab-pill:hover {
-    background-color: alpha(@theme_fg_color, 0.07);
+.ipod-tab-pill:hover:not(:checked) {
+    background-color: alpha(@theme_fg_color, 0.08);
 }
 
 .ipod-tab-pill:checked {
-    background-color: alpha(@theme_fg_color, 0.14);
-    border-color: alpha(@theme_fg_color, 0.18);
+    background-color: @theme_base_color;
+    border-color: alpha(@theme_fg_color, 0.14);
+    box-shadow: 0 1px 2px alpha(black, 0.12);
     color: @theme_fg_color;
     font-weight: 600;
 }
 
 .ipod-done-button {
-    min-height: 28px;
-    padding: 2px 14px;
-    font-size: 0.9em;
+    min-height: 34px;
+    padding: 0 16px;
+    font-size: 0.92em;
     font-weight: 600;
 }
 
 .ipod-card-heading {
-    font-size: 0.96em;
+    font-size: 0.98em;
     font-weight: 700;
     color: alpha(@theme_fg_color, 0.88);
-    margin-bottom: -6px;
+    margin-bottom: -4px;
 }
 
 .ipod-summary-card {
     padding: 14px 18px;
-    border-radius: 6px;
-    border: 1px solid alpha(@theme_fg_color, 0.14);
-    background-color: alpha(@theme_fg_color, 0.035);
+    border-radius: 8px;
+    border: 1px solid alpha(@theme_fg_color, 0.12);
+    background-color: @theme_base_color;
 }
 
 .ipod-options-card {
@@ -1377,44 +1485,46 @@ listview.device-sync-checklist > row {
 }
 
 .ipod-option-check {
-    min-height: 28px;
-    padding: 1px 0;
+    min-height: 34px;
+    padding: 2px 0;
 }
 
 /* Sustain300e: cabecera de pestaña y cuadrantes compactos para 1366×768 y táctil. */
 .ipod-tab-master-check {
-    min-height: 32px;
+    min-height: 36px;
     font-size: 1.03em;
     font-weight: 700;
 }
 
 .ipod-quadrant-container {
     padding: 10px 14px;
+    background-color: @theme_base_color;
 }
 
 .ipod-video-list-container {
     padding: 10px 14px;
     min-height: 150px;
+    background-color: @theme_base_color;
 }
 
 .ipod-inline-dropdown > button {
-    min-height: 26px;
-    padding: 2px 8px;
+    min-height: 34px;
+    padding: 0 10px;
 }
 
 .ipod-volume-limit-scale {
-    min-height: 24px;
+    min-height: 28px;
     padding: 0 4px;
 }
 
 .ipod-action-button {
-    min-height: 30px;
-    padding: 4px 14px;
+    min-height: 36px;
+    padding: 0 16px;
 }
 
 .ipod-occupation-bar {
-    border-radius: 4px;
-    border: 1px solid alpha(@theme_fg_color, 0.18);
+    border-radius: 6px;
+    border: 1px solid alpha(@theme_fg_color, 0.16);
     background-color: alpha(@theme_fg_color, 0.08);
     color: @theme_fg_color;
 }
@@ -1752,8 +1862,14 @@ headerbar.sustain-window-controls {
 .genius-mix:hover .genius-mix-basada, .genius-mix-sonando .genius-mix-basada { opacity: 1.0; }
 
 
-/* Sustain300e: objetivos tactiles de las vistas por artista. */
-.artists-browser listview.album-track-table > row { min-height: 40px; }
+/* Sustain300e: objetivos tactiles de las vistas por artista (~42 px). */
+.artists-browser listview.album-track-table > row { min-height: 42px; }
+.artists-browser listview.artist-list > row {
+    min-height: 42px;
+    margin: 1px 6px;
+    padding: 2px 6px;
+    border-radius: 6px;
+}
 .artists-browser listbox > row { min-height: 48px; }
 
 /* Sustain300e: las estrellas del álbum heredan el tema o la paleta de su cabecera. */
@@ -2223,12 +2339,18 @@ textview.playing-lyrics, textview.playing-lyrics text {
 
 /* Sustain300e: discografía al estilo iTunes, con colores del tema del sistema. */
 .artists-browser { background: @theme_base_color; color: @theme_fg_color; }
+.artists-browser .artist-header {
+    background-color: @theme_base_color;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.12);
+    padding: 10px 14px;
+}
 .artists-browser .genre-mosaic .album-cover { border-radius: 0; }
 .artists-browser .artist-facet-row { padding: 4px 6px; }
 .artists-browser .artist-group-heading { font-size: 20px; font-weight: bold; }
 .artists-browser .artist-album-block {
-  padding: 12px 0;
-  border-top: 1px solid alpha(@theme_fg_color, 0.12);
+    padding: 16px 14px;
+    border-radius: 10px;
+    border-top: 1px solid alpha(@theme_fg_color, 0.12);
 }
 .artists-browser .artist-album-header { min-height: 32px; }
 .artists-browser .genre-mosaic { border: 1px solid alpha(@theme_fg_color, 0.16); }

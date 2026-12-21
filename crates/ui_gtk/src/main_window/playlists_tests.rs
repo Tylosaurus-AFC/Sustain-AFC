@@ -62,7 +62,7 @@ impl ShownSmartPlaylist {
             })
             .expect("create the smart playlist");
         let playlists_table = build_track_table(Vec::new(), None, None, None, None, None);
-        let pages: Vec<gtk::Box> = (0..6)
+        let pages: Vec<gtk::Box> = (0..7)
             .map(|_| gtk::Box::new(gtk::Orientation::Vertical, 0))
             .collect();
         let content_stack = ContentStack::new(
@@ -70,14 +70,15 @@ impl ShownSmartPlaylist {
             &pages[1],
             &pages[2],
             &pages[3],
-            &playlists_table.widget(),
             &pages[4],
+            &playlists_table.widget(),
             &pages[5],
+            &pages[6],
         );
         let view = PlaylistsViewRefreshContext::new(
             &content_stack,
             &playlists_table,
-            &PlaylistsHeader::new(),
+            &PlaylistsHeader::new(&crate::test_support::artwork_loader()),
             &StatusBar::new(Rc::new(|| {}), Rc::new(|_| {})),
             &Rc::new(Cell::new(true)),
             &LocalTimeZoneMonitor::new().expect("watch the local time zone"),
@@ -242,6 +243,7 @@ fn a_track_kept_in_place_brings_the_re_evaluation_forward() {
                 albums: AlbumsUpdate::Unaffected,
                 duplicates: DuplicatesUpdate::Rows,
                 statistics: false,
+                history: false,
                 playlist_entries: BTreeSet::new(),
                 analysed: BTreeSet::new(),
             },

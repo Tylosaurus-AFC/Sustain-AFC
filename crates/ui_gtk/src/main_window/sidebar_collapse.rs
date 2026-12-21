@@ -7,7 +7,12 @@
 //! drag-to-close gestures.
 
 use super::*;
+use gtk::gio;
 use sustain_i18n::gettext;
+
+/// Application action for toggling the sidebar from the main menu and the
+/// keyboard shortcut (port of e74746ca).
+pub(crate) const SHOW_SIDEBAR_ACTION: &str = "show-sidebar";
 
 /// Owns the sidebar collapse / expand state, the toggle button that
 /// drives it, and the last manually-set expanded width so a user who
@@ -26,6 +31,7 @@ pub(crate) struct SidebarCollapseController {
 struct SidebarCollapseControllerInner {
     paned: gtk::Paned,
     toggle: gtk::Button,
+    show_action: gio::SimpleAction,
     /// Last width the sidebar held while expanded. Restored on the next
     /// expand and persisted at shutdown. The `Paned`'s own `position`
     /// (`0` == collapsed) is the single source of truth for *visibility*;
@@ -58,9 +64,16 @@ impl SidebarCollapseController {
             .map(|width| (width as i32).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH))
             .unwrap_or(SIDEBAR_DEFAULT_WIDTH);
 
+        let show_action = gio::SimpleAction::new_stateful(
+            SHOW_SIDEBAR_ACTION,
+            None,
+            &(!initial_collapsed).to_variant(),
+        );
+
         let inner = Rc::new(SidebarCollapseControllerInner {
             paned: paned.clone(),
             toggle: toggle.clone(),
+            show_action: show_action.clone(),
             last_expanded_position: Cell::new(expanded_width),
             toggle_shows_collapsed: Cell::new(initial_collapsed),
         });
@@ -88,6 +101,9 @@ impl SidebarCollapseController {
             let collapsed = position == 0;
             if inner_for_position.toggle_shows_collapsed.replace(collapsed) != collapsed {
                 sync_collapse_toggle_icon(&inner_for_position.toggle, collapsed);
+                inner_for_position
+                    .show_action
+                    .set_state(&(!collapsed).to_variant());
             }
         });
 
@@ -99,7 +115,19 @@ impl SidebarCollapseController {
             controller.toggle();
         });
 
+        let inner_for_action = inner.clone();
+        show_action.connect_activate(move |_, _| {
+            let controller = SidebarCollapseController {
+                inner: inner_for_action.clone(),
+            };
+            controller.toggle();
+        });
+
         Self { inner }
+    }
+
+    pub(crate) fn show_action(&self) -> gio::SimpleAction {
+        self.inner.show_action.clone()
     }
 
     pub(super) fn toggle_widget(&self) -> gtk::Button {

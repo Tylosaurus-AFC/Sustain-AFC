@@ -104,6 +104,7 @@ impl ApplicationRuntime {
                     || self.settings.library.path != settings.library.path;
                 self.settings = settings;
                 self.lastfm_options_changed();
+                self.koito_options_changed();
                 if sharing_changed {
                     self.restart_sharing();
                 }
@@ -256,6 +257,9 @@ impl ApplicationRuntime {
             ApplicationCommand::DeleteSmartPlaylist { smart_playlist_id } => {
                 self.delete_smart_playlist(smart_playlist_id)?;
             }
+            ApplicationCommand::SetPlaylistItemPicture { item, picture } => {
+                self.set_playlist_item_picture(item, picture)?;
+            }
             ApplicationCommand::MovePlaylistItem {
                 item,
                 target_parent_folder_id,
@@ -268,6 +272,9 @@ impl ApplicationRuntime {
             }
             ApplicationCommand::ResetPlayCount { track_id } => {
                 self.reset_play_count(track_id)?;
+            }
+            ApplicationCommand::ClearListeningHistory => {
+                self.clear_listening_history()?;
             }
             ApplicationCommand::SetArtwork { track_id, artwork } => {
                 self.set_artwork(track_id, artwork)?;

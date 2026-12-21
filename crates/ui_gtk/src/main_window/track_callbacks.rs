@@ -136,6 +136,7 @@ pub(super) struct LibraryViewUpdateContext<'a> {
     pub(super) songs_refresh: &'a SongsViewRefresh,
     pub(super) albums_view: &'a AlbumsView,
     pub(super) duplicates_view: &'a DuplicatesView,
+    pub(super) history_view: &'a HistoryView,
     pub(super) statistics_view: &'a StatisticsView,
     pub(super) playlists_refresh: &'a PlaylistsViewRefreshContext,
     pub(super) sidebar: &'a PlaylistSidebar,
@@ -157,6 +158,7 @@ pub(super) fn library_view_update_callback(
     let songs_refresh = ctx.songs_refresh.clone();
     let albums_view = ctx.albums_view.clone();
     let duplicates_view = ctx.duplicates_view.clone();
+    let history_view = ctx.history_view.clone();
     let statistics_view = ctx.statistics_view.clone();
     let playlists_refresh = ctx.playlists_refresh.clone();
     let sidebar = ctx.sidebar.clone();
@@ -173,12 +175,11 @@ pub(super) fn library_view_update_callback(
         let touched = TouchedTracks::of(&runtime.borrow(), &update.track_ids);
 
         songs_table.remove_rows(&touched.departed);
-        songs_table.update_rows(&touched.rows);
+        let shown = songs_table.update_rows(&touched.rows);
         albums_view.update_flow_rows(&touched.rows);
         let joined = {
             let runtime = runtime.borrow();
             let normalized = normalize_query(&current_search_text.borrow());
-            let shown = songs_table.contained_track_ids(&touched.rows.keys().copied().collect());
             // In track-id order, the order the library lists them in, which
             // an unsorted table shows.
             update
@@ -215,7 +216,14 @@ pub(super) fn library_view_update_callback(
         if update.statistics {
             statistics_view.refresh_if_visible();
         }
+        if update.history || !touched.departed.is_empty() {
+            history_view.refresh_if_active();
+        } else {
+            history_view.update_rows(&touched.rows);
+        }
 
+        // Any field can decide a smart playlist's membership.
+        sidebar.request_count_refresh();
         update_playlists_view_tracks(
             &runtime,
             &playlists_refresh,

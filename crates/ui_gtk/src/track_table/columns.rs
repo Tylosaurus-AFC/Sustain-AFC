@@ -33,6 +33,8 @@ pub(super) enum TrackTableColumn {
     LastSkipped,
     DateAdded,
     TrackNumber,
+    /// Sustain300e: fecha de reproducción en la vista Historial (de 173baa0d).
+    DatePlayed,
 }
 
 // Sustain300e: estrellas y reproducciones junto al género, como en iTunes.
@@ -59,6 +61,13 @@ pub(super) const TRACK_TABLE_COLUMNS: &[TrackTableColumn] = &[
     TrackTableColumn::TrackNumber,
 ];
 
+/// Sustain300e: columnas de la vista Historial: Fecha de reproducción primero (de 173baa0d).
+pub(super) fn history_table_columns() -> Vec<TrackTableColumn> {
+    std::iter::once(TrackTableColumn::DatePlayed)
+        .chain(TRACK_TABLE_COLUMNS.iter().copied())
+        .collect()
+}
+
 impl TrackTableColumn {
     pub(super) fn title(self) -> String {
         match self {
@@ -82,6 +91,7 @@ impl TrackTableColumn {
             Self::LastSkipped => gettext("Last Skipped"),
             Self::DateAdded => gettext("Date Added"),
             Self::TrackNumber => gettext("Track #"),
+            Self::DatePlayed => gettext("Date Played"),
         }
     }
 
@@ -107,6 +117,7 @@ impl TrackTableColumn {
             Self::LastSkipped => "last_skipped",
             Self::DateAdded => "date_added",
             Self::TrackNumber => "track_number",
+            Self::DatePlayed => "date_played",
         }
     }
 
@@ -132,6 +143,7 @@ impl TrackTableColumn {
             Self::LastSkipped => 120,
             Self::DateAdded => 120,
             Self::TrackNumber => 86,
+            Self::DatePlayed => 140,
         }
     }
 
@@ -223,7 +235,8 @@ impl TrackTableColumn {
             | Self::Skips
             | Self::LastPlayed
             | Self::LastSkipped
-            | Self::DateAdded => None,
+            | Self::DateAdded
+            | Self::DatePlayed => None,
         }
     }
 
@@ -237,7 +250,8 @@ impl TrackTableColumn {
             | Self::FileType
             | Self::LastPlayed
             | Self::LastSkipped
-            | Self::DateAdded => 0.0,
+            | Self::DateAdded
+            | Self::DatePlayed => 0.0,
             Self::Checked | Self::MusicKey => 0.5,
             Self::Year
             | Self::Bpm
@@ -276,6 +290,7 @@ impl TrackTableColumn {
             Self::LastSkipped => optional_date_text(row.last_skipped),
             Self::DateAdded => optional_date_text(row.date_added),
             Self::TrackNumber => optional_number_text(row.track_number),
+            Self::DatePlayed => optional_date_text(row.placement.played_at),
         }
     }
 
@@ -310,6 +325,7 @@ impl TrackTableColumn {
             Self::LastSkipped => left.last_skipped.cmp(&right.last_skipped),
             Self::DateAdded => left.date_added.cmp(&right.date_added),
             Self::TrackNumber => left.track_number.cmp(&right.track_number),
+            Self::DatePlayed => left.placement.played_at.cmp(&right.placement.played_at),
         }
     }
 }

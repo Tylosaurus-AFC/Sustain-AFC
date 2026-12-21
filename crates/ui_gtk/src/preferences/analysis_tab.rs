@@ -418,6 +418,7 @@ fn build_resource_usage_slider(command_controller: SharedCommandController) -> g
     // mark's text on its tick, which makes the end-cap labels
     // overflow the scale at positions 0 and 2).
     let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 2.0, 1.0);
+    super::setting_scale::leave_scroll_to_the_page(&scale);
     scale.set_round_digits(0);
     scale.set_draw_value(false);
     scale.set_hexpand(true);

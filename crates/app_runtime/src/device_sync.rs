@@ -511,6 +511,8 @@ impl ApplicationRuntime {
         }
         let known = self.known_sync_devices();
         let worker_id = id.clone();
+        let store = self.library_store.clone();
+        let library = self.settings.library.path.clone();
         let (sender, receiver) = async_channel::bounded(1);
         let worker = std::thread::Builder::new()
             .name("sustain-ipod-info".into())
@@ -521,8 +523,11 @@ impl ApplicationRuntime {
                         && matches!(&device.target, DeviceTarget::Filesystem { mount_path } if mount_path == &root)
                 });
                 let result = if connected {
+                    let in_library = store.as_ref().map_or_else(Default::default, |store| {
+                        crate::ipod_backup::music_in_library(store.as_ref(), &worker_id, library.as_deref())
+                    });
                     crate::ipod_backup::complete_backup(
-                        &root, &sustain_domain::identity::auxiliary_data_dir().join("ipod-backups"), &|| false,
+                        &root, &sustain_domain::identity::auxiliary_data_dir().join("ipod-backups"), &in_library, &|| false,
                     ).and_then(|_| sustain_device_sync::sync_ipod_info(&root, &config))
                 } else {
                     Err(std::io::Error::new(
@@ -1339,8 +1344,11 @@ impl ApplicationRuntime {
                 self.store_library_track(index, updated);
             }
         }
-        // Sustain300e: despertar el remitente de Last.fm tras leer reproducciones del iPod.
+        // Sustain300e: despertar los remitentes tras leer reproducciones del iPod.
         if let Some(service) = self.lastfm() {
+            service.queue_changed();
+        }
+        if let Some(service) = self.koito() {
             service.queue_changed();
         }
     }
@@ -1491,11 +1499,17 @@ impl DeviceSyncPreparation {
                 completed: 0,
                 total: 0,
             });
-            // Sustain300e: se respalda todo, incluidos juegos y Play Counts, antes
-            // de modificar estadísticas o preparar cualquier escritura del dispositivo.
+            // Sustain300e: se respalda todo (juegos y Play Counts incluidos), salvo la
+            // música que ya está en la biblioteca, antes de cualquier escritura.
+            let in_library = crate::ipod_backup::music_in_library(
+                self.store.as_ref(),
+                &self.mount.device_id,
+                self.library_path.as_deref(),
+            );
             crate::ipod_backup::complete_backup(
                 mount_path,
                 &sustain_domain::identity::auxiliary_data_dir().join("ipod-backups"),
+                &in_library,
                 cancelled,
             )
             .map_err(|error| {
@@ -1840,22 +1854,68 @@ impl DevicePlanPreparation {
         // Sustain300e: vista previa sin audio, carátulas ni escrituras de caché.
         if request.device.layout == DeviceLayout::Ipod {
             let shuffle = is_shuffle_transport(transport.as_ref());
-            let levels: HashMap<_, _> = if shuffle {
-                self.store
-                    .load_all_acoustics(sustain_analysis::ANALYZER_VERSIONS)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|(id, features)| (id, features.integrated_lufs))
-                    .collect()
-            } else {
-                HashMap::new()
-            };
+            let levels: HashMap<_, _> = self
+                .store
+                .load_all_acoustics(sustain_analysis::ANALYZER_VERSIONS)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(id, features)| (id, features.integrated_lufs))
+                .collect();
+            let compact = request.compact_kbps;
+            let profile_key = ipod_prep_profile_key(request.device.layout, shuffle, compact);
+            let prepared = self
+                .store
+                .load_sync_prep_cache(&profile_key)
+                .unwrap_or_default();
+            let on_ipod: HashMap<_, _> = request
+                .previous_manifest
+                .iter()
+                .map(|entry| (entry.track_id, entry.clone()))
+                .collect();
             for track in &mut request.tracks {
                 if cancelled() {
                     return None;
                 }
                 if let Err(error) = resolve_ipod_track_options(track, self.store.as_ref()) {
                     return Some(Err(error.to_string()));
+                }
+                // Se decide antes de proyectar (las opciones salen del archivo
+                // original) y se aplica después, que fija frecuencia y formato.
+                let mut kept = None;
+                if track.podcast.is_none()
+                    && let Some(entry) = on_ipod.get(&track.track_id)
+                    && let Ok(stat) = source_file_stat(&track.source_path)
+                {
+                    let (measured_level, options_hash) = prep_options(
+                        &profile_key,
+                        track,
+                        levels.get(&track.track_id).copied(),
+                        compact,
+                        true,
+                    );
+                    kept = unchanged_on_ipod(
+                        transport.as_ref(),
+                        entry,
+                        stat,
+                        &options_hash,
+                        measured_level,
+                        prepared.get(&track.track_id),
+                    );
+                }
+                // Un episodio del mismo tamaño ya está en el iPod; la
+                // sincronización lo confirma después por su contenido.
+                if track.podcast.is_some()
+                    && let Some(entry) = on_ipod.get(&track.track_id)
+                    && let Ok(stat) = source_file_stat(&track.source_path)
+                    && transport
+                        .regular_file_len(&entry.on_device_path)
+                        .ok()
+                        .flatten()
+                        == Some(stat.size_bytes)
+                    && let Some(snapshot) =
+                        source_snapshot_from_manifest(&entry.fingerprint, stat.size_bytes)
+                {
+                    kept = Some((snapshot, track.extension.clone()));
                 }
                 let projection = if shuffle {
                     crate::ipod_transcode::plan_for_shuffle(
@@ -1868,6 +1928,10 @@ impl DevicePlanPreparation {
                 };
                 if let Err(error) = projection {
                     return Some(Err(error));
+                }
+                if let Some((snapshot, extension)) = kept {
+                    track.extension = extension;
+                    track.source = snapshot;
                 }
             }
         }
@@ -2558,6 +2622,83 @@ fn sync_prep_profile_key(layout: DeviceLayout, compact: Option<u32>) -> String {
     }
 }
 
+fn ipod_prep_profile_key(layout: DeviceLayout, shuffle: bool, compact: Option<u32>) -> String {
+    // Sustain300e: el motor nuevo es para los aparatos que recomprimen (shuffle y nano). En el Classic las
+    // canciones van tal cual: su clave no cambia y lo ya sincronizado no se vuelve a preparar.
+    let engine = layout == DeviceLayout::Ipod && (shuffle || compact.is_some());
+    if !engine {
+        return sync_prep_profile_key(layout, compact);
+    }
+    let recipe_id = crate::ipod_transcode::active_audio_recipe_id();
+    if shuffle {
+        format!("ipod-shuffle-{}-{}", compact.unwrap_or(256), recipe_id)
+    } else {
+        format!("{}-{}", sync_prep_profile_key(layout, compact), recipe_id)
+    }
+}
+
+// Sustain300e: invalida solo el cálculo afectado, sin cambiar la receta
+// ni la huella de las conversiones. ALAC y copias no necesitan migración.
+fn prep_options(
+    profile_key: &str,
+    track: &SyncInputTrack,
+    loudness_lufs: Option<f32>,
+    compact: Option<u32>,
+    is_ipod: bool,
+) -> (bool, String) {
+    let measured_level = is_ipod
+        && loudness_lufs.is_some()
+        && crate::ipod_transcode::attenuates_for_ipod(track, compact);
+    let version = if measured_level {
+        MEASURED_SOUND_CHECK_VERSION
+    } else {
+        1
+    };
+    (
+        measured_level,
+        sync_prep_options_hash_version(profile_key, track, loudness_lufs, version),
+    )
+}
+
+// Sustain300e: regla como iTunes, compartida por la vista previa y la sincronización.
+fn unchanged_on_ipod(
+    transport: &dyn sustain_device_sync::DeviceTransport,
+    entry: &SyncManifestEntry,
+    stat: sustain_domain::SourceFileStat,
+    options_hash: &str,
+    measured_level: bool,
+    prepared: Option<&sustain_library_store::SyncPrepCacheEntry>,
+) -> Option<(SourceSnapshot, String)> {
+    let state = entry.source_state.as_ref()?;
+    // Sin el Sound Check preparado vigente hay que medir la copia; el LUFS
+    // original no describe un AAC atenuado.
+    if measured_level
+        && !prepared.is_some_and(|prepared| {
+            prepared.format_version == SYNC_PREP_CACHE_VERSION
+                && prepared.options_hash == options_hash
+        })
+    {
+        return None;
+    }
+    if state.size_bytes != stat.size_bytes
+        || state.modified_at_ns != stat.modified_at_ns
+        || state.options_hash != options_hash
+    {
+        return None;
+    }
+    let on_device_size = transport
+        .regular_file_len(&entry.on_device_path)
+        .ok()
+        .flatten()?;
+    let snapshot = source_snapshot_from_manifest(&entry.fingerprint, on_device_size)?;
+    let extension = std::path::Path::new(entry.on_device_path.as_str())
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)?;
+    Some((snapshot, extension))
+}
+
+#[cfg(test)]
 fn sync_prep_options_hash(
     profile_key: &str,
     track: &SyncInputTrack,
@@ -2695,25 +2836,7 @@ fn prepare_sync_request(
     let compact = compact.filter(|_| is_ipod);
     let use_prep_cache = request.device.layout != DeviceLayout::Pioneer;
     let shuffle = is_ipod && transport.is_some_and(is_shuffle_transport);
-    // Sustain300e: el motor nuevo es para los aparatos que recomprimen (shuffle y nano). En el Classic las
-    // canciones van tal cual: su clave no cambia y lo ya sincronizado no se vuelve a preparar.
-    let engine = is_ipod && (shuffle || compact.is_some());
-    let recipe_id = if engine {
-        crate::ipod_transcode::active_audio_recipe_id()
-    } else {
-        String::new()
-    };
-    let profile_key = if shuffle {
-        format!("ipod-shuffle-{}-{}", compact.unwrap_or(256), recipe_id)
-    } else if engine {
-        format!(
-            "{}-{}",
-            sync_prep_profile_key(request.device.layout, compact),
-            recipe_id
-        )
-    } else {
-        sync_prep_profile_key(request.device.layout, compact)
-    };
+    let profile_key = ipod_prep_profile_key(request.device.layout, shuffle, compact);
 
     // Sustain300e: sonoridad medida (análisis de audio), para Sound Check.
     let loudness: std::collections::HashMap<_, _> = if is_ipod {
@@ -2786,24 +2909,16 @@ fn prepare_sync_request(
             resolve_ipod_track_options(track, store)?;
         }
         let original_path = track.source_path.clone();
-        // Sustain300e: invalida solo el cálculo afectado, sin cambiar la receta
-        // ni la huella de las conversiones. ALAC y copias no necesitan migración.
-        let measured_level = is_ipod
-            && loudness.contains_key(&track.track_id)
-            && crate::ipod_transcode::attenuates_for_ipod(track, compact);
-        let options_hash = if use_prep_cache {
-            if measured_level {
-                sync_prep_options_hash_version(
-                    &profile_key,
-                    track,
-                    loudness.get(&track.track_id).copied(),
-                    MEASURED_SOUND_CHECK_VERSION,
-                )
-            } else {
-                sync_prep_options_hash(&profile_key, track, loudness.get(&track.track_id).copied())
-            }
+        let (measured_level, options_hash) = if use_prep_cache {
+            prep_options(
+                &profile_key,
+                track,
+                loudness.get(&track.track_id).copied(),
+                compact,
+                is_ipod,
+            )
         } else {
-            String::new()
+            (false, String::new())
         };
         let stat = if use_prep_cache {
             source_file_stat(&original_path).ok()
@@ -2826,36 +2941,14 @@ fn prepare_sync_request(
         // en el iPod, se deja tal cual: no se abre, no se convierte, no se copia.
         let on_ipod_unchanged = if is_ipod && track.podcast.is_none() {
             stat.and_then(|st| {
-                let transport = transport?;
-                let manifest_entry = previous_manifest_by_track.get(&track.track_id)?;
-                let state = manifest_entry.source_state.as_ref()?;
-                // Sustain300e: sin el Sound Check preparado vigente hay que medir
-                // la copia; el LUFS original no describe un AAC atenuado.
-                if measured_level
-                    && !prep_cache.get(&track.track_id).is_some_and(|prepared| {
-                        prepared.format_version == SYNC_PREP_CACHE_VERSION
-                            && prepared.options_hash == options_hash
-                    })
-                {
-                    return None;
-                }
-                if state.size_bytes != st.size_bytes
-                    || state.modified_at_ns != st.modified_at_ns
-                    || state.options_hash != options_hash
-                {
-                    return None;
-                }
-                let on_device_size = transport
-                    .regular_file_len(&manifest_entry.on_device_path)
-                    .ok()
-                    .flatten()?;
-                let snapshot =
-                    source_snapshot_from_manifest(&manifest_entry.fingerprint, on_device_size)?;
-                let extension = std::path::Path::new(manifest_entry.on_device_path.as_str())
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(str::to_ascii_lowercase)?;
-                Some((snapshot, extension))
+                unchanged_on_ipod(
+                    transport?,
+                    previous_manifest_by_track.get(&track.track_id)?,
+                    st,
+                    &options_hash,
+                    measured_level,
+                    prep_cache.get(&track.track_id),
+                )
             })
         } else {
             None
@@ -4015,6 +4108,7 @@ mod tests {
                 .read_initial_tags(&audio)
                 .expect("etiquetas")
                 .metadata;
+            music.metadata.lyrics = Some("Letra de prueba".into());
             store.save_track(music).expect("música");
             let feed = sustain_metadata_remote::podcasts::parse_feed(
                     "<rss><channel><title>Prueba</title><item><guid>one</guid><enclosure url=\"https://example.org/one.wav\"/></item></channel></rss>"
@@ -4146,7 +4240,16 @@ mod tests {
                 .expect("plan")
             };
             let calls = crate::ipod_transcode::ffmpeg_calls();
-            assert!(preview().to_remove.is_empty());
+            let first = preview();
+            assert!(
+                first.to_remove.is_empty(),
+                "{compact:?} quita {:?}",
+                first.to_remove
+            );
+            assert_eq!(
+                first.to_update, 1,
+                "la música sin cambios no cuenta; solo el episodio convertido, que se confirma al sincronizar"
+            );
             assert!(
                 preview().to_remove.is_empty(),
                 "no vuelve a pedir quitar los mismos archivos"

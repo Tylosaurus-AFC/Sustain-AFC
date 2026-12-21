@@ -109,6 +109,8 @@ pub(crate) struct RowPlacement {
     /// Optional stable band for derived grouped views such as Duplicates.
     /// `None` keeps ordinary alternating row striping.
     pub(crate) group_band: Option<bool>,
+    /// Sustain300e: fecha de reproducción de la fila en la vista Historial (de 173baa0d).
+    pub(crate) played_at: Option<SystemTime>,
 }
 
 impl TrackTableRow {
@@ -194,6 +196,12 @@ impl TrackTableRow {
 
     pub(crate) fn with_group_band(mut self, group_band: bool) -> Self {
         self.placement.group_band = Some(group_band);
+        self
+    }
+
+    /// Sustain300e: fecha de reproducción para filas de la vista Historial (de 173baa0d).
+    pub(crate) fn with_played_at(mut self, at: SystemTime) -> Self {
+        self.placement.played_at = Some(at);
         self
     }
 

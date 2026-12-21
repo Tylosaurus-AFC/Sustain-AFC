@@ -123,8 +123,11 @@ impl OptionsPage {
         video_widget.append(&hint);
         video_widget.append(&tv_box);
 
-        let (start, start_time) = time_row(&widget, &gettext("Start time"));
-        let (stop, stop_time) = time_row(&widget, &gettext("Stop time"));
+        // Sustain300e: Inicio y Fin comparten una fila horizontal (ccbf20e4).
+        let times_row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+        let (start, start_time) = time_row(&times_row, &gettext("Start time"));
+        let (stop, stop_time) = time_row(&times_row, &gettext("Stop time"));
+        widget.append(&times_row);
         let remember = gtk::CheckButton::with_label(&gettext("Remember playback position"));
         let skip = gtk::CheckButton::with_label(&gettext("Skip when shuffling"));
         let gapless = gtk::CheckButton::with_label(&gettext("Part of a gapless album"));

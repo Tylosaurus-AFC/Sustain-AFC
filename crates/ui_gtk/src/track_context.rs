@@ -2,6 +2,7 @@
 // Copyright (C) 2026 AnnoyingTechnology
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -40,6 +41,27 @@ const ADD_TO_PLAYLIST_ACTION: &str = "add-to-playlist";
 pub(crate) struct TrackActionInvocation {
     pub(crate) selected_track_ids: Vec<TrackId>,
     pub(crate) displayed_track_ids: Vec<TrackId>,
+}
+
+impl TrackActionInvocation {
+    /// The invocation for the tracks of the selected rows. A view listing a
+    /// track on several rows (History, a playlist holding it twice) can
+    /// select it more than once; an action on the selection acts on each
+    /// track once, in the order first selected.
+    pub(crate) fn for_selection(
+        selected_track_ids: Vec<TrackId>,
+        displayed_track_ids: Vec<TrackId>,
+    ) -> Self {
+        let mut seen = HashSet::new();
+        let selected_track_ids = selected_track_ids
+            .into_iter()
+            .filter(|track_id| seen.insert(*track_id))
+            .collect();
+        Self {
+            selected_track_ids,
+            displayed_track_ids,
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -647,10 +669,7 @@ impl TrackRowContextMenu {
             (point.x() as f64, point.y() as f64)
         };
 
-        let invocation = TrackActionInvocation {
-            selected_track_ids: track_ids,
-            displayed_track_ids,
-        };
+        let invocation = TrackActionInvocation::for_selection(track_ids, displayed_track_ids);
         let invocation_serial = self.invocation_state.activate(invocation.clone());
         let local_action_group = format!("{TRACK_CONTEXT_ACTION_GROUP}-{invocation_serial}");
         let action_group = gio::SimpleActionGroup::new();
@@ -713,6 +732,7 @@ impl TrackRowContextMenu {
             });
         });
 
+        let parent_y = keep_on_screen(&popover, popover_parent.as_ref(), parent_x, parent_y);
         let rect = gdk::Rectangle::new(parent_x as i32, parent_y as i32, 1, 1);
         popover.set_pointing_to(Some(&rect));
         popover.popup();
@@ -900,6 +920,50 @@ fn track_context_popover() -> gtk::PopoverMenu {
     gtk::PopoverMenu::builder()
         .flags(gtk::PopoverMenuFlags::NESTED)
         .build()
+}
+
+/// Sustain300e: en la pantalla de 768 puntos el menú de una canción es casi
+/// tan alto como la ventana y lo de abajo (Quitar de la lista) quedaba fuera.
+/// Devuelve la `y` donde anclarlo para que se vea entero.
+fn keep_on_screen(popover: &gtk::PopoverMenu, parent: &gtk::Widget, x: f64, y: f64) -> f64 {
+    let Some(root) = parent.root() else {
+        return y;
+    };
+    let height = root.height();
+    let Some(point) = parent.compute_point(&root, &gtk::graphene::Point::new(x as f32, y as f32))
+    else {
+        return y;
+    };
+    let mut pending: Vec<gtk::Widget> = vec![popover.clone().upcast()];
+    while let Some(widget) = pending.pop() {
+        if let Some(scroller) = widget.downcast_ref::<gtk::ScrolledWindow>() {
+            // Si ni así cabe, se desplaza dentro de la ventana.
+            scroller.set_max_content_height((height - MENU_MARGIN).max(1));
+            scroller.set_propagate_natural_height(true);
+        }
+        let mut child = widget.first_child();
+        while let Some(next) = child {
+            child = next.next_sibling();
+            pending.push(next);
+        }
+    }
+    // El popover aún no está visible y mide 0: se mide su contenido.
+    let Some(content) = popover.child() else {
+        return y;
+    };
+    let natural = content.measure(gtk::Orientation::Vertical, -1).1 + MENU_MARGIN;
+    y - f64::from(menu_lift(point.y() as i32, natural, height))
+}
+
+const MENU_MARGIN: i32 = 24;
+
+/// Cuánto subir el ancla de un menú de alto `menu` abierto en `y`.
+fn menu_lift(y: i32, menu: i32, window: i32) -> i32 {
+    if y + menu <= window {
+        0
+    } else {
+        y - (window - menu).max(0).min(y)
+    }
 }
 
 fn add_to_playlist_submenu_model(
@@ -1160,6 +1224,13 @@ pub(crate) fn connect_context_gestures(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_menu_that_would_leave_the_window_is_lifted() {
+        assert_eq!(super::menu_lift(100, 300, 768), 0);
+        assert_eq!(super::menu_lift(700, 300, 768), 232);
+        assert_eq!(super::menu_lift(290, 900, 768), 290);
+    }
+
     use std::{
         cell::{Cell, RefCell},
         rc::Rc,
@@ -1350,6 +1421,18 @@ mod tests {
             TrackContextActionId::CopyFiles.detailed_action("track-context-17"),
             "track-context-17.copy-files"
         );
+    }
+
+    #[test]
+    fn a_track_selected_on_several_rows_is_acted_on_once() {
+        let id = |raw| TrackId::new(raw).expect("positive track id");
+        let invocation = TrackActionInvocation::for_selection(
+            vec![id(3), id(1), id(3), id(2), id(1)],
+            vec![id(3), id(1), id(3), id(2), id(1)],
+        );
+
+        assert_eq!(invocation.selected_track_ids, vec![id(3), id(1), id(2)]);
+        assert_eq!(invocation.displayed_track_ids.len(), 5);
     }
 
     #[test]

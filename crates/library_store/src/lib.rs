@@ -307,6 +307,18 @@ pub struct PendingScrobble {
     pub remaining: u64,
 }
 
+// Sustain300e: evento pendiente para envío directo a Koito (sin caducidad de 14 días).
+#[derive(Clone, Debug)]
+pub struct PendingKoito {
+    pub id: i64,
+    pub track_id: TrackId,
+    pub timestamp: i64,
+    pub source: PlaySource,
+    pub play_count: u64,
+    pub sent_count: u64,
+    pub remaining: u64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ScrobbleStatus {
     pub pending: u64,
@@ -369,6 +381,16 @@ pub trait LibraryStore: Send + Sync {
         Ok(())
     }
     fn scrobble_status(&self) -> StoreResult<ScrobbleStatus> {
+        Ok(ScrobbleStatus::default())
+    }
+    // Sustain300e: cola independiente para envío directo a Koito (más antigua a más reciente).
+    fn pending_koito(&self, _now: i64, _since: i64) -> StoreResult<Vec<PendingKoito>> {
+        Ok(Vec::new())
+    }
+    fn finish_koito(&self, _id: i64, _count: u64, _state: &str, _now: i64) -> StoreResult<()> {
+        Ok(())
+    }
+    fn koito_status(&self, _since: i64) -> StoreResult<ScrobbleStatus> {
         Ok(ScrobbleStatus::default())
     }
     /// Sustain300e: respaldo consistente antes de una edición múltiple; falla cerrado.
@@ -664,6 +686,16 @@ pub trait LibraryStore: Send + Sync {
     ) -> StoreResult<Option<SmartPlaylist>>;
     fn smart_playlists(&self) -> StoreResult<Vec<SmartPlaylist>>;
     fn delete_smart_playlist(&self, smart_playlist_id: SmartPlaylistId) -> StoreResult<()>;
+    /// The picture the user chose for a playlist, smart playlist or folder,
+    /// as encoded image bytes.
+    fn playlist_item_picture(&self, item: PlaylistItem) -> StoreResult<Option<Vec<u8>>>;
+    /// Keep `picture` as `item`'s, replacing any it had, or drop its picture
+    /// when `None`.
+    fn set_playlist_item_picture(
+        &self,
+        item: PlaylistItem,
+        picture: Option<&[u8]>,
+    ) -> StoreResult<()>;
     fn load_track_column_layout(
         &self,
         scope: TrackColumnLayoutScope,
@@ -990,6 +1022,18 @@ pub trait LibraryStore: Send + Sync {
     /// Sustain300e: lee todos los eventos de reproducción ordenados cronológicamente.
     fn play_events(&self) -> StoreResult<Vec<PlayEvent>> {
         Ok(Vec::new())
+    }
+
+    /// Sustain300e: lee los eventos visibles en la vista Historial (`cleared = 0`),
+    /// del más reciente al más antiguo.
+    fn visible_play_events(&self) -> StoreResult<Vec<PlayEvent>> {
+        Ok(Vec::new())
+    }
+
+    /// Sustain300e: oculta los eventos visibles en la vista Historial (`cleared = 1`)
+    /// sin borrar filas ni alterar contadores, valoraciones ni pendientes de Last.fm/iPod.
+    fn clear_play_history(&self) -> StoreResult<()> {
+        Ok(())
     }
 }
 

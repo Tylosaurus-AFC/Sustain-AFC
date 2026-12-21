@@ -809,6 +809,22 @@ ALTER TABLE sync_pioneer_databases RENAME TO sync_catalogue_databases;
 ALTER TABLE sync_pioneer_artwork RENAME TO sync_catalogue_artwork;
 "#;
 
+// Sustain300e: portado del original (migración 29 -> v48): imagen elegida
+// por el usuario para una lista, lista inteligente o carpeta, mostrada en su
+// cabecera en lugar de la portada del álbum. Cada fila pertenece exactamente
+// a un elemento y se elimina en cascada con él.
+pub(super) const ADD_PLAYLIST_ITEM_PICTURES_SQL: &str = r#"
+CREATE TABLE playlist_item_pictures (
+    playlist_id INTEGER UNIQUE REFERENCES playlists(id) ON DELETE CASCADE,
+    smart_playlist_id INTEGER UNIQUE REFERENCES smart_playlists(id) ON DELETE CASCADE,
+    playlist_folder_id INTEGER UNIQUE REFERENCES playlist_folders(id) ON DELETE CASCADE,
+    image BLOB NOT NULL,
+    CHECK ((playlist_id IS NOT NULL)
+         + (smart_playlist_id IS NOT NULL)
+         + (playlist_folder_id IS NOT NULL) = 1)
+);
+"#;
+
 // Migration 5 heals libraries that captured empty metadata strings from file
 // tags before Sustain normalized them at the read boundary. Empty tag values
 // are semantically absent and not all target containers can round-trip them.

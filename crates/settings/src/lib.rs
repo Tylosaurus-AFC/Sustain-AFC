@@ -17,12 +17,12 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 pub use sustain_domain::{
-    AnalysisSettings, BackgroundJobsSettings, BackgroundResourceUsage, BpmRange, CdEncodingProfile,
-    CdReadMode, DEFAULT_PLAYBACK_VOLUME_PERCENT, EncodingSettings, ITUNES_DJ_RECENT_CHOICES,
-    ITUNES_DJ_UPCOMING_CHOICES, ItunesDjSettings, ItunesDjSource, LibraryManagementMode,
-    LibrarySettings, OnlineSettings, PlaybackSettings, PlaylistFolderId, PlaylistId, PlaylistItem,
-    ShuffleMode, SmartPlaylistId, SmartShuffleEntropy, UiSettings, UiSidebarSelection,
-    UiWindowSize, UserSettings, VolumePercent,
+    AnalysisSettings, Appearance, BackgroundJobsSettings, BackgroundResourceUsage, BpmRange,
+    CdEncodingProfile, CdReadMode, DEFAULT_PLAYBACK_VOLUME_PERCENT, EncodingSettings,
+    ITUNES_DJ_RECENT_CHOICES, ITUNES_DJ_UPCOMING_CHOICES, ItunesDjSettings, ItunesDjSource,
+    LibraryManagementMode, LibrarySettings, ListSize, OnlineSettings, PlaybackSettings,
+    PlaylistFolderId, PlaylistId, PlaylistItem, ShuffleMode, SmartPlaylistId, SmartShuffleEntropy,
+    UiSettings, UiSidebarSelection, UiWindowSize, UserSettings, ViewAs, VolumePercent,
 };
 
 pub type SettingsResult<T> = Result<T, SettingsError>;
@@ -290,6 +290,8 @@ struct SettingsDocument {
     #[serde(default)]
     lastfm: sustain_domain::LastfmSettings,
     #[serde(default)]
+    koito: sustain_domain::KoitoSettings,
+    #[serde(default)]
     sharing: sustain_domain::SharingSettings,
     #[serde(default)]
     podcast_defaults: sustain_domain::PodcastDefaults,
@@ -461,9 +463,15 @@ struct UiSettingsDocument {
     #[serde(default)]
     sidebar_selection: UiSidebarSelectionDocument,
     #[serde(default)]
+    music_view_as: Option<ViewAsDocument>,
+    #[serde(default)]
+    playlists_view_as: ViewAsDocument,
+    #[serde(default)]
     sidebar_collapsed: bool,
     #[serde(default)]
     sidebar_width: Option<u32>,
+    #[serde(default)]
+    artist_list_width: Option<u32>,
     #[serde(default)]
     column_browser_visible: bool,
     #[serde(default)]
@@ -478,8 +486,21 @@ struct UiSettingsDocument {
     sidebar_show_duplicates: bool,
     #[serde(default = "default_view_visible")]
     sidebar_show_statistics: bool,
+    #[serde(default = "default_view_visible")]
+    sidebar_show_counts: bool,
+    #[serde(default = "default_view_visible")]
+    status_bar_visible: bool,
+    // Sustain300e: oculta por defecto en la barra lateral (de 173baa0d).
+    #[serde(default)]
+    sidebar_show_history: bool,
     #[serde(default)]
     now_playing_waveform: bool,
+    #[serde(default)]
+    appearance: AppearanceDocument,
+    #[serde(default = "default_song_list_size")]
+    song_list_size: ListSizeDocument,
+    #[serde(default = "default_sidebar_size")]
+    sidebar_size: ListSizeDocument,
     #[serde(default)]
     window_width: Option<u32>,
     #[serde(default)]
@@ -501,6 +522,8 @@ impl Default for UiSettingsDocument {
             unknown: toml::Table::new(),
             search_text: String::new(),
             sidebar_selection: UiSidebarSelectionDocument::default(),
+            music_view_as: None,
+            playlists_view_as: ViewAsDocument::default(),
             sidebar_collapsed: false,
             albums_cover_flow: false,
             device_convert_kbps: std::collections::BTreeMap::new(),
@@ -515,6 +538,7 @@ impl Default for UiSettingsDocument {
             device_volume_limit: std::collections::BTreeMap::new(),
             cover_flow_height: None,
             sidebar_width: None,
+            artist_list_width: None,
             column_browser_visible: false,
             column_browser_height: None,
             genius_sidebar_visible: false,
@@ -522,7 +546,13 @@ impl Default for UiSettingsDocument {
             playlists_section_collapsed: false,
             sidebar_show_duplicates: default_view_visible(),
             sidebar_show_statistics: default_view_visible(),
+            sidebar_show_counts: default_view_visible(),
+            status_bar_visible: default_view_visible(),
+            sidebar_show_history: false,
             now_playing_waveform: false,
+            appearance: AppearanceDocument::default(),
+            song_list_size: default_song_list_size(),
+            sidebar_size: default_sidebar_size(),
             window_width: None,
             mini_player_width: None,
             mini_player_height: None,
@@ -531,6 +561,95 @@ impl Default for UiSettingsDocument {
             device_sync_options: std::collections::BTreeMap::new(),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum AppearanceDocument {
+    #[default]
+    FollowSystem,
+    Light,
+    Dark,
+}
+
+impl AppearanceDocument {
+    fn from_domain(appearance: Appearance) -> Self {
+        match appearance {
+            Appearance::FollowSystem => Self::FollowSystem,
+            Appearance::Light => Self::Light,
+            Appearance::Dark => Self::Dark,
+        }
+    }
+
+    fn into_domain(self) -> Appearance {
+        match self {
+            Self::FollowSystem => Appearance::FollowSystem,
+            Self::Light => Appearance::Light,
+            Self::Dark => Appearance::Dark,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ViewAsDocument {
+    #[default]
+    List,
+    Albums,
+    #[serde(alias = "carousel")]
+    CoverFlow,
+}
+
+impl ViewAsDocument {
+    fn from_domain(view_as: ViewAs) -> Self {
+        match view_as {
+            ViewAs::List => Self::List,
+            ViewAs::Albums => Self::Albums,
+            ViewAs::CoverFlow => Self::CoverFlow,
+        }
+    }
+
+    fn into_domain(self) -> ViewAs {
+        match self {
+            Self::List => ViewAs::List,
+            Self::Albums => ViewAs::Albums,
+            Self::CoverFlow => ViewAs::CoverFlow,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ListSizeDocument {
+    Small,
+    Medium,
+    Large,
+}
+
+impl ListSizeDocument {
+    fn from_domain(size: ListSize) -> Self {
+        match size {
+            ListSize::Small => Self::Small,
+            ListSize::Medium => Self::Medium,
+            ListSize::Large => Self::Large,
+        }
+    }
+
+    fn into_domain(self) -> ListSize {
+        match self {
+            Self::Small => ListSize::Small,
+            Self::Medium => ListSize::Medium,
+            Self::Large => ListSize::Large,
+        }
+    }
+}
+
+fn default_song_list_size() -> ListSizeDocument {
+    ListSizeDocument::from_domain(UiSettings::default().song_list_size)
+}
+
+fn default_sidebar_size() -> ListSizeDocument {
+    ListSizeDocument::from_domain(UiSettings::default().sidebar_size)
 }
 
 fn default_view_visible() -> bool {
@@ -792,6 +911,7 @@ impl SettingsDocument {
         Self {
             sharing: *settings.sharing,
             lastfm: settings.lastfm,
+            koito: settings.koito,
             safety: settings.safety,
             podcast_defaults: settings.podcast_defaults,
             incoming_directory: settings.incoming_directory,
@@ -824,6 +944,8 @@ impl SettingsDocument {
                 sidebar_selection: UiSidebarSelectionDocument::from_domain(
                     settings.ui.sidebar_selection,
                 ),
+                music_view_as: Some(ViewAsDocument::from_domain(settings.ui.music_view_as)),
+                playlists_view_as: ViewAsDocument::from_domain(settings.ui.playlists_view_as),
                 sidebar_collapsed: settings.ui.sidebar_collapsed,
                 albums_cover_flow: settings.ui.albums_cover_flow,
                 device_convert_kbps: settings.ui.device_convert_kbps.clone(),
@@ -839,6 +961,7 @@ impl SettingsDocument {
                 device_sync_options: settings.ui.device_sync_options.clone(),
                 cover_flow_height: settings.ui.cover_flow_height,
                 sidebar_width: settings.ui.sidebar_width,
+                artist_list_width: settings.ui.artist_list_width,
                 column_browser_visible: settings.ui.column_browser_visible,
                 column_browser_height: settings.ui.column_browser_height,
                 genius_sidebar_visible: settings.ui.genius_sidebar_visible,
@@ -846,7 +969,13 @@ impl SettingsDocument {
                 playlists_section_collapsed: settings.ui.playlists_section_collapsed,
                 sidebar_show_duplicates: settings.ui.sidebar_show_duplicates,
                 sidebar_show_statistics: settings.ui.sidebar_show_statistics,
+                sidebar_show_counts: settings.ui.sidebar_show_counts,
+                status_bar_visible: settings.ui.status_bar_visible,
+                sidebar_show_history: settings.ui.sidebar_show_history,
                 now_playing_waveform: settings.ui.now_playing_waveform,
+                appearance: AppearanceDocument::from_domain(settings.ui.appearance),
+                song_list_size: ListSizeDocument::from_domain(settings.ui.song_list_size),
+                sidebar_size: ListSizeDocument::from_domain(settings.ui.sidebar_size),
                 mini_player_width: settings.ui.mini_player_width,
                 mini_player_height: settings.ui.mini_player_height,
                 window_width: settings.ui.window_size.map(|size| size.width),
@@ -892,6 +1021,7 @@ impl SettingsDocument {
         UserSettings {
             sharing: Box::new(self.sharing),
             lastfm: self.lastfm,
+            koito: self.koito,
             safety: self.safety,
             podcast_defaults: self.podcast_defaults.normalized(),
             incoming_directory: self.incoming_directory,
@@ -913,6 +1043,11 @@ impl SettingsDocument {
             },
             ui: UiSettings {
                 search_text: self.ui.search_text,
+                music_view_as: self
+                    .ui
+                    .music_view_as
+                    .map_or(ViewAs::List, ViewAsDocument::into_domain),
+                playlists_view_as: self.ui.playlists_view_as.into_domain(),
                 sidebar_selection: self.ui.sidebar_selection.into_domain(),
                 sidebar_collapsed: self.ui.sidebar_collapsed,
                 albums_cover_flow: self.ui.albums_cover_flow,
@@ -929,6 +1064,7 @@ impl SettingsDocument {
                 device_sync_options: self.ui.device_sync_options,
                 cover_flow_height: self.ui.cover_flow_height,
                 sidebar_width: self.ui.sidebar_width,
+                artist_list_width: self.ui.artist_list_width,
                 column_browser_visible: self.ui.column_browser_visible,
                 column_browser_height: self.ui.column_browser_height,
                 genius_sidebar_visible: self.ui.genius_sidebar_visible,
@@ -936,7 +1072,13 @@ impl SettingsDocument {
                 playlists_section_collapsed: self.ui.playlists_section_collapsed,
                 sidebar_show_duplicates: self.ui.sidebar_show_duplicates,
                 sidebar_show_statistics: self.ui.sidebar_show_statistics,
+                sidebar_show_counts: self.ui.sidebar_show_counts,
+                status_bar_visible: self.ui.status_bar_visible,
+                sidebar_show_history: self.ui.sidebar_show_history,
                 now_playing_waveform: self.ui.now_playing_waveform,
+                appearance: self.ui.appearance.into_domain(),
+                song_list_size: self.ui.song_list_size.into_domain(),
+                sidebar_size: self.ui.sidebar_size.into_domain(),
                 // A size is restored only whole and positive; anything
                 // else falls back to the default size.
                 mini_player_width: self.ui.mini_player_width,
@@ -1162,12 +1304,12 @@ mod tests {
     };
 
     use super::{
-        AnalysisSettings, BackgroundJobsSettings, BackgroundResourceUsage, BpmRange,
+        AnalysisSettings, Appearance, BackgroundJobsSettings, BackgroundResourceUsage, BpmRange,
         CdEncodingProfile, CdReadMode, DEFAULT_PLAYBACK_VOLUME_PERCENT, EncodingSettings,
-        InMemorySettingsStore, LibraryManagementMode, OnlineSettings, PlaylistId, PlaylistItem,
-        SettingsStore, ShuffleMode, SmartShuffleEntropy, TomlSettingsStore, UiSettings,
-        UiSidebarSelection, UiWindowSize, UserSettings, VolumePercent, atomic_replace,
-        create_temporary_sibling_file,
+        InMemorySettingsStore, LibraryManagementMode, ListSize, OnlineSettings, PlaylistId,
+        PlaylistItem, SettingsStore, ShuffleMode, SmartShuffleEntropy, TomlSettingsStore,
+        UiSettings, UiSidebarSelection, UiWindowSize, UserSettings, ViewAs, VolumePercent,
+        atomic_replace, create_temporary_sibling_file,
     };
 
     #[test]
@@ -1412,6 +1554,8 @@ mod tests {
                 sidebar_selection: UiSidebarSelection::Playlist(PlaylistItem::Playlist(
                     PlaylistId::new(7).expect("positive playlist id"),
                 )),
+                music_view_as: ViewAs::CoverFlow,
+                playlists_view_as: ViewAs::Albums,
                 sidebar_collapsed: true,
                 albums_cover_flow: true,
                 device_convert_kbps: Default::default(),
@@ -1475,6 +1619,7 @@ mod tests {
                 )]),
                 cover_flow_height: Some(380),
                 sidebar_width: Some(248),
+                artist_list_width: Some(320),
                 column_browser_visible: true,
                 column_browser_height: Some(193),
                 genius_sidebar_visible: true,
@@ -1484,7 +1629,13 @@ mod tests {
                 // persist rather than silently falling back to defaults.
                 sidebar_show_duplicates: false,
                 sidebar_show_statistics: false,
+                sidebar_show_counts: false,
+                status_bar_visible: false,
+                sidebar_show_history: true,
                 now_playing_waveform: true,
+                appearance: Appearance::Dark,
+                song_list_size: ListSize::Large,
+                sidebar_size: ListSize::Small,
                 mini_player_width: Some(420),
                 mini_player_height: Some(120),
                 window_size: Some(UiWindowSize {
@@ -1498,6 +1649,28 @@ mod tests {
 
         assert_eq!(store.save_settings(settings.clone()), Ok(()));
         assert_eq!(store.load_settings(), Ok(settings));
+
+        let root = path
+            .parent()
+            .and_then(|parent| parent.parent())
+            .expect("test path has two parents");
+        fs::remove_dir_all(root).expect("remove test settings directory");
+    }
+
+    #[test]
+    fn a_settings_file_older_than_appearance_and_list_sizes_loads_their_defaults() {
+        let path = unique_settings_path();
+        fs::create_dir_all(path.parent().expect("settings path has parent"))
+            .expect("create settings dir");
+        fs::write(&path, "[ui]\nsidebar_collapsed = true\n").expect("write older config");
+
+        let loaded = TomlSettingsStore::new(&path)
+            .load_settings()
+            .expect("load settings");
+        assert!(loaded.ui.sidebar_collapsed);
+        assert_eq!(loaded.ui.appearance, Appearance::FollowSystem);
+        assert_eq!(loaded.ui.song_list_size, ListSize::Small);
+        assert_eq!(loaded.ui.sidebar_size, ListSize::Medium);
 
         let root = path
             .parent()
@@ -1944,6 +2117,31 @@ mod tests {
         assert!(normalized.prefer_higher_rated);
 
         remove_settings_tree(&path);
+    }
+
+    // Sustain300e: la fila Álbumes sigue existiendo, así que su selección se conserva.
+    #[test]
+    fn an_albums_selection_is_kept_and_view_as_defaults_to_list() {
+        let doc: super::SettingsDocument = toml::from_str(
+            "[ui]
+albums_cover_flow = true
+[ui.sidebar_selection]
+kind = \"albums\"
+",
+        )
+        .expect("toml");
+        let ui = doc.into_settings().ui;
+        assert_eq!(ui.sidebar_selection, UiSidebarSelection::Albums);
+        assert_eq!(ui.music_view_as, ViewAs::List);
+        assert_eq!(ui.playlists_view_as, ViewAs::List);
+
+        let alias_doc: super::SettingsDocument = toml::from_str(
+            "[ui]\nmusic_view_as = \"carousel\"\nplaylists_view_as = \"cover_flow\"\n",
+        )
+        .expect("toml");
+        let alias_ui = alias_doc.into_settings().ui;
+        assert_eq!(alias_ui.music_view_as, ViewAs::CoverFlow);
+        assert_eq!(alias_ui.playlists_view_as, ViewAs::CoverFlow);
     }
 
     fn unique_settings_path() -> PathBuf {

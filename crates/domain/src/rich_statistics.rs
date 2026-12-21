@@ -285,10 +285,14 @@ fn compute_year_in_music(
             monthly_secs[idx] = monthly_secs[idx].saturating_add(secs);
         }
 
+        // Sustain300e: las notas de voz y otros archivos sin artista no compiten
+        // entre los artistas más escuchados.
         let artist_name = display_artist(track);
-        let artist_entry = artists.entry(artist_name).or_insert((0, 0));
-        artist_entry.0 = artist_entry.0.saturating_add(plays);
-        artist_entry.1 = artist_entry.1.saturating_add(secs);
+        if artist_name != "Unknown Artist" {
+            let artist_entry = artists.entry(artist_name).or_insert((0, 0));
+            artist_entry.0 = artist_entry.0.saturating_add(plays);
+            artist_entry.1 = artist_entry.1.saturating_add(secs);
+        }
 
         let track_entry = tracks_map.entry(track.id).or_insert((0, 0));
         track_entry.0 = track_entry.0.saturating_add(plays);

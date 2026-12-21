@@ -2,10 +2,32 @@
 // Copyright (C) 2026 AnnoyingTechnology
 
 //! Sustain300e: artistas, géneros y compositores con los bloques de álbum existentes.
+use super::palettes::SectionPalettes;
 use super::*;
-use crate::{content_stack::ContentStack, sidebar::PlaylistSidebar};
+use crate::{
+    content_stack::ContentStack,
+    playlists_header::header_icon_button,
+    sidebar::PlaylistSidebar,
+    status_bar::{duration_text, songs_text},
+    track_summary::TrackSummary,
+};
 use std::collections::BTreeMap;
 use sustain_app_runtime::{CollationKey, Track, TrackMetadata, normalize_query};
+
+/// Sustain300e: ancho mínimo y por defecto de la lista de artistas (portado de 4640094b).
+const ARTIST_LIST_MIN_WIDTH: i32 = 170;
+const ARTIST_LIST_DEFAULT_WIDTH: i32 = 220;
+/// Tamaño de carátula de álbum en el detalle de Artistas (proporcionado a 1366×768).
+const ARTIST_ALBUM_COVER_SIZE: i32 = ALBUM_TILE_COVER_SIZE;
+
+thread_local! {
+    static LAST_ARTIST_LIST_WIDTH: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
+/// Sustain300e: devuelve el último ancho de la lista de artistas para persistirlo en `sustain.toml`.
+pub(crate) fn list_width(fallback: Option<u32>) -> Option<u32> {
+    LAST_ARTIST_LIST_WIDTH.with(Cell::get).or(fallback)
+}
 
 #[derive(Clone, Copy, Debug)]
 enum Facet {
@@ -68,6 +90,10 @@ struct Browser {
     root: gtk::Box,
     model: gtk::StringList,
     selection: gtk::SingleSelection,
+    header_title: gtk::Label,
+    header_subtitle: gtk::Label,
+    play_button: gtk::Button,
+    shuffle_button: gtk::Button,
     detail: gtk::Box,
     facet_views: gtk::Stack,
     list: gtk::ListView,
@@ -75,14 +101,18 @@ struct Browser {
     columns: gtk::Paned,
     detail_scroll: gtk::ScrolledWindow,
     view: AlbumsView,
+    palettes: SectionPalettes,
     facet: Cell<Facet>,
     selected: RefCell<Option<CollationKey>>,
     groups: RefCell<Vec<Group>>,
+    shown_track_ids: RefCell<Vec<TrackId>>,
+    artist_list_width: Cell<i32>,
     rebuilding: Cell<bool>,
     queued: Cell<bool>,
     // Sustain300e: conserva el resultado y descarta trabajos anteriores a una invalidación.
     dirty: Cell<bool>,
     generation: Cell<u64>,
+    detail_generation: Cell<u64>,
 }
 
 pub(crate) fn install(stack: &ContentStack, sidebar: &PlaylistSidebar, view: &AlbumsView) {
@@ -95,19 +125,32 @@ pub(crate) fn install(stack: &ContentStack, sidebar: &PlaylistSidebar, view: &Al
     ]);
     selector.set_halign(gtk::Align::Center);
     root.append(&selector);
+    let saved_width = view
+        .runtime
+        .borrow()
+        .settings()
+        .ui
+        .artist_list_width
+        .and_then(|width| i32::try_from(width).ok())
+        .map_or(ARTIST_LIST_DEFAULT_WIDTH, |width| {
+            width.max(ARTIST_LIST_MIN_WIDTH)
+        });
     let columns = gtk::Paned::new(gtk::Orientation::Horizontal);
-    columns.set_position(220);
+    columns.set_position(saved_width);
+    columns.set_resize_start_child(false);
     columns.set_shrink_start_child(false);
+    columns.set_resize_end_child(true);
     columns.set_shrink_end_child(false);
     columns.set_vexpand(true);
     let model = gtk::StringList::new(&[]);
     let selection = gtk::SingleSelection::new(Some(model.clone()));
     let factory = gtk::SignalListItemFactory::new();
     let list = gtk::ListView::new(Some(selection.clone()), Some(factory.clone()));
+    list.add_css_class("artist-list");
     let left = gtk::ScrolledWindow::new();
     left.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     left.set_kinetic_scrolling(true);
-    left.set_min_content_width(170);
+    left.set_min_content_width(ARTIST_LIST_MIN_WIDTH);
     left.set_child(Some(&list));
     // Sustain300e: los géneros usan mosaicos reciclados y la misma selección.
     let genre_factory = gtk::SignalListItemFactory::new();
@@ -124,15 +167,25 @@ pub(crate) fn install(stack: &ContentStack, sidebar: &PlaylistSidebar, view: &Al
     facet_views.add_named(&left, Some("list"));
     facet_views.add_named(&genre_scroll, Some("mosaic"));
     columns.set_start_child(Some(&facet_views));
-    let detail = gtk::Box::new(gtk::Orientation::Vertical, 20);
+    // Sustain300e: cabecera opaca fija arriba con resumen y botones Reproducir/Aleatorio (portado de 24ab5c6a).
+    let (group_header, header_title, header_subtitle, play_button, shuffle_button) =
+        build_group_header();
+    let detail = gtk::Box::new(gtk::Orientation::Vertical, 16);
     detail.set_margin_start(12);
     detail.set_margin_end(12);
     detail.set_margin_top(12);
+    detail.set_margin_bottom(12);
     let detail_scroll = gtk::ScrolledWindow::new();
     detail_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     detail_scroll.set_kinetic_scrolling(true);
+    detail_scroll.set_vexpand(true);
     detail_scroll.set_child(Some(&detail));
-    columns.set_end_child(Some(&detail_scroll));
+    let detail_pane = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    detail_pane.set_hexpand(true);
+    detail_pane.set_vexpand(true);
+    detail_pane.append(&group_header);
+    detail_pane.append(&detail_scroll);
+    columns.set_end_child(Some(&detail_pane));
     root.append(&columns);
     root.set_visible(false);
     stack.widget().add_named(&root, Some("artists"));
@@ -140,6 +193,10 @@ pub(crate) fn install(stack: &ContentStack, sidebar: &PlaylistSidebar, view: &Al
         root,
         model,
         selection,
+        header_title,
+        header_subtitle,
+        play_button,
+        shuffle_button,
         detail,
         facet_views,
         list,
@@ -147,13 +204,39 @@ pub(crate) fn install(stack: &ContentStack, sidebar: &PlaylistSidebar, view: &Al
         columns,
         detail_scroll,
         view: view.clone(),
+        palettes: SectionPalettes::default(),
         facet: Cell::new(Facet::Artist),
         selected: RefCell::new(None),
         groups: RefCell::new(Vec::new()),
+        shown_track_ids: RefCell::new(Vec::new()),
+        artist_list_width: Cell::new(saved_width),
         rebuilding: Cell::new(false),
         queued: Cell::new(false),
         dirty: Cell::new(true),
         generation: Cell::new(0),
+        detail_generation: Cell::new(0),
+    });
+    for (button, shuffle) in [
+        (&browser.play_button, false),
+        (&browser.shuffle_button, true),
+    ] {
+        let weak = Rc::downgrade(&browser);
+        button.connect_clicked(move |_| {
+            if let Some(browser) = weak.upgrade() {
+                browser.play_shown_group(shuffle);
+            }
+        });
+    }
+    let weak = Rc::downgrade(&browser);
+    browser.columns.connect_position_notify(move |paned| {
+        if let Some(browser) = weak.upgrade()
+            && !browser.rebuilding.get()
+            && !matches!(browser.facet.get(), Facet::Genre)
+        {
+            let width = paned.position().max(ARTIST_LIST_MIN_WIDTH);
+            browser.artist_list_width.set(width);
+            LAST_ARTIST_LIST_WIDTH.with(|saved| saved.set(Some(width as u32)));
+        }
     });
     // Sustain300e: GTK recicla filas y calcula los albumes solo al enlazarlas.
     for factory in [factory, genre_factory] {
@@ -284,7 +367,7 @@ impl Browser {
         });
     }
 
-    fn apply_groups(&self, groups: Vec<Group>) {
+    fn apply_groups(self: &Rc<Self>, groups: Vec<Group>) {
         let profile = sustain_profiler::ProfileScope::start();
         self.rebuilding.set(true);
         let selected = self.selected.borrow().clone();
@@ -302,7 +385,11 @@ impl Browser {
         }
         self.facet_views
             .set_visible_child_name(if genre { "mosaic" } else { "list" });
-        self.columns.set_position(if genre { 300 } else { 220 });
+        self.columns.set_position(if genre {
+            300
+        } else {
+            self.artist_list_width.get().max(ARTIST_LIST_MIN_WIDTH)
+        });
         let labels: Vec<_> = groups.iter().map(|g| g.label.clone()).collect();
         *self.groups.borrow_mut() = groups;
         self.model.splice(
@@ -397,29 +484,78 @@ impl Browser {
         cover
     }
 
-    fn cover(&self, album: &AlbumViewModel, size: i32) -> gtk::Overlay {
-        let cover = build_cover_widget(size, "album-cover");
-        if let Some(source) = album.artwork_source.clone() {
-            let weak = cover.downgrade();
-            self.view.artwork_loader.request(
-                source,
-                Box::new(move |decoded| {
-                    if let Some(cover) = weak.upgrade() {
-                        apply_cover_texture(&cover, decoded.tile_texture, size);
-                    }
-                }),
-            );
+    fn play_shown_group(&self, shuffle: bool) {
+        let ordered_track_ids = self.shown_track_ids.borrow().clone();
+        if ordered_track_ids.is_empty() {
+            return;
         }
+        crate::list_playback::play_list(
+            &self.view.command_controller,
+            PlaybackQueueRequest {
+                source: PlaybackQueueSource::Album,
+                ordered_track_ids,
+            },
+            shuffle,
+            &self.view.playback_changed,
+        );
+    }
+
+    fn bind_album_cover(
+        self: &Rc<Self>,
+        block: &gtk::Box,
+        album: &AlbumViewModel,
+        size: i32,
+        generation: u64,
+    ) -> gtk::Overlay {
+        let cover = build_cover_widget(size, "album-cover");
+        let Some(source) = album.artwork_source.clone() else {
+            return cover;
+        };
+        if let Some(decoded) = self.view.artwork_loader.cached(&source) {
+            apply_cover_texture(&cover, decoded.tile_texture, size);
+            if let Some(palette) = decoded.palette {
+                block.add_css_class(&self.palettes.acquire(palette));
+            }
+            return cover;
+        }
+        let weak_browser = Rc::downgrade(self);
+        let weak_cover = cover.downgrade();
+        let weak_block = block.downgrade();
+        self.view.artwork_loader.request(
+            source,
+            Box::new(move |decoded| {
+                let Some(browser) = weak_browser.upgrade() else {
+                    return;
+                };
+                if browser.detail_generation.get() != generation {
+                    return;
+                }
+                if let Some(cover) = weak_cover.upgrade() {
+                    apply_cover_texture(&cover, decoded.tile_texture, size);
+                }
+                if let (Some(block), Some(palette)) = (weak_block.upgrade(), decoded.palette) {
+                    block.add_css_class(&browser.palettes.acquire(palette));
+                }
+            }),
+        );
         cover
     }
 
-    fn show_group(&self) {
+    fn show_group(self: &Rc<Self>) {
+        let generation = self.detail_generation.get().wrapping_add(1);
+        self.detail_generation.set(generation);
+        self.palettes.clear();
         while let Some(child) = self.detail.first_child() {
             self.detail.remove(&child);
         }
         let groups = self.groups.borrow();
         let selected = self.selected.borrow();
         let Some(group) = groups.iter().find(|g| Some(&g.key) == selected.as_ref()) else {
+            self.header_title.set_text("");
+            self.header_subtitle.set_text("");
+            self.play_button.set_sensitive(false);
+            self.shuffle_button.set_sensitive(false);
+            self.shown_track_ids.borrow_mut().clear();
             self.detail.append(&label(&gettext("No results")));
             return;
         };
@@ -430,40 +566,48 @@ impl Browser {
             runtime.settings().library.honor_sort_tags,
         );
         drop(runtime);
-        let heading = label(&group.label);
-        heading.add_css_class("artist-group-heading");
-        let group_header = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        group_header.append(&heading);
-        let summary = label(&format!(
-            "{} · {}",
-            album_count_text(albums.len()),
-            crate::status_bar::songs_text(group.tracks.len())
-        ));
-        summary.add_css_class("dim-label");
-        group_header.append(&summary);
-        self.detail.append(&group_header);
+        let summary = TrackSummary::of_tracks(&group.tracks);
+        self.header_title.set_text(&group.label);
+        self.header_subtitle
+            .set_text(&group_summary_text(albums.len(), summary));
+        let ordered_ids: Vec<TrackId> = albums
+            .iter()
+            .flat_map(|album| album.tracks.iter().map(|track| track.id))
+            .collect();
+        let has_tracks = !ordered_ids.is_empty();
+        self.play_button.set_sensitive(has_tracks);
+        self.shuffle_button.set_sensitive(has_tracks);
+        *self.shown_track_ids.borrow_mut() = ordered_ids;
         for album in albums {
-            let block = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            let block = gtk::Box::new(gtk::Orientation::Horizontal, 16);
             block.add_css_class("artist-album-block");
             let artwork = gtk::Box::new(gtk::Orientation::Vertical, 6);
             artwork.set_valign(gtk::Align::Start);
-            artwork.append(&self.cover(&album, 112));
+            artwork.append(&self.bind_album_cover(
+                &block,
+                &album,
+                ARTIST_ALBUM_COVER_SIZE,
+                generation,
+            ));
             let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
             body.set_hexpand(true);
             let title = label(&album.title);
             title.add_css_class("heading");
+            title.add_css_class("album-detail-palette-primary");
             let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
             header.add_css_class("artist-album-header");
             header.append(&title);
             if let Some(year) = album.year {
                 let year = gtk::Label::new(Some(&year.to_string()));
                 year.add_css_class("dim-label");
+                year.add_css_class("album-detail-palette-secondary");
                 header.append(&year);
             }
             body.append(&header);
             if !matches!(self.facet.get(), Facet::Artist) {
                 let artist = label(&album.artist);
                 artist.add_css_class("dim-label");
+                artist.add_css_class("album-detail-palette-secondary");
                 body.append(&artist);
             }
             if let Some(track) = album.tracks.first() {
@@ -488,6 +632,51 @@ impl Browser {
             self.detail.append(&block);
         }
     }
+}
+
+/// Sustain300e: cabecera opaca fija del artista/género/compositor con Reproducir y Aleatorio (portado de 24ab5c6a).
+fn build_group_header() -> (gtk::Box, gtk::Label, gtk::Label, gtk::Button, gtk::Button) {
+    let header = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    header.add_css_class("playlists-header");
+    header.add_css_class("artist-header");
+    let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let title = gtk::Label::new(None);
+    title.add_css_class("playlists-header-title");
+    title.add_css_class("artist-group-heading");
+    title.set_xalign(0.0);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title_row.append(&title);
+    let play_button = header_icon_button(
+        "media-playback-start-symbolic",
+        &sustain_i18n::pgettext("playback control", "Play"),
+    );
+    play_button.set_sensitive(false);
+    title_row.append(&play_button);
+    let shuffle_button = header_icon_button(
+        "media-playlist-shuffle-symbolic",
+        &sustain_i18n::pgettext("playback control", "Shuffle"),
+    );
+    shuffle_button.set_sensitive(false);
+    title_row.append(&shuffle_button);
+    header.append(&title_row);
+    let subtitle = gtk::Label::new(None);
+    subtitle.add_css_class("playlists-header-subtitle");
+    subtitle.set_xalign(0.0);
+    subtitle.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    header.append(&subtitle);
+    (header, title, subtitle, play_button, shuffle_button)
+}
+
+fn group_summary_text(album_count: usize, summary: TrackSummary) -> String {
+    let mut parts = vec![
+        album_count_text(album_count),
+        songs_text(summary.track_count),
+    ];
+    if summary.duration_seconds > 0 {
+        let duration = duration_text(summary.duration_seconds);
+        parts.push(duration);
+    }
+    sustain_i18n::phrase_list(&parts)
 }
 
 // Sustain300e: el recuento describe álbumes, no canciones, también en la lista lateral.

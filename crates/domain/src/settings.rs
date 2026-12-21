@@ -248,6 +248,10 @@ pub struct UiSettings {
     /// so a single enum captures both *which page* (Music / Albums /
     /// Playlists) and *which playlist* in one value.
     pub sidebar_selection: UiSidebarSelection,
+    /// How Music shows the library (#464; port of d22af8b9).
+    pub music_view_as: ViewAs,
+    /// How playlists show their tracks (#464; port of 849d4aeb).
+    pub playlists_view_as: ViewAs,
     /// Whether the sidebar is slid out of view. The content beneath
     /// still occupies the full window width; the sidebar comes back
     /// from the floating bottom-left collapse toggle.
@@ -258,6 +262,9 @@ pub struct UiSettings {
     /// the sidebar does not zero this out, so re-expanding restores
     /// the same width.
     pub sidebar_width: Option<u32>,
+    /// Sustain300e: portado de upstream 4640094b (`ui.artist_list_width`).
+    /// Ancho en píxeles que el usuario arrastró en la lista de artistas.
+    pub artist_list_width: Option<u32>,
     // Sustain300e: estado del explorador de columnas de Música.
     pub column_browser_visible: bool,
     pub column_browser_height: Option<u32>,
@@ -276,15 +283,66 @@ pub struct UiSettings {
     /// Whether the sidebar's Library → Statistics row is shown. On by
     /// default.
     pub sidebar_show_statistics: bool,
+    /// Whether the sidebar shows the track count of the Music row, the
+    /// album count of the Albums row, and the track count of every
+    /// playlist at its right. On by default.
+    pub sidebar_show_counts: bool,
+    /// Whether the status bar runs along the bottom of the window. When
+    /// it is hidden, its summary and notifications float in an opaque
+    /// pill instead. Shown by default.
+    pub status_bar_visible: bool,
+    /// Sustain300e: mostrar la entrada Historial en la barra lateral (oculta por defecto; de 173baa0d).
+    pub sidebar_show_history: bool,
     /// Whether Now Playing shows the playing track's waveform in place
     /// of its progress bar, when the track has one. Off by default.
     pub now_playing_waveform: bool,
+    /// Whether Sustain is drawn light or dark, or as the desktop asks.
+    pub appearance: Appearance,
+    /// How large the song lists draw their rows. Small, the dense table,
+    /// by default.
+    pub song_list_size: ListSize,
+    /// How large the sidebar draws its rows. Medium by default.
+    pub sidebar_size: ListSize,
     /// The main window's size when it is neither maximized nor full
     /// screen. `None` until a session has ended: the window opens at its
     /// default size.
     pub window_size: Option<UiWindowSize>,
     /// Whether the main window was maximized when the session ended.
     pub window_maximized: bool,
+}
+
+/// Whether Sustain is drawn with GTK's light or dark appearance. Both are
+/// the toolkit's own; Sustain has no themes of its own.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Appearance {
+    /// Light or dark as the desktop's style asks.
+    #[default]
+    FollowSystem,
+    Light,
+    Dark,
+}
+
+/// How a pane shows its set of tracks, the library or a playlist: the
+/// main menu's and the status bar's View As (#464; Sustain300e: ofrece
+/// nuestro Cover Flow propio como tercera opción).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ViewAs {
+    /// A table of the tracks.
+    #[default]
+    List,
+    /// A grid of their albums' covers.
+    Albums,
+    /// Sustain300e: nuestro Cover Flow propio.
+    CoverFlow,
+}
+
+/// How large a list draws its rows: their text and, growing faster, the
+/// room around it. Each list has its own default.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ListSize {
+    Small,
+    Medium,
+    Large,
 }
 
 /// A window size in logical pixels; both sides are positive.
@@ -314,8 +372,11 @@ impl Default for UiSettings {
             cover_flow_height: None,
             search_text: String::new(),
             sidebar_selection: UiSidebarSelection::default(),
+            music_view_as: ViewAs::default(),
+            playlists_view_as: ViewAs::default(),
             sidebar_collapsed: false,
             sidebar_width: None,
+            artist_list_width: None,
             column_browser_visible: false,
             column_browser_height: None,
             genius_sidebar_visible: false,
@@ -323,7 +384,13 @@ impl Default for UiSettings {
             playlists_section_collapsed: false,
             sidebar_show_duplicates: true,
             sidebar_show_statistics: true,
+            sidebar_show_counts: true,
+            status_bar_visible: true,
+            sidebar_show_history: false,
             now_playing_waveform: false,
+            appearance: Appearance::default(),
+            song_list_size: ListSize::Small,
+            sidebar_size: ListSize::Medium,
             window_size: None,
             window_maximized: false,
         }
@@ -336,7 +403,8 @@ impl Default for UiSettings {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum UiSidebarSelection {
     /// Library → Music. Default for a fresh install and the natural
-    /// landing surface — a full track table of the whole library.
+    /// landing surface: the whole library, shown as
+    /// [`UiSettings::music_view_as`] says.
     #[default]
     Music,
     /// Library → Albums. Full-width album-cover grid.
@@ -634,6 +702,15 @@ impl Default for LastfmSettings {
     }
 }
 
+// Sustain300e: opciones públicas de Koito; la URL y el token viven en koito.json (permisos 0600).
+// Desactivado por omisión; koito_desde (unix) evita enviar historial antiguo por accidente al activar.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct KoitoSettings {
+    pub enabled: bool,
+    pub koito_desde: Option<i64>,
+}
+
 // Sustain300e: escrituras voluntarias, desactivadas para instalaciones nuevas.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -646,6 +723,7 @@ pub struct SafetySettings {
 pub struct UserSettings {
     pub safety: SafetySettings,
     pub lastfm: LastfmSettings,
+    pub koito: KoitoSettings,
     // Sustain300e: indirecto para no agrandar los comandos UpdateSettings.
     pub sharing: Box<SharingSettings>,
     /// Sustain300e: carpeta de episodios; None usa el directorio XDG de datos.
@@ -676,6 +754,7 @@ impl UserSettings {
             },
             sharing: Box::default(),
             lastfm: LastfmSettings::default(),
+            koito: KoitoSettings::default(),
             safety: SafetySettings::default(),
             podcast_defaults: Default::default(),
             incoming_directory: None,

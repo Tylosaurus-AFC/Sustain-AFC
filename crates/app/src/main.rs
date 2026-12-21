@@ -65,6 +65,32 @@ fn main() {
     }
     sustain_profiler::profile_startup!(startup_profile, "locale bound");
 
+    // Sustain300e: Wrapped propio. Solo lee la base (sin bloqueos ni escritura) y no abre la UI.
+    if cli.wrapped {
+        let defaults = launch::XdgDefaults {
+            config: sustain_settings::default_settings_path(),
+            database: sustain_library_store::default_database_path(),
+            cache_dir: launch::default_cache_dir(),
+        };
+        let working_dir = std::env::current_dir().ok();
+        let result = launch::resolve_paths(&cli, working_dir.as_deref(), &defaults)
+            .map_err(|error| format!("cannot resolve on-disk locations: {error}"))
+            .and_then(|paths| {
+                // Carpeta de la biblioteca (para las carátulas); si falta, la web usa emblemas.
+                use sustain_settings::SettingsStore;
+                let root = sustain_settings::TomlSettingsStore::new(&paths.config)
+                    .load_settings()
+                    .ok()
+                    .and_then(|settings| settings.library.path);
+                sustain_app_runtime::wrapped::ejecutar(&paths.database, root.as_deref())
+            });
+        if let Err(error) = result {
+            eprintln!("Sustain Wrapped: {error}");
+            process::exit(1);
+        }
+        return;
+    }
+
     // Sustain300e: escoger antes de abrir SQLite o adquirir los bloqueos.
     if !cli.force_backfill {
         match sustain_ui_gtk::choose_library_at_startup(cli.choose_library) {
@@ -330,6 +356,14 @@ fn main() {
                 .unwrap_or_else(|| layout.settings.with_file_name("lastfm.json"))
         };
         runtime.start_lastfm(credentials, legacy);
+        let koito_credentials = if cli.local_scope {
+            layout.settings.with_file_name("koito.json")
+        } else {
+            std::env::var_os("SUSTAIN300E_KOITO_FILE")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| layout.settings.with_file_name("koito.json"))
+        };
+        runtime.start_koito(koito_credentials);
     }
     // Known GTK/GDK runtime warning on some Wayland/Vulkan setups:
     // `vkAcquireNextImageKHR(): ... VK_SUBOPTIMAL_KHR`.

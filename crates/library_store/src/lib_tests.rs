@@ -91,6 +91,41 @@ fn lastfm_statistics_and_event_rollback_together() {
 }
 
 #[test]
+fn clear_play_history_hides_visible_events_without_touching_counts_ratings_or_lastfm() {
+    let store = SqliteLibraryStore::open_in_memory().expect("base sintética");
+    let mut t = track(1, "song.flac");
+    t.rating = Rating::new(4).expect("valoración");
+    t.statistics.play_count = 2;
+    store.save_track(t.clone()).expect("pista");
+    store
+        .record_play_with_statistics(t.id, &t.statistics, 1_700_000_000, true)
+        .expect("evento 1");
+    store
+        .record_play_event(t.id, 1_700_000_060, sustain_domain::PlaySource::Ipod, 1)
+        .expect("evento 2");
+
+    let visible_before = store.visible_play_events().expect("visibles");
+    assert_eq!(visible_before.len(), 2);
+    assert_eq!(visible_before[0].played_at_unix, 1_700_000_060);
+    assert_eq!(visible_before[1].played_at_unix, 1_700_000_000);
+
+    store.clear_play_history().expect("limpiar historial");
+
+    assert!(store.visible_play_events().expect("vacío").is_empty());
+    assert_eq!(store.play_events().expect("eventos conservados").len(), 2);
+    let saved = store.track(t.id).expect("leer").expect("existe");
+    assert_eq!(saved.statistics.play_count, 2);
+    assert_eq!(saved.rating.stars(), 4);
+    assert_eq!(
+        store
+            .pending_scrobbles(1_700_000_100)
+            .expect("pendientes Last.fm")
+            .len(),
+        2
+    );
+}
+
+#[test]
 fn sqlite_store_rejects_whole_row_replacement_by_id() {
     let store = SqliteLibraryStore::open_in_memory().expect("store");
     let first = track(1, "old.flac");
@@ -814,6 +849,56 @@ fn sqlite_store_persists_nested_folder_parent() {
         .expect("load succeeds")
         .expect("child exists");
     assert_eq!(loaded.parent_folder_id, Some(parent.id));
+}
+
+#[test]
+fn a_chosen_picture_is_kept_replaced_dropped_and_goes_with_its_list() {
+    let store = SqliteLibraryStore::open_in_memory().expect("open in-memory sqlite store");
+    let mixes = folder(1, "Mixes", None, 0);
+    let mut late_night = playlist(1, "Late Night", Vec::new());
+    late_night.parent_folder_id = Some(mixes.id);
+    let calm = playlist(2, "Calm", Vec::new());
+    assert_eq!(store.save_playlist_folder(mixes.clone()), Ok(()));
+    assert_eq!(store.save_playlist(late_night.clone()), Ok(()));
+    assert_eq!(store.save_playlist(calm.clone()), Ok(()));
+    let folder_item = super::PlaylistItem::Folder(mixes.id);
+    let nested = super::PlaylistItem::Playlist(late_night.id);
+    let other = super::PlaylistItem::Playlist(calm.id);
+
+    assert_eq!(store.playlist_item_picture(nested), Ok(None));
+    assert_eq!(
+        store.set_playlist_item_picture(nested, Some(b"first")),
+        Ok(())
+    );
+    assert_eq!(
+        store.set_playlist_item_picture(nested, Some(b"second")),
+        Ok(())
+    );
+    assert_eq!(
+        store.set_playlist_item_picture(folder_item, Some(b"folder")),
+        Ok(())
+    );
+    assert_eq!(
+        store.set_playlist_item_picture(other, Some(b"calm")),
+        Ok(())
+    );
+    assert_eq!(
+        store.playlist_item_picture(nested),
+        Ok(Some(b"second".to_vec()))
+    );
+    assert_eq!(
+        store.playlist_item_picture(folder_item),
+        Ok(Some(b"folder".to_vec()))
+    );
+
+    assert_eq!(store.set_playlist_item_picture(other, None), Ok(()));
+    assert_eq!(store.playlist_item_picture(other), Ok(None));
+
+    assert_eq!(store.delete_playlist_folder(mixes.id), Ok(()));
+    assert_eq!(store.save_playlist_folder(mixes), Ok(()));
+    assert_eq!(store.save_playlist(late_night), Ok(()));
+    assert_eq!(store.playlist_item_picture(folder_item), Ok(None));
+    assert_eq!(store.playlist_item_picture(nested), Ok(None));
 }
 
 #[test]

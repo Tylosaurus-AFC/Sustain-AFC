@@ -6,12 +6,14 @@
 // confines a `#![allow(unsafe_code)]` to a small module exposing a safe API.
 
 pub mod cast;
+pub mod koito;
 pub mod lastfm;
 pub mod startup_trace;
+pub mod wrapped;
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
     time::SystemTime,
@@ -24,20 +26,21 @@ pub use sustain_device_sync::{
     sync_ipod_info,
 };
 pub use sustain_domain::{
-    AlbumRating, AlbumRatingKey, AnalysisSettings, ApplicationCommand, BackgroundJobsSettings,
-    BackgroundResourceUsage, Bpm, BpmRange, Calendar, CalendarDate, CdEncodingProfile, CdReadMode,
-    Clock, CollationKey, ContentAdvisory, DEFAULT_PLAYBACK_VOLUME_PERCENT, DecadeCount,
-    DeviceAlbumSelection, DeviceKind, DeviceLayout, DevicePlayComparison, DeviceRelativePath,
-    DeviceSyncOptions, DeviceVideoSyncMode, DuplicateArtworkQuality, DuplicateConsolidationRequest,
-    DuplicateGroup, DuplicateMatchMode, DuplicateMergeChoices, DuplicateMetadataField,
-    DuplicateMetadataFieldSelection, DuplicateMetadataSelection, EncodingSettings, FieldChange,
-    FilesPerFolderCap, GenreBreakdown, GenreDistribution, GenrePlayCount, GenreRating, GenreShare,
-    ITUNES_DJ_MAX_RECENT_HISTORY, ITUNES_DJ_RECENT_CHOICES, ITUNES_DJ_UPCOMING_CHOICES,
-    ItunesDjCandidate, ItunesDjEntry, ItunesDjEntryOrigin, ItunesDjSettings, ItunesDjSnapshot,
-    ItunesDjSource, LazyPickContext, LibraryManagementMode, LibrarySettings, LibraryStatistics,
-    ListeningStreak, LocalCalendarDate, MediaType, MetadataChange, MonotonicClock, MusicalKey,
-    OtherGenres, PlayEvent, PlaySource, PlayStatistics, PlayableId, PlaybackCommand,
-    PlaybackLocation, PlaybackOptions, PlaybackQueue, PlaybackQueueEntry, PlaybackQueueEntryKind,
+    AlbumRating, AlbumRatingKey, AnalysisSettings, Appearance, ApplicationCommand,
+    BackgroundJobsSettings, BackgroundResourceUsage, Bpm, BpmRange, Calendar, CalendarDate,
+    CdEncodingProfile, CdReadMode, Clock, CollationKey, ContentAdvisory,
+    DEFAULT_PLAYBACK_VOLUME_PERCENT, DecadeCount, DeviceAlbumSelection, DeviceKind, DeviceLayout,
+    DevicePlayComparison, DeviceRelativePath, DeviceSyncOptions, DeviceVideoSyncMode,
+    DuplicateArtworkQuality, DuplicateConsolidationRequest, DuplicateGroup, DuplicateMatchMode,
+    DuplicateMergeChoices, DuplicateMetadataField, DuplicateMetadataFieldSelection,
+    DuplicateMetadataSelection, EncodingSettings, FieldChange, FilesPerFolderCap, GenreBreakdown,
+    GenreDistribution, GenrePlayCount, GenreRating, GenreShare, ITUNES_DJ_MAX_RECENT_HISTORY,
+    ITUNES_DJ_RECENT_CHOICES, ITUNES_DJ_UPCOMING_CHOICES, ItunesDjCandidate, ItunesDjEntry,
+    ItunesDjEntryOrigin, ItunesDjSettings, ItunesDjSnapshot, ItunesDjSource, LazyPickContext,
+    LibraryManagementMode, LibrarySettings, LibraryStatistics, ListSize, ListeningStreak,
+    LocalCalendarDate, MediaType, MetadataChange, MonotonicClock, MusicalKey, OtherGenres,
+    PlayEvent, PlaySource, PlayStatistics, PlayableId, PlaybackCommand, PlaybackLocation,
+    PlaybackOptions, PlaybackQueue, PlaybackQueueEntry, PlaybackQueueEntryKind,
     PlaybackQueueRequest, PlaybackQueueSource, PlaybackSession, PlaybackSettings, PlaybackSource,
     PlaybackState, Playlist, PlaylistEntry, PlaylistFolder, PlaylistFolderId, PlaylistId,
     PlaylistItem, PlaylistTree, PlaylistTreeNode, QualityBucket, QualityDistribution, QualityRange,
@@ -50,7 +53,7 @@ pub use sustain_domain::{
     SyncDeviceId, SyncedLyrics, SystemMonotonicClock, Track, TrackAvailability, TrackColumnEntry,
     TrackColumnLayout, TrackColumnLayoutScope, TrackColumnSort, TrackContentHash, TrackFields,
     TrackId, TrackLocation, TrackMetadata, TrackRelativePath, UiSettings, UiSidebarSelection,
-    UiWindowSize, UserSettings, VerifiedDuplicateMerge, VolumePercent, WaveformSegment,
+    UiWindowSize, UserSettings, VerifiedDuplicateMerge, ViewAs, VolumePercent, WaveformSegment,
     WaveformSegments, YearCount, YearInMusic, compare_optional_text, compute_library_statistics,
     compute_rich_statistics, default_duplicate_merge_choices, duplicate_audio_quality,
     effective_sort_key, highest_quality_duplicate_artwork, matching_tracks,
@@ -109,8 +112,8 @@ pub(crate) fn track_artist_name(track: &Track) -> Option<&str> {
         .filter(|artist| !artist.is_empty())
 }
 
-pub(crate) mod artwork_fetcher;
 mod audio_cd_playback;
+pub(crate) mod candidate_fetcher;
 mod cd_import;
 mod commands;
 mod device_plan_scheduler;
@@ -198,7 +201,10 @@ pub use sustain_smart_shuffle::{
     SmartShuffleIndex,
 };
 
-pub use artwork_fetcher::{ArtworkFetchOutcome, ArtworkFetchResult};
+pub use candidate_fetcher::{
+    ArtworkFetchOutcome, ArtworkFetchResult, CandidateCompletion, LyricsFetchOutcome,
+    TagsFetchOutcome,
+};
 pub use force_backfill::{ForceBackfillOutcome, ForceBackfillProgress, ForceBackfillSummary};
 pub use library_hydration::LibraryHydrationSnapshot;
 pub use library_scan::run_library_scan_task;
@@ -227,7 +233,7 @@ pub type ApplicationRuntimeResult<T> = Result<T, ApplicationRuntimeError>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ApplicationRuntimeError {
-    ArtworkFetchingUnavailable,
+    OnlineRetrievalUnavailable,
     /// A fetched cover arrived after the track's artwork was set or
     /// cleared by other means, so it was not applied.
     FetchedArtworkSuperseded,
@@ -533,6 +539,7 @@ pub struct LibraryConsolidationSummary {
 
 pub struct ApplicationRuntime {
     lastfm: Option<lastfm::Service>,
+    koito: Option<koito::Service>,
     sharing_server: Option<sharing::SharingServer>,
     settings: UserSettings,
     settings_store: Option<Box<dyn SettingsStore>>,
@@ -604,7 +611,7 @@ pub struct ApplicationRuntime {
     youtube_audio_replacement_notification_ids: BTreeMap<TrackId, NotificationId>,
     pending_youtube_audio_replacements: BTreeMap<TrackId, usize>,
     remote_metadata_service: Option<Arc<dyn RemoteMetadataService>>,
-    artwork_fetcher: Option<artwork_fetcher::ArtworkFetcher>,
+    candidate_fetcher: Option<candidate_fetcher::CandidateFetcher>,
     artwork_fetch_result_sink: Option<async_channel::Sender<ArtworkFetchResult>>,
     /// Each track's artwork revision this session, bumped by every set or
     /// clear; a track absent here is at the default revision.
@@ -881,6 +888,7 @@ impl ApplicationRuntime {
             settings_store,
             sharing_server: None,
             lastfm: None,
+            koito: None,
             library_store: None,
             metadata_service: None,
             playback_service: None,
@@ -927,7 +935,7 @@ impl ApplicationRuntime {
             youtube_audio_replacement_notification_ids: BTreeMap::new(),
             pending_youtube_audio_replacements: BTreeMap::new(),
             remote_metadata_service: None,
-            artwork_fetcher: None,
+            candidate_fetcher: None,
             artwork_fetch_result_sink: None,
             artwork_revisions: BTreeMap::new(),
             analysis_scheduler: None,
@@ -1482,11 +1490,10 @@ impl ApplicationRuntime {
     }
 
     /// Install a networked metadata service. The service is consumed
-    /// by the artwork fetcher (and, in time, by tag-backfill and
-    /// fingerprint-identification pipelines). Calling this without
-    /// also calling [`Self::start_artwork_fetcher`] simply stores
+    /// by the candidate fetcher and the online scheduler. Calling this
+    /// without also calling [`Self::start_candidate_fetcher`] simply stores
     /// the handle; submissions return
-    /// [`ApplicationRuntimeError::ArtworkFetchingUnavailable`] until
+    /// [`ApplicationRuntimeError::OnlineRetrievalUnavailable`] until
     /// the worker is started.
     pub fn set_remote_metadata_service(&mut self, service: Arc<dyn RemoteMetadataService>) {
         self.remote_metadata_service = Some(service);
@@ -1496,17 +1503,17 @@ impl ApplicationRuntime {
         self.remote_metadata_service.clone()
     }
 
-    /// Spin up the artwork-fetcher worker against the previously
+    /// Spin up the candidate-fetcher worker against the previously
     /// installed remote metadata service. Returns
-    /// [`ApplicationRuntimeError::ArtworkFetchingUnavailable`] if no
+    /// [`ApplicationRuntimeError::OnlineRetrievalUnavailable`] if no
     /// service has been set — that state is legitimate (a build
     /// without a remote service still has to start).
-    pub fn start_artwork_fetcher(&mut self) -> ApplicationRuntimeResult<()> {
+    pub fn start_candidate_fetcher(&mut self) -> ApplicationRuntimeResult<()> {
         let service = self
             .remote_metadata_service
             .clone()
-            .ok_or(ApplicationRuntimeError::ArtworkFetchingUnavailable)?;
-        self.artwork_fetcher = Some(artwork_fetcher::ArtworkFetcher::start(service));
+            .ok_or(ApplicationRuntimeError::OnlineRetrievalUnavailable)?;
+        self.candidate_fetcher = Some(candidate_fetcher::CandidateFetcher::start(service));
         Ok(())
     }
 
@@ -1523,8 +1530,8 @@ impl ApplicationRuntime {
 
     /// Drop the fetcher's sender and join its worker. Safe at app
     /// shutdown; idempotent across multiple calls.
-    pub fn shutdown_artwork_fetcher(&mut self) {
-        if let Some(fetcher) = self.artwork_fetcher.take() {
+    pub fn shutdown_candidate_fetcher(&mut self) {
+        if let Some(fetcher) = self.candidate_fetcher.take() {
             fetcher.shutdown();
         }
     }
@@ -1564,20 +1571,14 @@ impl ApplicationRuntime {
                 // off one decode (the analyzer caches the samples), gated
                 // by the single `audio` capability. Decode that larger
                 // region FIRST so the BPM/key window below is sliced from
-                // its centre rather than decoded again. Long tracks skip
-                // the waveform entirely — a whole-track decode of a
-                // multi-hour file is gigabytes of working set for what, at
-                // that length, is a coarse smear; their acoustics come
-                // from a centered sample instead, and their Pioneer export
-                // carries no waveform (#291).
+                // its centre rather than decoded again. Long tracks have
+                // no waveform — a whole-track decode of a multi-hour file
+                // is gigabytes of working set for what, at that length, is
+                // a coarse smear; their acoustics come from a centered
+                // sample instead, and their Pioneer export carries no
+                // waveform (#291).
                 let (waveform, acoustics) = if capabilities.audio {
-                    let waveform = if analyzer.is_long_track() {
-                        None
-                    } else {
-                        Some(analyzer.waveform()?)
-                    };
-                    let acoustics = analyzer.acoustics()?;
-                    (waveform, acoustics)
+                    (analyzer.waveform()?, analyzer.acoustics()?)
                 } else {
                     (None, None)
                 };
@@ -1832,7 +1833,7 @@ impl ApplicationRuntime {
         let remote_service = self
             .remote_metadata_service
             .clone()
-            .ok_or(ApplicationRuntimeError::ArtworkFetchingUnavailable)?;
+            .ok_or(ApplicationRuntimeError::OnlineRetrievalUnavailable)?;
 
         let clock: online_scheduler::UnixClockFn = Arc::new(|| {
             std::time::SystemTime::now()
@@ -1998,8 +1999,8 @@ impl ApplicationRuntime {
         self.online_scheduler.as_ref()
     }
 
-    pub(crate) fn artwork_fetcher(&self) -> Option<&artwork_fetcher::ArtworkFetcher> {
-        self.artwork_fetcher.as_ref()
+    pub(crate) fn candidate_fetcher(&self) -> Option<&candidate_fetcher::CandidateFetcher> {
+        self.candidate_fetcher.as_ref()
     }
 
     pub(crate) fn artwork_fetch_result_sink(
@@ -2162,6 +2163,28 @@ impl ApplicationRuntime {
     pub fn library_track(&self, track_id: TrackId) -> Option<&Track> {
         self.library_track_index(track_id)
             .map(|index| &self.library_tracks[index])
+    }
+
+    /// Sustain300e: lee los eventos visibles del historial (`play_events` con `cleared = 0`),
+    /// del más reciente al más antiguo (adaptado de 173baa0d sobre `play_events`).
+    pub fn visible_play_events(&self) -> ApplicationRuntimeResult<Vec<sustain_domain::PlayEvent>> {
+        let Some(store) = self.library_store.as_ref() else {
+            return Ok(Vec::new());
+        };
+        store
+            .visible_play_events()
+            .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)
+    }
+
+    /// Sustain300e: oculta las entradas actuales de la vista Historial sin borrar `play_events`
+    /// ni alterar contadores, valoraciones ni pendientes de Last.fm/iPod.
+    pub(crate) fn clear_listening_history(&mut self) -> ApplicationRuntimeResult<()> {
+        let Some(store) = self.library_store.as_ref() else {
+            return Ok(());
+        };
+        store
+            .clear_play_history()
+            .map_err(|_| ApplicationRuntimeError::LibraryStoreFailed)
     }
 
     /// Where `track_id` sits in `library_tracks`, found the way
@@ -3112,19 +3135,127 @@ impl ApplicationRuntime {
     pub fn smart_playlist_selection(
         &self,
         smart_playlist_id: SmartPlaylistId,
-    ) -> SmartPlaylistSelection<'_> {
+    ) -> PlaylistItemSelection<'_> {
         let Some(smart_playlist) = self.smart_playlist(smart_playlist_id) else {
-            return SmartPlaylistSelection {
+            return PlaylistItemSelection {
                 tracks: Vec::new(),
                 changes_at: None,
             };
         };
         let matcher = SmartPlaylistMatcher::new(&smart_playlist.rules, self.clock.as_ref())
             .with_media_kind(|track| self.smart_media_kind(track));
-        SmartPlaylistSelection {
+        PlaylistItemSelection {
             tracks: matcher.select(&self.library_tracks),
             changes_at: matcher.selection_changes_at(&self.library_tracks),
         }
+    }
+
+    /// The tracks a folder lists: those of every playlist and smart
+    /// playlist nested in it, in sidebar order, each track once where it
+    /// first appears; and the earliest instant time passing alone can
+    /// change them. An unknown id selects nothing.
+    pub fn playlist_folder_selection(
+        &self,
+        folder_id: PlaylistFolderId,
+    ) -> PlaylistItemSelection<'_> {
+        let mut seen = HashSet::new();
+        let mut tracks = Vec::new();
+        let mut changes_at = None;
+        for node in self.playlist_tree().depth_first_under(Some(folder_id)) {
+            let selection = match node.item {
+                PlaylistItem::Playlist(playlist_id) => PlaylistItemSelection {
+                    tracks: self.playlist_tracks(playlist_id),
+                    changes_at: None,
+                },
+                PlaylistItem::SmartPlaylist(smart_playlist_id) => {
+                    self.smart_playlist_selection(smart_playlist_id)
+                }
+                PlaylistItem::Folder(_) => continue,
+            };
+            tracks.extend(
+                selection
+                    .tracks
+                    .into_iter()
+                    .filter(|track| seen.insert(track.id)),
+            );
+            changes_at = earliest(changes_at, selection.changes_at);
+        }
+        PlaylistItemSelection { tracks, changes_at }
+    }
+
+    /// Where each of `track_ids` stands relative to a folder after a
+    /// background mutation, as [`Self::smart_playlist_track_verdicts`]
+    /// tells for one smart playlist: a track is in the folder when a
+    /// nested playlist holds it or a nested smart playlist selects it.
+    /// A change to a nested playlist's entries is not a verdict: the
+    /// caller learns of it from the playlists the mutation touched.
+    pub fn playlist_folder_track_verdicts(
+        &self,
+        folder_id: PlaylistFolderId,
+        track_ids: &[TrackId],
+    ) -> SmartPlaylistTrackVerdicts {
+        let mut statuses = vec![SmartPlaylistTrackStatus::Excluded; track_ids.len()];
+        let mut changes_at = None;
+        for node in self.playlist_tree().depth_first_under(Some(folder_id)) {
+            let nested_statuses = match node.item {
+                PlaylistItem::Playlist(playlist_id) => {
+                    let held: HashSet<TrackId> = self
+                        .playlists
+                        .iter()
+                        .filter(|playlist| playlist.id == playlist_id)
+                        .flat_map(|playlist| playlist.entries.iter().map(|entry| entry.track_id))
+                        .collect();
+                    track_ids
+                        .iter()
+                        .map(|track_id| {
+                            if held.contains(track_id) {
+                                SmartPlaylistTrackStatus::Included
+                            } else {
+                                SmartPlaylistTrackStatus::Excluded
+                            }
+                        })
+                        .collect()
+                }
+                PlaylistItem::SmartPlaylist(smart_playlist_id) => {
+                    let verdicts = self.smart_playlist_track_verdicts(smart_playlist_id, track_ids);
+                    changes_at = earliest(changes_at, verdicts.changes_at);
+                    verdicts.statuses
+                }
+                PlaylistItem::Folder(_) => continue,
+            };
+            for (status, nested) in statuses.iter_mut().zip(nested_statuses) {
+                *status = match (*status, nested) {
+                    (SmartPlaylistTrackStatus::RequiresFullRebuild, _)
+                    | (_, SmartPlaylistTrackStatus::RequiresFullRebuild) => {
+                        SmartPlaylistTrackStatus::RequiresFullRebuild
+                    }
+                    (SmartPlaylistTrackStatus::Included, _)
+                    | (_, SmartPlaylistTrackStatus::Included) => SmartPlaylistTrackStatus::Included,
+                    _ => SmartPlaylistTrackStatus::Excluded,
+                };
+            }
+        }
+        SmartPlaylistTrackVerdicts {
+            statuses,
+            changes_at,
+        }
+    }
+
+    /// A regular playlist's library tracks in entry order.
+    fn playlist_tracks(&self, playlist_id: PlaylistId) -> Vec<&Track> {
+        let Some(playlist) = self
+            .playlists
+            .iter()
+            .find(|playlist| playlist.id == playlist_id)
+        else {
+            return Vec::new();
+        };
+        let mut entries: Vec<&PlaylistEntry> = playlist.entries.iter().collect();
+        entries.sort_by_key(|entry| entry.position);
+        entries
+            .into_iter()
+            .filter_map(|entry| self.library_track(entry.track_id))
+            .collect()
     }
 
     fn smart_playlist(&self, smart_playlist_id: SmartPlaylistId) -> Option<&SmartPlaylist> {
@@ -3192,42 +3323,60 @@ impl ApplicationRuntime {
         }
     }
 
-    /// Resolve the track IDs of a playlist sidebar entry. Regular
-    /// playlists return their persisted entries; smart playlists
-    /// return the current rule-evaluated track set. Returns `None`
-    /// when the item is a folder, or the supplied id is unknown.
-    /// An empty `Vec` is a valid return value for a known-but-empty
-    /// playlist.
+    /// Resolve the track IDs of a playlist sidebar entry, in its order:
+    /// a regular playlist's entries, a smart playlist's current
+    /// rule-evaluated set, or a folder's nested lists (see
+    /// [`Self::playlist_folder_selection`]). `None` when the supplied id
+    /// is unknown; an empty `Vec` for a known-but-empty entry.
     pub fn playlist_item_track_ids(&self, item: PlaylistItem) -> Option<Vec<TrackId>> {
-        match item {
-            PlaylistItem::Playlist(id) => self
-                .playlists
-                .iter()
-                .find(|playlist| playlist.id == id)
-                .map(|playlist| {
-                    playlist
-                        .entries
-                        .iter()
-                        .map(|entry| entry.track_id)
-                        .collect()
-                }),
-            PlaylistItem::SmartPlaylist(id) => {
-                let exists = self
-                    .smart_playlists
-                    .iter()
-                    .any(|smart_playlist| smart_playlist.id == id);
-                if !exists {
-                    return None;
-                }
-                Some(
-                    self.smart_playlist_matching_tracks(id)
-                        .into_iter()
-                        .map(|track| track.id)
-                        .collect(),
-                )
+        let tracks = match item {
+            PlaylistItem::Playlist(id) => {
+                self.playlists.iter().find(|playlist| playlist.id == id)?;
+                self.playlist_tracks(id)
             }
-            PlaylistItem::Folder(_) => None,
+            PlaylistItem::SmartPlaylist(id) => {
+                self.smart_playlist(id)?;
+                self.smart_playlist_matching_tracks(id)
+            }
+            PlaylistItem::Folder(id) => {
+                self.playlist_folders
+                    .iter()
+                    .find(|folder| folder.id == id)?;
+                self.playlist_folder_selection(id).tracks
+            }
+        };
+        Some(tracks.into_iter().map(|track| track.id).collect())
+    }
+
+    /// How many tracks each playlist, smart playlist and folder lists, as
+    /// its view lists them: a playlist counts each of its entries, a
+    /// folder each track of its lists once.
+    pub fn playlist_item_track_counts(&self) -> HashMap<PlaylistItem, usize> {
+        let tree = self.playlist_tree();
+        let mut lists: HashMap<PlaylistItem, Vec<TrackId>> = HashMap::new();
+        for node in tree.depth_first_under(None) {
+            let tracks = match node.item {
+                PlaylistItem::Playlist(id) => self.playlist_tracks(id),
+                PlaylistItem::SmartPlaylist(id) => self.smart_playlist_matching_tracks(id),
+                PlaylistItem::Folder(_) => continue,
+            };
+            lists.insert(node.item, tracks.iter().map(|track| track.id).collect());
         }
+        let mut counts: HashMap<PlaylistItem, usize> = lists
+            .iter()
+            .map(|(item, track_ids)| (*item, track_ids.len()))
+            .collect();
+        for folder in &self.playlist_folders {
+            let tracks: HashSet<TrackId> = tree
+                .depth_first_under(Some(folder.id))
+                .into_iter()
+                .filter_map(|node| lists.get(&node.item))
+                .flatten()
+                .copied()
+                .collect();
+            counts.insert(PlaylistItem::Folder(folder.id), tracks.len());
+        }
+        counts
     }
 
     /// Request an analysis run for the tracks resolved from a sidebar
@@ -3390,10 +3539,19 @@ fn index_metadata(index: &SmartShuffleIndex) -> SmartShuffleIndexMetadata {
     }
 }
 
-/// What [`ApplicationRuntime::smart_playlist_selection`] returns.
+/// The earlier of two optional instants.
+fn earliest(first: Option<SystemTime>, second: Option<SystemTime>) -> Option<SystemTime> {
+    match (first, second) {
+        (Some(first), Some(second)) => Some(first.min(second)),
+        (first, second) => first.or(second),
+    }
+}
+
+/// What [`ApplicationRuntime::smart_playlist_selection`] and
+/// [`ApplicationRuntime::playlist_folder_selection`] return.
 #[derive(Debug)]
-pub struct SmartPlaylistSelection<'a> {
-    /// The selected tracks, the playlist's limit applied.
+pub struct PlaylistItemSelection<'a> {
+    /// The selected tracks, a smart playlist's limit applied.
     pub tracks: Vec<&'a Track>,
     /// The earliest instant time passing alone can change `tracks`, or
     /// `None` when only a change to the library can.

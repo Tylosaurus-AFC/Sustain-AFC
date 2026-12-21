@@ -78,6 +78,22 @@ fn text_button(icon: &str, text: &str) -> gtk::Button {
 
 impl PodcastPage {
     pub(super) fn render_program(self: &Rc<Self>, item: &Rc<PodcastSubscription>) {
+        // Sustain300e: al volver a dibujar el mismo canal (por ejemplo tras una
+        // descarga) la lista no regresa hasta arriba.
+        let view = (item.id, self.unplayed_only.get());
+        // Un segundo redibujo antes de restaurar conserva la posición pendiente.
+        let position = self
+            .episode_scroll
+            .borrow()
+            .as_ref()
+            .filter(|(shown, _)| *shown == view)
+            .and_then(|(_, scroll)| {
+                self.episode_restore
+                    .get()
+                    .or_else(|| Some(scroll.vadjustment().value()))
+            })
+            .filter(|value| *value > 0.0);
+        self.episode_restore.set(position);
         clear(&self.detail);
         let header = self.program_header(item, false);
         self.detail.append(&header);
@@ -195,6 +211,22 @@ impl PodcastPage {
         });
         scroll.set_child(Some(&list));
         self.detail.append(&scroll);
+        self.episode_scroll.replace(Some((view, scroll.clone())));
+        if let Some(position) = position {
+            // Se repite porque las filas se miden después del primer repaso.
+            for (delay, last) in [(50, false), (300, false), (900, true)] {
+                let scroll = scroll.downgrade();
+                let page = Rc::downgrade(self);
+                glib::timeout_add_local_once(std::time::Duration::from_millis(delay), move || {
+                    if let Some(scroll) = scroll.upgrade() {
+                        scroll.vadjustment().set_value(position);
+                        if last && let Some(page) = page.upgrade() {
+                            page.episode_restore.set(None);
+                        }
+                    }
+                });
+            }
+        }
     }
 
     fn queue_episode_rows(
@@ -562,7 +594,7 @@ impl PodcastPage {
         let actions = gtk::Box::new(gtk::Orientation::Vertical, 2);
         popover.set_child(Some(&actions));
         for (action, label) in [
-            (0, gettext("Play")),
+            (0, sustain_i18n::pgettext("playback control", "Play")),
             (1, gettext("Download")),
             (
                 2,
@@ -703,6 +735,8 @@ pub(super) fn expandable_description(value: &str, lines: i32) -> gtk::Box {
     group.set_hexpand(true);
     let cleaned = sustain_domain::clean_podcast_description(value);
     let label = bounded_label(&cleaned);
+    // Ya está el botón «Más»; el globo tapaba el menú del episodio.
+    label.set_tooltip_text(None);
     label.add_css_class("podcast-secondary");
     label.set_wrap(true);
     label.set_width_chars(1);

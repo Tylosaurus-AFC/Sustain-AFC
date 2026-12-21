@@ -32,7 +32,7 @@ use super::{
     command_controller::SharedCommandController,
     content_stack::ContentStack,
     duplicates::DuplicatesView,
-    main_window::SidebarCollapseController,
+    main_window::{SHOW_SIDEBAR_ACTION, SidebarCollapseController},
     sidebar::PlaylistSidebar,
     sidebar_context::{
         new_playlist_default_name, new_smart_playlist_default_name, unique_default_name,
@@ -110,6 +110,11 @@ pub(crate) fn install_global_shortcuts(context: GlobalShortcutContext) {
     install_quit(&context);
     install_help(&context);
     install_shortcuts_overlay(&context);
+    register_action(
+        &context.app,
+        TOGGLE_SIDEBAR,
+        &context.sidebar_collapse.show_action(),
+    );
     install_focus_aware_action_state(&context.window, focus_aware_actions);
 }
 
@@ -193,8 +198,18 @@ const LIBRARY_SHORTCUTS: &[ShortcutDescription] = &[
     GET_INFO,
     SHOW_IN_FOLDER,
 ];
-const APPLICATION_SHORTCUTS: &[ShortcutDescription] =
-    &[PREFERENCES, HELP, SHOW_SHORTCUTS, CLOSE_WINDOW, QUIT];
+const APPLICATION_SHORTCUTS: &[ShortcutDescription] = &[
+    TOGGLE_SIDEBAR,
+    PREFERENCES,
+    HELP,
+    SHOW_SHORTCUTS,
+    CLOSE_WINDOW,
+    QUIT,
+];
+const TOGGLE_SIDEBAR: ShortcutDescription =
+    shortcut(SHOW_SIDEBAR_ACTION, "<Primary><Shift>l", || {
+        gettext("Show or hide the sidebar")
+    });
 
 fn install_new_playlist(context: &GlobalShortcutContext) {
     if context.app.lookup_action(NEW_PLAYLIST.action).is_some() {
@@ -267,23 +282,22 @@ fn install_get_info(context: &GlobalShortcutContext) {
     let content_stack = context.content_stack.clone();
     let track_context_invocation = context.track_context_invocation.clone();
     action.connect_activate(move |_action, _parameter| {
-        let invocation =
-            track_context_invocation
-                .current()
-                .unwrap_or_else(|| TrackActionInvocation {
-                    selected_track_ids: current_view_selection(
-                        &content_stack,
-                        &songs_table,
-                        &playlists_table,
-                        &duplicates_view,
-                    ),
-                    displayed_track_ids: current_view_order(
-                        &content_stack,
-                        &songs_table,
-                        &playlists_table,
-                        &duplicates_view,
-                    ),
-                });
+        let invocation = track_context_invocation.current().unwrap_or_else(|| {
+            TrackActionInvocation::for_selection(
+                current_view_selection(
+                    &content_stack,
+                    &songs_table,
+                    &playlists_table,
+                    &duplicates_view,
+                ),
+                current_view_order(
+                    &content_stack,
+                    &songs_table,
+                    &playlists_table,
+                    &duplicates_view,
+                ),
+            )
+        });
         if invocation.selected_track_ids.is_empty() {
             return;
         }
@@ -307,18 +321,17 @@ fn install_show_in_folder(context: &GlobalShortcutContext) {
     let content_stack = context.content_stack.clone();
     let track_context_invocation = context.track_context_invocation.clone();
     action.connect_activate(move |_action, _parameter| {
-        let invocation =
-            track_context_invocation
-                .current()
-                .unwrap_or_else(|| TrackActionInvocation {
-                    selected_track_ids: current_view_selection(
-                        &content_stack,
-                        &songs_table,
-                        &playlists_table,
-                        &duplicates_view,
-                    ),
-                    displayed_track_ids: Vec::new(),
-                });
+        let invocation = track_context_invocation.current().unwrap_or_else(|| {
+            TrackActionInvocation::for_selection(
+                current_view_selection(
+                    &content_stack,
+                    &songs_table,
+                    &playlists_table,
+                    &duplicates_view,
+                ),
+                Vec::new(),
+            )
+        });
         if invocation.selected_track_ids.is_empty() {
             return;
         }

@@ -35,6 +35,7 @@ use sustain_i18n::{gettext, ngettext, npgettext, pgettext, phrase_list, plural_c
 use crate::SharedRuntime;
 use crate::command_controller::SharedCommandController;
 use crate::sidebar::playlist_item_icon;
+use crate::status_bar::grouped;
 use checklist::{ChecklistEntry, checklist};
 
 /// Recomputes the status-bar track/duration/size summary for the device
@@ -815,10 +816,20 @@ impl DeviceSyncPanel {
         backup_info.set_hexpand(true);
         backup_info.set_valign(gtk::Align::Center);
 
+        // Sustain300e: chip de estado de respaldo estilo upstream (edacf048, 0e0d63bd):
+        // gris neutro cuando está al día, aviso del tema cuando falta o falló.
         let backup_header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        backup_header.append(&gtk::Image::from_icon_name(backup_icon));
+        backup_header.add_css_class("device-analysis-chip");
+        backup_header.add_css_class(if backup_icon == "emblem-ok-symbolic" {
+            "complete"
+        } else {
+            "missing"
+        });
+        backup_header.set_halign(gtk::Align::Start);
+        let backup_img = gtk::Image::from_icon_name(backup_icon);
+        backup_img.set_pixel_size(16);
+        backup_header.append(&backup_img);
         let state_label = gtk::Label::new(Some(&backup_state));
-        state_label.add_css_class("ipod-version-heading");
         state_label.set_xalign(0.0);
         backup_header.append(&state_label);
         backup_info.append(&backup_header);
@@ -852,9 +863,8 @@ impl DeviceSyncPanel {
 
         // Sustain300e: desactivado por omisión; cada sincronización conserva además
         // su vista previa y un respaldo completo verificado fuera del dispositivo.
-        let allow_writes = gtk::CheckButton::with_label(&gettext(
-            "Allow changes to iPods (a complete backup is required)",
-        ));
+        let allow_writes =
+            gtk::CheckButton::with_label(&gettext("Allow changes to iPods (a backup is required)"));
         allow_writes.set_active(self.runtime.borrow().ipod_writes_allowed());
         allow_writes.set_sensitive(!self.runtime.borrow().device_sync_in_progress());
         {
@@ -1521,27 +1531,27 @@ impl DeviceSyncPanel {
         self.readiness_section.replace(Some(section));
     }
 
-    /// Fill (or refill) the Pioneer "Analysis" section: a status row per
-    /// metric — BPM / Key / Waveform / Beat grid. We surface only what is complete vs
-    /// missing; a total count is noise here. The Analyse action lives in
-    /// the bottom bar (see [`Self::refresh_bottom_bar`]).
+    /// Fill (or refill) the Pioneer "Analysis" section: one tinted chip per
+    /// metric — BPM / Key / Waveform / Beat grid (ported from upstream
+    /// edacf048 and 0e0d63bd).
     fn populate_pioneer_readiness(&self, section: &gtk::Box, device: &ConnectedDevice) {
         Self::clear(section);
         let readiness = self.runtime.borrow().device_analysis_readiness(&device.id);
         section.append(&section_label(&gettext("Analysis")));
-        section.append(&analysis_status_row(&gettext("BPM"), readiness.missing_bpm));
-        section.append(&analysis_status_row(
-            &pgettext("musical key", "Key"),
-            readiness.missing_key,
-        ));
-        section.append(&analysis_status_row(
-            &gettext("Waveform"),
-            readiness.missing_waveform,
-        ));
-        section.append(&analysis_status_row(
-            &gettext("Beat grid"),
-            readiness.missing_beat_grid,
-        ));
+        let grid = gtk::Grid::new();
+        grid.set_row_spacing(6);
+        grid.set_column_spacing(8);
+        let metrics = [
+            (gettext("BPM"), readiness.missing_bpm),
+            (pgettext("musical key", "Key"), readiness.missing_key),
+            (gettext("Waveform"), readiness.missing_waveform),
+            (gettext("Beat grid"), readiness.missing_beat_grid),
+        ];
+        for (index, (name, missing)) in metrics.into_iter().enumerate() {
+            let (column, row) = ((index % 2) as i32, (index / 2) as i32);
+            grid.attach(&analysis_chip(&name, missing), column, row, 1, 1);
+        }
+        section.append(&grid);
     }
 
     /// Refill every part of the view that derives from the current
@@ -1960,7 +1970,7 @@ impl DeviceSyncPanel {
         let meter = gtk::Box::new(gtk::Orientation::Vertical, 6);
         meter.set_hexpand(true);
         meter.set_valign(gtk::Align::Center);
-        bar.set_size_request(-1, if is_ipod { 24 } else { 34 });
+        bar.set_size_request(-1, if is_ipod { 28 } else { 34 });
         meter.append(&bar);
         if !is_ipod && let Some(legend) = occupation_legend(&legend_segments) {
             meter.append(&legend);
@@ -2056,7 +2066,7 @@ impl DeviceSyncPanel {
                 remove_count,
             };
             let ipod_preview = plan.as_ref().filter(|_| is_ipod).map(|plan| tr_format!(
-                gettext("iPod changes: {added} files to add, {updated} to replace, {removed} to remove. A complete verified backup will be saved before writing. Games, saved games and authorizations are preserved."),
+                gettext("iPod changes: {added} files to add, {updated} to replace, {removed} to remove. A verified backup (without music already in your library) will be saved before writing. Games, saved games and authorizations are preserved."),
                 added = plan.to_copy, updated = plan.to_update, removed = plan.to_remove.len(),
             ));
             sync.connect_clicked(move |_| {
@@ -2184,56 +2194,44 @@ fn section_label(text: &str) -> gtk::Label {
     label
 }
 
-/// One per-metric analysis-coverage row for the Pioneer export panel:
-/// the metric name, a round status badge — a green tick when complete or
-/// an amber mark when not — and the matching caption. Pioneer hardware
-/// reads BPM, key and waveforms from the export, so a gap here is a gap
-/// on the player.
-fn analysis_status_row(name: &str, missing: usize) -> gtk::Box {
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+/// Sustain300e: chip de estado de análisis portado de upstream (edacf048,
+/// 0e0d63bd): nombre de la métrica con marca de verificación en gris neutro
+/// si está completa, o conteo de pistas faltantes en color de aviso.
+fn analysis_chip(name: &str, missing: usize) -> gtk::Box {
+    let chip = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    chip.add_css_class("device-analysis-chip");
+    chip.set_valign(gtk::Align::Center);
 
     let name_label = gtk::Label::new(Some(name));
     name_label.set_xalign(0.0);
-    name_label.set_width_chars(9);
-    name_label.add_css_class("dim-label");
-    row.append(&name_label);
+    chip.append(&name_label);
 
-    let (icon, badge_class, text, text_class) = if missing == 0 {
-        (
-            "object-select-symbolic",
-            "ok",
-            gettext("Complete"),
-            "device-analysis-ok",
-        )
+    let state = if missing == 0 {
+        chip.add_css_class("complete");
+        let tick = gtk::Image::from_icon_name("object-select-symbolic");
+        tick.set_pixel_size(14);
+        chip.append(&tick);
+        tr_format!(gettext("{metric}: complete"), metric = name)
     } else {
-        (
-            "emblem-important-symbolic",
-            "warn",
-            tr_format!(
-                npgettext(
-                    "count of tracks",
-                    "{count} missing",
-                    "{count} missing",
-                    plural_count(missing)
-                ),
-                count = missing
+        chip.add_css_class("missing");
+        let count = gtk::Label::new(Some(&grouped(missing as u64)));
+        count.add_css_class("numeric");
+        chip.append(&count);
+        tr_format!(
+            npgettext(
+                "analysis coverage",
+                "{metric}: {count} track missing",
+                "{metric}: {count} tracks missing",
+                plural_count(missing)
             ),
-            "device-analysis-warn",
+            metric = name,
+            count = grouped(missing as u64)
         )
     };
-
-    let badge = gtk::Image::from_icon_name(icon);
-    badge.set_pixel_size(12);
-    badge.add_css_class("device-analysis-badge");
-    badge.add_css_class(badge_class);
-    row.append(&badge);
-
-    let status = gtk::Label::new(Some(&text));
-    status.set_xalign(0.0);
-    status.add_css_class(text_class);
-    row.append(&status);
-
-    row
+    chip.set_tooltip_text(Some(&state));
+    chip.set_accessible_role(gtk::AccessibleRole::Img);
+    chip.update_property(&[gtk::accessible::Property::Label(&state)]);
+    chip
 }
 
 /// Width of the right-hand settings column.

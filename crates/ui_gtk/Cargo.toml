@@ -35,6 +35,14 @@ sustain-metadata-remote = { path = "../metadata_remote" }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
 
+# Sustain300e: Wrapped integrado en la ventana (WebKitGTK 6). Opcional: sin la característica
+# la vista ofrece abrirlo en el navegador.
+webkit6 = { version = "0.5", optional = true }
+
+[features]
+default = []
+webview = ["dep:webkit6"]
+
 [dev-dependencies]
 gstreamer = "0.24.5"
 sustain-library-store = { path = "../library_store" }

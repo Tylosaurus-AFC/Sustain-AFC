@@ -14,7 +14,7 @@ use sustain_app_runtime::incoming::{
     IncomingFile, IncomingVerdict, analyze_incoming_with_exclusions, backup_library_dir,
     copy_incoming, incoming_dir, new_track_destination, remove_duplicates_already_backed_up,
 };
-use sustain_app_runtime::{ApplicationCommand, TrackId};
+use sustain_app_runtime::{ApplicationCommand, Track, TrackId};
 use sustain_i18n::{gettext, ngettext, tr_format};
 
 use crate::{
@@ -697,14 +697,21 @@ fn apply_changes(
                         }
                         copy_incoming(&file.path, &target)?;
                         // Sustain300e: conservar siempre el original.
-                        if file.named_from_file
-                            && let Some(metadata) = &file.metadata
-                        {
-                            named.push((
-                                target.clone(),
-                                metadata.artist.clone(),
-                                metadata.title.clone(),
-                            ));
+                        if let Some(metadata) = &file.metadata {
+                            let genre = library_genre(
+                                &tracks,
+                                metadata.artist.as_deref(),
+                                metadata.genre.as_deref(),
+                            );
+                            let names = file.named_from_file;
+                            if names || genre.is_some() {
+                                named.push((
+                                    target.clone(),
+                                    metadata.artist.clone().filter(|_| names),
+                                    metadata.title.clone().filter(|_| names),
+                                    genre,
+                                ));
+                            }
                         }
                         new_paths.push(target);
                     }
@@ -790,11 +797,47 @@ fn apply_changes(
     });
 }
 
+/// Sustain300e: ruta importada, artista, título y género que se anotan en la base.
+type NewTrackData = (PathBuf, Option<String>, Option<String>, Option<String>);
+
+/// Sustain300e: una canción nueva sin género útil ("Music", "Latin Music" o uno que la
+/// biblioteca no usa) toma el género más frecuente de su artista.
+fn library_genre(tracks: &[Track], artist: Option<&str>, genre: Option<&str>) -> Option<String> {
+    let generic =
+        |g: &str| g.eq_ignore_ascii_case("music") || g.eq_ignore_ascii_case("latin music");
+    let known = |g: &str| {
+        tracks
+            .iter()
+            .any(|t| t.metadata.genre.as_deref() == Some(g))
+    };
+    if genre.is_some_and(|g| !generic(g) && known(g)) {
+        return None;
+    }
+    let artist = artist?.to_lowercase();
+    let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+    for track in tracks {
+        if track
+            .metadata
+            .artist
+            .as_deref()
+            .is_some_and(|a| a.to_lowercase() == artist)
+            && let Some(g) = track.metadata.genre.as_deref()
+            && !generic(g)
+        {
+            *counts.entry(g).or_default() += 1;
+        }
+    }
+    counts
+        .into_iter()
+        .max_by_key(|(_, n)| *n)
+        .map(|(g, _)| g.to_owned())
+}
+
 /// Sustain300e: espera (hasta 2 min) a que cada archivo importado tenga su pista y le pone artista y título.
 fn apply_names_when_imported(
     runtime: &SharedRuntime,
     command_controller: &SharedCommandController,
-    mut pending: Vec<(PathBuf, Option<String>, Option<String>)>,
+    mut pending: Vec<NewTrackData>,
 ) {
     if pending.is_empty() {
         return;
@@ -812,26 +855,29 @@ fn apply_names_when_imported(
         let Some(root) = root else {
             return glib::ControlFlow::Break;
         };
-        let found: Vec<(sustain_app_runtime::TrackId, Option<String>, Option<String>)> = {
+        let found: Vec<_> = {
             let runtime = runtime.borrow();
             pending
                 .iter()
-                .filter_map(|(path, artist, title)| {
+                .filter_map(|(path, artist, title, genre)| {
                     runtime
                         .library_tracks()
                         .iter()
                         .find(|t| t.location.relative_path.resolve(&root) == *path)
-                        .map(|t| (t.id, artist.clone(), title.clone()))
+                        .map(|t| (t.id, artist.clone(), title.clone(), genre.clone()))
                 })
                 .collect()
         };
-        for (track_id, artist, title) in &found {
+        for (track_id, artist, title, genre) in &found {
             let mut change = sustain_app_runtime::MetadataChange::default();
             if let Some(artist) = artist {
                 change.artist = sustain_app_runtime::FieldChange::Set(artist.clone());
             }
             if let Some(title) = title {
                 change.title = sustain_app_runtime::FieldChange::Set(title.clone());
+            }
+            if let Some(genre) = genre {
+                change.genre = sustain_app_runtime::FieldChange::Set(genre.clone());
             }
             command_controller.dispatch_succeeded(ApplicationCommand::UpdateMetadata {
                 track_id: *track_id,
@@ -844,10 +890,10 @@ fn apply_names_when_imported(
                 .library_tracks()
                 .iter()
                 .map(|t| t.location.relative_path.resolve(&root))
-                .filter(|p| pending.iter().any(|(q, _, _)| q == p))
+                .filter(|p| pending.iter().any(|(q, ..)| q == p))
                 .collect()
         };
-        pending.retain(|(p, _, _)| !done.contains(p));
+        pending.retain(|(p, ..)| !done.contains(p));
         if pending.is_empty() || tries >= 60 {
             glib::ControlFlow::Break
         } else {

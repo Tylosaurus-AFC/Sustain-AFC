@@ -29,7 +29,7 @@ documentan en `crates/dsp/PROVENANCE.md`, `crates/hashab/PROVENANCE.md` y
 ## Resumen
 
 - **Apache License 2.0** (`Apache-2.0`) — 176 crates
-- **MIT License** (`MIT`) — 58 crates
+- **MIT License** (`MIT`) — 64 crates
 - **Unicode License v3** (`Unicode-3.0`) — 20 crates
 - **Mozilla Public License 2.0** (`MPL-2.0`) — 16 crates
 - **ISC License** (`ISC`) — 4 crates
@@ -7633,7 +7633,11 @@ SOFTWARE.
 
 Se aplica a:
 
+- [javascriptcore6-sys 0.5.0](https://gitlab.gnome.org/World/Rust/webkit6-rs)
+- [javascriptcore6 0.5.0](https://gitlab.gnome.org/World/Rust/webkit6-rs)
 - [libm 0.2.16](https://github.com/rust-lang/compiler-builtins)
+- [webkit6-sys 0.5.0](https://gitlab.gnome.org/World/Rust/webkit6-rs)
+- [webkit6 0.5.0](https://gitlab.gnome.org/World/Rust/webkit6-rs)
 
 ```text
 MIT License
@@ -7786,6 +7790,41 @@ Se aplica a:
 - [pango 0.21.5](https://github.com/gtk-rs/gtk-rs-core)
 
 ```text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+```
+
+---
+
+## MIT License (`MIT`)
+
+Se aplica a:
+
+- [soup3-sys 0.8.0](https://gitlab.gnome.org/World/Rust/soup3-rs)
+- [soup3 0.8.0](https://gitlab.gnome.org/World/Rust/soup3-rs)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2013-2017, The Gtk-rs Project Developers.
+
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights

@@ -37,6 +37,7 @@ fn build_widgets(controller: SharedCommandController) -> PlaybackWidgets {
     fade_col.append(&fade);
 
     let seconds = gtk::Scale::with_range(gtk::Orientation::Horizontal, 1.0, 12.0, 1.0);
+    super::setting_scale::leave_scroll_to_the_page(&seconds);
     seconds.set_digits(0);
     seconds.set_draw_value(true);
     seconds.set_hexpand(true);

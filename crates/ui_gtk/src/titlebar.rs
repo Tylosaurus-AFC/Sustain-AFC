@@ -113,7 +113,14 @@ pub(crate) fn build_titlebar(now_playing: gtk::Box, initial_volume: VolumePercen
     );
     file.append_submenu(Some(&gettext("Library")), &library);
     menu.append_submenu(Some(&gettext("File")), &file);
+    // Sustain300e: selector Ver como (Lista / Álbumes / Cover Flow, #464).
+    menu.append_section(None, &crate::view_as::menu_section());
     let view = gtk::gio::Menu::new();
+    view.append(Some(&gettext("Show sidebar")), Some("app.show-sidebar"));
+    view.append(
+        Some(&gettext("Show status bar")),
+        Some("app.show-status-bar"),
+    );
     view.append(Some(&gettext("Column Browser")), Some("win.column-browser"));
     view.append(Some(&gettext("Mini Player")), Some("app.mini-player"));
     view.append(Some(&gettext("Equalizer")), Some("app.equalizer"));
@@ -145,14 +152,22 @@ pub(crate) fn build_titlebar(now_playing: gtk::Box, initial_volume: VolumePercen
     );
     lists.append(Some(&gettext("New playlist")), Some("app.new-playlist"));
     menu.append_section(None, &lists);
+    // Sustain300e: «Limpiar historial» visible solo con la vista Historial activa (de 6e82340f).
+    menu.append_section(None, &crate::history::menu_section());
     let general = gtk::gio::Menu::new();
+    general.append(
+        Some(&gettext("Preferences")),
+        Some("app.preferences::library"),
+    );
     general.append(
         Some(&gettext("Keyboard shortcuts")),
         Some("app.show-shortcuts"),
     );
+    general.append(Some(&gettext("Wrapped")), Some("app.wrapped"));
+    general.append(Some(&gettext("Help")), Some("app.help"));
     general.append(
-        Some(&gettext("Preferences")),
-        Some("app.preferences::library"),
+        Some(&gettext("About Sustain")),
+        Some("app.preferences::about"),
     );
     menu.append_section(None, &general);
     let menu_button = gtk::MenuButton::builder()

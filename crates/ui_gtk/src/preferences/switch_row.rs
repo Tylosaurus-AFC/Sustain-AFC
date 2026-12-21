@@ -41,6 +41,15 @@ pub(super) fn build_switch_row(label_text: &str, helper_text: &str, initial: boo
     header.append(&label);
     header.append(&switch);
 
+    let helper = build_helper_label(helper_text);
+
+    container.append(&header);
+    container.append(&helper);
+
+    SwitchRow { container, switch }
+}
+
+pub(super) fn build_helper_label(helper_text: &str) -> gtk::Label {
     let helper = gtk::Label::new(Some(helper_text));
     helper.add_css_class("preference-helper");
     helper.set_xalign(0.0);
@@ -54,11 +63,7 @@ pub(super) fn build_switch_row(label_text: &str, helper_text: &str, initial: boo
     // (hhomogeneous = true) and widen the whole window.
     helper.set_width_chars(HELPER_MIN_WIDTH_CHARS);
     helper.set_max_width_chars(HELPER_MAX_WIDTH_CHARS.min(40));
-
-    container.append(&header);
-    container.append(&helper);
-
-    SwitchRow { container, switch }
+    helper
 }
 
 /// Connect a preference switch to the setting it controls. `apply`

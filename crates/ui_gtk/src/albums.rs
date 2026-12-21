@@ -3,7 +3,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ops::Range,
     rc::Rc,
 };
@@ -34,18 +34,45 @@ mod cover;
 mod detail;
 mod flow;
 mod model;
+mod palettes;
 mod track_list;
 
-use cover::{album_cover_with, apply_cover_texture, build_cover_widget, resize_cover_widget};
+use cover::{album_cover_with, resize_cover_widget};
+pub(crate) use cover::{apply_cover_texture, build_cover_widget};
 use detail::{
     ALBUM_DETAIL_ARROW_HEIGHT, album_detail_arrow_row, album_detail_palette_provider,
     apply_palette_class, detail_icon_button, install_palette_provider,
 };
+pub(crate) use model::{album_count, list_cover_source};
 
 type BrowserRefresh = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 
+/// The tracks an album grid groups, and where the grid sits (#464; port of 849d4aeb).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AlbumsSource {
+    /// The whole library: Music shown as albums or Cover Flow.
+    Library,
+    /// The tracks a playlist shows, set via [`AlbumsView::set_tracks`].
+    List,
+}
+
+impl AlbumsSource {
+    /// The class naming the grid, which scopes its open album's colours.
+    fn grid_class(self) -> &'static str {
+        match self {
+            Self::Library => "albums-view-library",
+            Self::List => "albums-view-list",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct AlbumsView {
+    source: AlbumsSource,
+    /// The tracks a [`AlbumsSource::List`] grid groups, in the list's order, each once.
+    list_tracks: Rc<RefCell<Vec<TrackId>>>,
+    /// Sustain300e: indica si esta vista muestra nuestro Cover Flow o la cuadrícula.
+    cover_flow_enabled: Rc<Cell<bool>>,
     root: gtk::Box,
     flow: Rc<std::cell::OnceCell<flow::CoverFlow>>,
     scroller: gtk::ScrolledWindow,
@@ -236,6 +263,26 @@ impl AlbumsView {
         locate_missing_track: LocateMissingTrackCallback,
         artwork_loader: ArtworkLoader,
     ) -> Self {
+        Self::new_for(
+            AlbumsSource::Library,
+            runtime,
+            command_controller,
+            playback_changed,
+            context_menu,
+            locate_missing_track,
+            artwork_loader,
+        )
+    }
+
+    pub(crate) fn new_for(
+        source: AlbumsSource,
+        runtime: SharedRuntime,
+        command_controller: SharedCommandController,
+        playback_changed: PlaybackChangedCallback,
+        context_menu: TrackRowContextMenu,
+        locate_missing_track: LocateMissingTrackCallback,
+        artwork_loader: ArtworkLoader,
+    ) -> Self {
         let row_store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let content = gtk::Fixed::new();
         content.add_css_class("albums-list");
@@ -244,6 +291,7 @@ impl AlbumsView {
 
         let scroller = gtk::ScrolledWindow::new();
         scroller.add_css_class("albums-view");
+        scroller.add_css_class(source.grid_class());
         scroller.add_css_class(STATUS_BAR_INSET);
         scroller.set_vexpand(true);
         scroller.set_hexpand(true);
@@ -264,7 +312,20 @@ impl AlbumsView {
         // authoritative `library_tracks`, and the deferred first activate()
         // groups straight from it, so cold-start construction does no
         // O(library-size) clone (#102).
+        let initial_cover_flow = match source {
+            AlbumsSource::Library => {
+                let ui = runtime.borrow().settings().ui.clone();
+                ui.music_view_as == sustain_app_runtime::ViewAs::CoverFlow || ui.albums_cover_flow
+            }
+            AlbumsSource::List => {
+                runtime.borrow().settings().ui.playlists_view_as
+                    == sustain_app_runtime::ViewAs::CoverFlow
+            }
+        };
         let view = Self {
+            source,
+            list_tracks: Rc::new(RefCell::new(Vec::new())),
+            cover_flow_enabled: Rc::new(Cell::new(initial_cover_flow)),
             root: gtk::Box::new(gtk::Orientation::Vertical, 6),
             flow: Rc::new(std::cell::OnceCell::new()),
             scroller,
@@ -303,6 +364,41 @@ impl AlbumsView {
 
     pub(crate) fn widget(&self) -> gtk::Box {
         self.root.clone()
+    }
+
+    /// Sustain300e: cambia entre cuadrícula de álbumes y nuestro Cover Flow.
+    pub(crate) fn set_cover_flow_enabled(&self, enabled: bool) {
+        self.cover_flow_enabled.set(enabled);
+        if let Some(flow) = self.flow.get() {
+            flow.set_enabled(enabled);
+        }
+    }
+
+    /// Groups `track_ids`, the tracks the list shows in its order, into the
+    /// grid of an [`AlbumsSource::List`] view. A track listed twice shows once.
+    pub(crate) fn set_tracks(&self, track_ids: impl IntoIterator<Item = TrackId>) {
+        debug_assert_eq!(
+            self.source,
+            AlbumsSource::List,
+            "the library grid groups the library"
+        );
+        let mut listed = HashSet::new();
+        let track_ids: Vec<TrackId> = track_ids
+            .into_iter()
+            .filter(|track_id| listed.insert(*track_id))
+            .collect();
+        if *self.list_tracks.borrow() == track_ids {
+            return;
+        }
+        *self.list_tracks.borrow_mut() = track_ids;
+        if !self.activated.get() {
+            return;
+        }
+        if self.shown.get() {
+            self.regroup_and_apply_search();
+        } else {
+            self.hidden_changes.set(HiddenChanges::Library);
+        }
     }
 
     /// Follow the Albums page being shown or hidden. Showing it brings the
@@ -551,11 +647,26 @@ impl AlbumsView {
         {
             let runtime = self.runtime.borrow();
             let settings = runtime.settings();
-            *self.all_albums.borrow_mut() = group_albums(
-                runtime.library_tracks(),
-                settings.library_path(),
-                settings.library.honor_sort_tags,
-            );
+            *self.all_albums.borrow_mut() = match self.source {
+                AlbumsSource::Library => group_albums(
+                    runtime.library_tracks(),
+                    settings.library_path(),
+                    settings.library.honor_sort_tags,
+                ),
+                AlbumsSource::List => {
+                    let tracks = self.list_tracks.borrow();
+                    let by_id: HashMap<TrackId, &sustain_app_runtime::Track> = runtime
+                        .library_tracks()
+                        .iter()
+                        .map(|track| (track.id, track))
+                        .collect();
+                    group_albums(
+                        tracks.iter().filter_map(|id| by_id.get(id).copied()),
+                        settings.library_path(),
+                        settings.library.honor_sort_tags,
+                    )
+                }
+            };
         }
         self.filter_albums();
         let selection_is_gone = self
@@ -727,7 +838,8 @@ impl AlbumsView {
 
     /// Sync the grid's layout whenever its geometry can have changed: a
     /// scroll, a resize — the viewport reconfigures both adjustments on
-    /// every allocation that changes them — or the page being shown.
+    /// every allocation that changes them — or the page being shown, once
+    /// it is allocated.
     ///
     /// The sync is event-driven so an idle grid costs nothing: syncing on
     /// every frame kept the frame clock running and relaid out the grid
@@ -760,6 +872,12 @@ impl AlbumsView {
         }
         let view = self.clone();
         self.scroller.add_tick_callback(move |scroller, _clock| {
+            // A page shown again is mapped a frame before it is allocated,
+            // and may get back the size it had, which leaves the
+            // adjustments unchanged: nothing else would sync it (#473).
+            if scroller.is_mapped() && scroller.width() <= 0 {
+                return glib::ControlFlow::Continue;
+            }
             view.layout_sync_queued.set(false);
             view.sync_layout(scroller.width());
             glib::ControlFlow::Break
@@ -1361,10 +1479,12 @@ impl AlbumsView {
         let command_controller_for_play = self.command_controller.clone();
         let playback_changed_for_play = self.playback_changed.clone();
         play_button.connect_clicked(move |_| {
-            ensure_shuffle_disabled(&command_controller_for_play);
-            if play_album(&command_controller_for_play, &album_for_play) {
-                playback_changed_for_play();
-            }
+            play_album(
+                &command_controller_for_play,
+                &album_for_play,
+                false,
+                &playback_changed_for_play,
+            );
         });
         header.append(&play_button);
 
@@ -1374,15 +1494,12 @@ impl AlbumsView {
         let command_controller_for_shuffle = self.command_controller.clone();
         let playback_changed_for_shuffle = self.playback_changed.clone();
         shuffle_button.connect_clicked(move |_| {
-            // Album header's Shuffle button always means "pure
-            // random over this album" — Smart shuffle's discovery
-            // model is meaningless inside a single album, so we
-            // pin the queue's mode to Pure regardless of the
-            // transport setting.
-            set_shuffle_mode(&command_controller_for_shuffle, ShuffleMode::Pure);
-            if play_album(&command_controller_for_shuffle, &album_for_shuffle) {
-                playback_changed_for_shuffle();
-            }
+            play_album(
+                &command_controller_for_shuffle,
+                &album_for_shuffle,
+                true,
+                &playback_changed_for_shuffle,
+            );
         });
         header.append(&shuffle_button);
 
@@ -1471,6 +1588,7 @@ impl AlbumsView {
         // palette and cover appear with no flash) and from the worker on
         // a cold miss. Either way the heavy tag read + decode + palette
         // extraction never runs here.
+        let grid_class = self.source.grid_class();
         if let Some(source) = album.artwork_source.clone() {
             let content_for_callback = content.clone();
             let cover_for_callback = detail_cover.clone();
@@ -1485,7 +1603,7 @@ impl AlbumsView {
                         return;
                     }
                     if let Some(palette) = decoded.palette {
-                        let provider = album_detail_palette_provider(palette);
+                        let provider = album_detail_palette_provider(grid_class, palette);
                         install_palette_provider(&content_for_callback, Some(&provider));
                     }
                     apply_cover_texture(
@@ -2147,38 +2265,28 @@ fn resize_album_tile_content(content: &AlbumTileContent, size: i32) {
     resize_cover_widget(&content.cover, size);
 }
 
-fn play_album(command_controller: &SharedCommandController, album: &AlbumViewModel) -> bool {
-    // First playable track is the one that actually starts; the queue
-    // pins the rest of the album behind it so auto-advance walks the
-    // album in display order instead of leaking into the library.
-    let ordered_track_ids: Vec<TrackId> = album
-        .tracks
-        .iter()
-        .filter(|track| !track.is_missing)
-        .map(|track| track.id)
-        .collect();
-    let Some(&track_id) = ordered_track_ids.first() else {
-        return false;
-    };
-
-    command_controller.dispatch_succeeded(ApplicationCommand::Playback(
-        PlaybackCommand::PlayTrack {
-            track_id,
-            queue: PlaybackQueueRequest {
-                source: PlaybackQueueSource::Album,
-                ordered_track_ids,
-            },
+/// Play `album` from its start, in order or shuffled. The queue holds
+/// the album alone, so auto-advance never leaks into the library.
+fn play_album(
+    command_controller: &SharedCommandController,
+    album: &AlbumViewModel,
+    shuffle: bool,
+    playback_changed: &PlaybackChangedCallback,
+) {
+    crate::list_playback::play_list(
+        command_controller,
+        PlaybackQueueRequest {
+            source: PlaybackQueueSource::Album,
+            ordered_track_ids: album.tracks.iter().map(|track| track.id).collect(),
         },
-    ))
+        shuffle,
+        playback_changed,
+    );
 }
 
 pub(crate) fn ensure_shuffle_disabled(command_controller: &SharedCommandController) {
-    set_shuffle_mode(command_controller, ShuffleMode::Off);
-}
-
-fn set_shuffle_mode(command_controller: &SharedCommandController, mode: ShuffleMode) {
     let _result = command_controller.dispatch(ApplicationCommand::Playback(
-        PlaybackCommand::SetShuffleMode(mode),
+        PlaybackCommand::SetShuffleMode(ShuffleMode::Off),
     ));
 }
 
@@ -2622,7 +2730,10 @@ mod tests {
             cover.fill(0x27456aff);
             let palette = crate::artwork_color::ArtworkPalette::from_pixbuf(&cover)
                 .expect("paleta de prueba");
-            let provider = super::album_detail_palette_provider(palette);
+            let provider = super::album_detail_palette_provider(
+                super::AlbumsSource::Library.grid_class(),
+                palette,
+            );
             super::install_palette_provider(&window, Some(&provider));
             let detail_cover = crate::test_support::descendants(view.root.upcast_ref())
                 .into_iter()
@@ -2710,6 +2821,7 @@ mod tests {
                 &gtk::Label::new(None),
                 &gtk::Label::new(None),
                 &gtk::Label::new(None),
+                &gtk::Label::new(None),
             );
             window.set_child(Some(stack.widget()));
             window.present();
@@ -2757,6 +2869,85 @@ mod tests {
             assert!(
                 grid_spans_its_width(),
                 "the regrouped grid lays out in as many columns as before",
+            );
+
+            window.destroy();
+        });
+    }
+
+    /// Albums shown again after a change made while it was hidden
+    /// rebuilds its rows before the page has its allocation back, and the
+    /// page gets back the size it had: the rows in view must still be
+    /// realized, without a scroll (#473).
+    #[test]
+    fn the_grid_shown_again_after_a_hidden_regroup_is_not_blank() {
+        crate::test_support::with_gtk(|| {
+            let tracks = (1..=24)
+                .map(|id| {
+                    let mut track = crate::test_support::track(id, &format!("Song {id}"));
+                    track.metadata.album = Some(format!("Album {id}"));
+                    track
+                })
+                .collect();
+            let runtime = crate::test_support::runtime_with_tracks(tracks);
+            let window = gtk::Window::new();
+            window.set_default_size(1200, 600);
+            let view = super::AlbumsView::new(
+                runtime.clone(),
+                Rc::new(crate::command_controller::UiCommandController::new(runtime)),
+                Rc::new(|| {}),
+                crate::track_context::TrackRowContextMenu::new(
+                    crate::track_context::TrackContextActionSet::new(Vec::new()),
+                    window.clone(),
+                    crate::track_context::TrackContextInvocationState::default(),
+                ),
+                Rc::new(|_, _| {}),
+                crate::test_support::artwork_loader(),
+            );
+            // Sustain300e: nuestro ContentStack recibe las páginas por separado.
+            let empty = || gtk::Box::new(gtk::Orientation::Vertical, 0);
+            let stack = crate::content_stack::ContentStack::new(
+                &gtk::Label::new(None),
+                &view.widget(),
+                &empty(),
+                &empty(),
+                &empty(),
+                &empty(),
+                &empty(),
+                &empty(),
+            );
+            window.set_child(Some(stack.widget()));
+            window.present();
+            let show = |shown: bool| {
+                stack.set_visible_child_name(if shown {
+                    crate::ALBUMS_VIEW
+                } else {
+                    crate::SONGS_VIEW
+                });
+                view.set_shown(shown);
+            };
+            let rows_are_realized = || !view.realized_rows.borrow().is_empty();
+            let settles = |done: &dyn Fn() -> bool| {
+                for _ in 0..500 {
+                    pump_gtk();
+                    if done() {
+                        return true;
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                false
+            };
+
+            show(true);
+            assert!(settles(&rows_are_realized), "the grid shows its rows");
+
+            show(false);
+            view.replace_tracks();
+            settles(&|| false);
+            show(true);
+            assert!(
+                settles(&rows_are_realized),
+                "the regrouped grid shows its rows"
             );
 
             window.destroy();

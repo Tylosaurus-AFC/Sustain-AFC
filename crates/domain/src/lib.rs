@@ -106,12 +106,13 @@ pub use rich_statistics::{
     compute_rich_statistics,
 };
 pub use settings::{
-    AnalysisSettings, BackgroundJobsSettings, BackgroundResourceUsage, BpmRange, CdEncodingProfile,
-    CdReadMode, DEFAULT_PLAYBACK_VOLUME_PERCENT, DeviceAlbumSelection, DeviceSyncOptions,
-    DeviceVideoSyncMode, EncodingSettings, ITUNES_DJ_RECENT_CHOICES, ITUNES_DJ_UPCOMING_CHOICES,
-    ItunesDjSettings, ItunesDjSource, LastfmSettings, LibraryManagementMode, LibrarySettings,
-    OnlineSettings, PlaybackSettings, SafetySettings, SharingSettings, SmartShuffleEntropy,
-    UiSettings, UiSidebarSelection, UiWindowSize, UserSettings,
+    AnalysisSettings, Appearance, BackgroundJobsSettings, BackgroundResourceUsage, BpmRange,
+    CdEncodingProfile, CdReadMode, DEFAULT_PLAYBACK_VOLUME_PERCENT, DeviceAlbumSelection,
+    DeviceSyncOptions, DeviceVideoSyncMode, EncodingSettings, ITUNES_DJ_RECENT_CHOICES,
+    ITUNES_DJ_UPCOMING_CHOICES, ItunesDjSettings, ItunesDjSource, KoitoSettings, LastfmSettings,
+    LibraryManagementMode, LibrarySettings, ListSize, OnlineSettings, PlaybackSettings,
+    SafetySettings, SharingSettings, SmartShuffleEntropy, UiSettings, UiSidebarSelection,
+    UiWindowSize, UserSettings, ViewAs,
 };
 pub use smart_playlist::{
     SmartPlaylist, SmartPlaylistBoolField, SmartPlaylistBoolRule, SmartPlaylistDateField,

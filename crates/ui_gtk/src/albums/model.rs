@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 AnnoyingTechnology
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use sustain_app_runtime::{
@@ -24,14 +24,32 @@ pub(super) struct AlbumKey {
     title: CollationKey,
 }
 
-#[cfg(test)]
 impl AlbumKey {
-    pub(super) fn for_test(artist: &str, title: &str) -> Self {
+    fn new(key_artist: &str, title: &str) -> Self {
         Self {
-            artist: CollationKey::new(artist),
+            artist: CollationKey::new(key_artist),
             title: CollationKey::new(title),
         }
     }
+
+    /// The key of the album `metadata` files its track under.
+    fn of(metadata: &TrackMetadata) -> Self {
+        Self::new(&album_grouping(metadata).key_artist, &album_title(metadata))
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_test(artist: &str, title: &str) -> Self {
+        Self::new(artist, title)
+    }
+}
+
+/// How many albums the Albums view shows for `tracks`.
+pub(crate) fn album_count<'a>(tracks: impl IntoIterator<Item = &'a Track>) -> usize {
+    tracks
+        .into_iter()
+        .map(|track| AlbumKey::of(&track.metadata))
+        .collect::<HashSet<_>>()
+        .len()
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -97,8 +115,8 @@ impl AlbumBucket {
     }
 }
 
-pub(super) fn group_albums(
-    tracks: &[Track],
+pub(super) fn group_albums<'a>(
+    tracks: impl IntoIterator<Item = &'a Track>,
     library_root: Option<&Path>,
     honor_sort_tags: bool,
 ) -> Vec<AlbumViewModel> {
@@ -107,10 +125,7 @@ pub(super) fn group_albums(
     for track in tracks {
         let title = album_title(&track.metadata);
         let grouping = album_grouping(&track.metadata);
-        let key = AlbumKey {
-            artist: CollationKey::new(&grouping.key_artist),
-            title: CollationKey::new(&title),
-        };
+        let key = AlbumKey::new(&grouping.key_artist, &title);
         let bucket = albums.entry(key.clone()).or_insert_with(|| AlbumBucket {
             key,
             title,
@@ -173,6 +188,42 @@ pub(super) fn group_albums(
             }
         })
         .collect()
+}
+
+/// The cover a list of tracks shows: that of the album most of its tracks
+/// with artwork come from, the album met first in `tracks` among equals.
+/// Only a present track that carries artwork counts, so a list holding any
+/// covered album gets a cover. `None` when no track qualifies.
+pub(crate) fn list_cover_source<'a>(
+    tracks: impl IntoIterator<Item = &'a Track>,
+    library_root: Option<&Path>,
+) -> Option<ArtworkSource> {
+    // Per album: its track count and its first track, by first appearance.
+    let mut albums: Vec<(AlbumKey, usize, &Track)> = Vec::new();
+    let mut index_of = HashMap::<AlbumKey, usize>::new();
+    for track in tracks {
+        if track.location.is_missing() || track.has_embedded_artwork != Some(true) {
+            continue;
+        }
+        let key = AlbumKey {
+            artist: CollationKey::new(&album_grouping(&track.metadata).key_artist),
+            title: CollationKey::new(&album_title(&track.metadata)),
+        };
+        match index_of.get(&key) {
+            Some(&index) => albums[index].1 += 1,
+            None => {
+                index_of.insert(key.clone(), albums.len());
+                albums.push((key, 1, track));
+            }
+        }
+    }
+    // `max_by_key` keeps the last of equal maxima; reversing makes it the
+    // first met.
+    let (_, _, track) = albums
+        .into_iter()
+        .rev()
+        .max_by_key(|(_, count, _)| *count)?;
+    representative_track_path_to_source(Some(&track.location.path().to_path_buf()), library_root)
 }
 
 /// Replace the rows of `new_tracks` inside whichever albums hold them, in
@@ -401,12 +452,47 @@ mod tests {
         PlayStatistics, Rating, Track, TrackId, TrackLocation, TrackMetadata, TrackRelativePath,
     };
 
+    use super::list_cover_source;
     use crate::artwork_loader::ArtworkSource;
 
     use super::{
         AlbumTrackViewModel, duration_text, group_albums, replace_tracks_in_albums,
         track_number_text,
     };
+
+    #[test]
+    fn list_cover_comes_from_the_album_most_covered_tracks_belong_to() {
+        let covered = |id, path, album| {
+            let mut track = track(id, path, album, "Artist", Some(1), None);
+            track.has_embedded_artwork = Some(true);
+            track
+        };
+        let cover_of = |tracks: &[Track]| {
+            list_cover_source(tracks, Some(std::path::Path::new("/music"))).map(|source| {
+                match source {
+                    ArtworkSource::EmbeddedTrack { cache_path, .. } => cache_path,
+                    ArtworkSource::ImageFile { file_path } => file_path,
+                }
+            })
+        };
+        let mut uncovered = track(9, "plain.flac", "Plain", "Artist", Some(1), None);
+        uncovered.has_embedded_artwork = Some(false);
+
+        // Two tracks of Second outnumber one of First, whatever the order;
+        // the uncovered album counts for nothing.
+        let tracks = [
+            covered(1, "first.flac", "First"),
+            uncovered.clone(),
+            uncovered.clone(),
+            uncovered.clone(),
+            covered(2, "second-a.flac", "Second"),
+            covered(3, "second-b.flac", "Second"),
+        ];
+        assert_eq!(cover_of(&tracks), Some(PathBuf::from("second-a.flac")));
+        // Among equals, the album met first.
+        assert_eq!(cover_of(&tracks[..5]), Some(PathBuf::from("first.flac")));
+        assert_eq!(cover_of(&[uncovered]), None);
+    }
 
     #[test]
     fn groups_tracks_by_album_artist_and_album_title() {

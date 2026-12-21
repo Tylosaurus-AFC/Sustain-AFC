@@ -14,8 +14,8 @@ use sustain_app_runtime::{
     CdImportProgress, CdImportRequest, CdImportResult, DeviceTarget, MetadataChange,
     NotificationAction, PlaybackCommand, PlaybackEvent, PlaybackQueueRequest, PlaybackQueueSource,
     PlaybackState, Playlist, PlaylistEntry, PlaylistFolder, PlaylistFolderId, PlaylistItem, Rating,
-    ShuffleMode, TocSnapshot, Track, TrackColumnLayout, TrackColumnLayoutScope, TrackId,
-    TrackMetadata, UiSettings, UiSidebarSelection, UiWindowSize, normalize_query,
+    TocSnapshot, Track, TrackColumnLayout, TrackColumnLayoutScope, TrackId, TrackMetadata,
+    UiSettings, UiSidebarSelection, UiWindowSize, ViewAs, normalize_query,
 };
 use sustain_i18n::{gettext, tr_format};
 
@@ -23,7 +23,7 @@ use super::{
     ALBUMS_VIEW, APP_ID, AnalysisProgressReceiver, ApplicationCommand, ApplicationRuntime,
     ApplicationRuntimeError, ArtworkChangedHolder, ArtworkFetchResultReceiver, CD_IMPORT_VIEW,
     CdLookupEventReceiver, ConnectedDevice, DEVICES_VIEW, DUPLICATES_VIEW,
-    DevicePlanResultReceiver, DeviceSyncEventReceiver, ITUNES_DJ_VIEW,
+    DevicePlanResultReceiver, DeviceSyncEventReceiver, HISTORY_VIEW, ITUNES_DJ_VIEW,
     LibraryHydrationResultReceiver, MetadataWriterEventReceiver, MprisCommandReceiver,
     MtpDiscoveryResultReceiver, OnlineProgressReceiver, OpticalDiscoveryResultReceiver,
     PLAYLISTS_VIEW, PlaybackChangedCallback, SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MAX_WIDTH,
@@ -31,16 +31,17 @@ use super::{
     ShowAlbumAction, ShowAlbumHolder, SmartPlaylistTrackStatus, SmartShuffleRebuildResultReceiver,
     TrackUpdatedReceiver, YoutubeAudioDownloadResultReceiver,
     accent::install_accent_css,
-    albums::AlbumsView,
+    albums::{AlbumsSource, AlbumsView},
     app_css::install_app_css,
+    appearance::apply_appearance,
     artwork_loader::ArtworkLoader,
-    backdrop_blur::BackdropBlur,
     cd_import_panel::{CdImportPanel, CdImportRequestedCallback},
     command_controller::{SharedCommandController, UiCommandController},
     content_stack::ContentStack,
     device_panel::DeviceSyncPanel,
     duplicate_consolidation::consolidate_duplicates_callback,
     duplicates::DuplicatesView,
+    history::{self, HistoryView},
     library_consolidation::{
         library_consolidation_requested_callback, maybe_auto_resume_library_consolidation,
     },
@@ -48,6 +49,7 @@ use super::{
         LIBRARY_DROP_INDICATOR_CLASS, install_file_drop_target, library_import_requested_callback,
     },
     library_scan::library_scan_requested_callback,
+    list_size::apply_list_sizes,
     local_time_zone_monitor::LocalTimeZoneMonitor,
     missing_track::{
         LocateMissingTrackCallback, PendingLocatedPlaybacks, locate_missing_track_callback,
@@ -55,6 +57,7 @@ use super::{
     },
     now_playing::NowPlayingView,
     playlists_header::{PlaylistsHeader, PlaylistsHeaderState},
+    playlists_page::PlaylistsPage,
     preferences::{
         PreferencesHooks, SortTagsChangedCallback, ViewSettingsChangedCallback,
         install_preferences_action, settings_button,
@@ -94,7 +97,6 @@ use super::{
         RowReorderCallback, RowReorderDrop, RowSetUpdate, TrackActivatedCallback, TrackActivation,
         TrackTable, TrackTableRow, build_track_table,
     },
-    window_chrome::{install_resize_handles, install_window_state_chrome},
     youtube_audio_replacement::{
         youtube_audio_replacement_callback, youtube_audio_replacement_visibility,
     },
@@ -119,19 +121,20 @@ pub(crate) use track_callbacks::{
     begin_inline_edit_callback, checked_changed_callback, rating_changed_callback,
 };
 
-pub(crate) use sidebar_collapse::SidebarCollapseController;
+pub(crate) use sidebar_collapse::{SHOW_SIDEBAR_ACTION, SidebarCollapseController};
 
 use mpris_bridge::{install_mpris_command_consumer, now_playing_to_mpris_metadata};
 use playback::{
     VisibleViewQueues, current_track_metadata_changed_callback, install_playback_event_callback,
-    install_playlists_header_playback, install_queue_resort, make_toggle_or_start_playback,
-    playback_changed_callback, playlists_queue_source, songs_queue_source,
-    track_activated_callback, update_play_pause_sensitivity,
+    install_playlists_header_playback, install_queue_resort, make_play_library,
+    make_shuffle_library, make_toggle_or_start_playback, playback_changed_callback,
+    playlists_queue_source, songs_queue_source, track_activated_callback,
+    update_play_pause_sensitivity,
 };
 use playlists::{
     PlaylistsViewRefreshContext, add_to_playlist_callback, add_to_playlist_provider,
-    install_playlists_view_activator, refresh_playlists_view_if_visible,
-    update_playlists_view_tracks,
+    install_playlists_header_picture, install_playlists_view_activator,
+    refresh_playlists_view_if_visible, refresh_shown_folder_callback, update_playlists_view_tracks,
 };
 use result_consumers::{
     ArtworkFetchResultConsumerContext, LibraryHydrationResultConsumerContext,
@@ -226,19 +229,21 @@ pub(crate) fn build_main_window(
         .unwrap_or(DEFAULT_WINDOW_SIZE);
     let window = gtk::ApplicationWindow::builder()
         .application(app)
-        .decorated(false)
         .title(gettext("Sustain"))
         .default_width(i32::try_from(window_size.width).unwrap_or(i32::MAX))
         .default_height(i32::try_from(window_size.height).unwrap_or(i32::MAX))
         .maximized(initial_ui_settings.window_maximized)
         .build();
-    window.add_css_class("app-window");
-    window.set_resizable(true);
     adopt_dialogs_into_application(app);
     install_app_icon();
     window.set_icon_name(Some(APP_ID));
     install_app_css();
     install_accent_css();
+    apply_appearance(initial_ui_settings.appearance);
+    apply_list_sizes(
+        initial_ui_settings.song_list_size,
+        initial_ui_settings.sidebar_size,
+    );
 
     let initial_search_text = initial_ui_settings.search_text.trim().to_owned();
 
@@ -380,12 +385,6 @@ pub(crate) fn build_main_window(
         window.clone(),
     );
 
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    root.add_css_class("app-shell");
-    root.set_hexpand(true);
-    root.set_vexpand(true);
-    root.set_overflow(gtk::Overflow::Hidden);
-
     let sidebar = PlaylistSidebar::new(
         runtime.clone(),
         initial_ui_settings.playlists_section_collapsed,
@@ -518,7 +517,7 @@ pub(crate) fn build_main_window(
     let duplicates_view = DuplicatesView::new(
         runtime.clone(),
         command_controller.clone(),
-        context_menu,
+        context_menu.clone(),
         track_activated_callback(
             &command_controller,
             playback_changed.clone(),
@@ -528,6 +527,20 @@ pub(crate) fn build_main_window(
         rating_changed.clone(),
         begin_inline_edit_callback(&runtime, &command_controller),
     );
+    let history_view = HistoryView::new(
+        runtime.clone(),
+        command_controller.clone(),
+        context_menu.clone(),
+        track_activated_callback(
+            &command_controller,
+            playback_changed.clone(),
+            &locate_missing_track,
+            || Some(PlaybackQueueSource::History),
+        ),
+        rating_changed.clone(),
+        begin_inline_edit_callback(&runtime, &command_controller),
+    );
+    window.insert_action_group(history::ACTION_GROUP, Some(history_view.actions()));
     let playlist_row_reorder =
         playlist_row_reorder_callback(&command_controller, &runtime, &sidebar);
     let playlist_track_activated = track_activated_callback(
@@ -571,12 +584,29 @@ pub(crate) fn build_main_window(
     );
     playback_changed();
     sustain_profiler::profile_mark!(window_profile, "tables/playback wired");
-    let playlists_header = PlaylistsHeader::new();
-    let playlists_view = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    playlists_view.set_hexpand(true);
-    playlists_view.set_vexpand(true);
-    playlists_view.append(playlists_header.widget());
-    playlists_view.append(&playlists_table.widget());
+    let playlists_header = PlaylistsHeader::new(&artwork_loader);
+    let playlists_albums = AlbumsView::new_for(
+        AlbumsSource::List,
+        runtime.clone(),
+        command_controller.clone(),
+        playback_changed.clone(),
+        context_menu.clone(),
+        locate_missing_track.clone(),
+        artwork_loader.clone(),
+    );
+    let playlists_page = PlaylistsPage::new(
+        playlists_header.clone(),
+        playlists_table.clone(),
+        playlists_albums,
+        initial_ui_settings.playlists_view_as,
+    );
+    let playlists_view = playlists_page.widget();
+    let view_as = crate::view_as::ViewAsChoice::new(
+        app,
+        initial_ui_settings.music_view_as,
+        initial_ui_settings.playlists_view_as,
+    );
+    status_bar.set_end_widget(view_as.switch());
     let songs_drop_indicator = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     songs_drop_indicator.add_css_class(LIBRARY_DROP_INDICATOR_CLASS);
     songs_drop_indicator.set_can_target(false);
@@ -614,6 +644,7 @@ pub(crate) fn build_main_window(
         &songs_drop_overlay,
         &albums_view.widget(),
         &duplicates_view.widget(),
+        &history_view.widget(),
         &statistics_view.widget(),
         &playlists_view,
         device_panel.widget(),
@@ -641,12 +672,19 @@ pub(crate) fn build_main_window(
         &sidebar,
         runtime.clone(),
         playback_changed.clone(),
+        &status_bar,
     );
     crate::youtube_music::install(
         &content_stack,
         &sidebar,
         runtime.clone(),
         playback_changed.clone(),
+    );
+    crate::wrapped_view::install(
+        &content_stack,
+        &sidebar,
+        runtime.clone(),
+        database_path.clone(),
     );
     let _video_views = crate::videos::install(
         &content_stack,
@@ -667,6 +705,7 @@ pub(crate) fn build_main_window(
     });
     itunes_dj_holder.replace(Some(itunes_dj_view.clone()));
     install_duplicates_view(&content_stack, &sidebar, &duplicates_view);
+    install_history_view(&content_stack, &sidebar, &history_view);
     install_statistics_view_activator(&content_stack, &statistics_view);
     install_devices_section(DevicesSectionContext {
         content_stack: &content_stack,
@@ -699,8 +738,16 @@ pub(crate) fn build_main_window(
         &status_bar,
         &playlists_dirty,
         &time_zone,
-    );
+    )
+    .with_albums(playlists_page.albums());
     install_playlists_view_activator(&playlists_refresh, &runtime, &sidebar, &current_search_text);
+    install_playlists_header_picture(
+        &playlists_refresh,
+        &runtime,
+        &command_controller,
+        &sidebar,
+        &current_search_text,
+    );
     let songs_refresh = SongsViewRefresh::install(
         &content_stack,
         &songs_table,
@@ -715,6 +762,7 @@ pub(crate) fn build_main_window(
         albums_view: albums_view.clone(),
         playlists_table: playlists_table.clone(),
         duplicates_view: duplicates_view.clone(),
+        history_view: history_view.clone(),
         sidebar: sidebar.clone(),
         current_search_text: current_search_text.clone(),
         cd_import_panel: cd_import_panel.clone(),
@@ -723,10 +771,19 @@ pub(crate) fn build_main_window(
     install_playlists_header_playback(
         &playlists_header,
         &command_controller,
-        &runtime,
         &view_queues,
         &playback_changed,
     );
+    sidebar.set_play_library_callback(make_play_library(
+        &command_controller,
+        &view_queues,
+        &playback_changed,
+    ));
+    sidebar.set_shuffle_library_callback(make_shuffle_library(
+        &command_controller,
+        &view_queues,
+        &playback_changed,
+    ));
     // The Play button's behaviour depends on the visible view, which now
     // exists. One shared closure drives both the button and the Space
     // shortcut so the two surfaces never diverge.
@@ -745,6 +802,7 @@ pub(crate) fn build_main_window(
         &playlists_table,
         &playlists_header,
         &duplicates_view,
+        &history_view,
         &albums_view,
         &current_search_text,
         device_panel.current_device_cell(),
@@ -767,10 +825,12 @@ pub(crate) fn build_main_window(
         Rc::new(move || sidebar.restore_persistent_selection())
     });
     duplicates_view.set_summary_refresh(visible_summary_refresh.clone());
+    history_view.set_on_summary_refresh(visible_summary_refresh.clone());
     let refresh_other_views = library_views_refresh_callback(
         &runtime,
         &albums_view,
         &duplicates_view,
+        &history_view,
         &statistics_view,
         &playlists_refresh,
         &sidebar,
@@ -809,6 +869,7 @@ pub(crate) fn build_main_window(
         songs_refresh: &songs_refresh,
         albums_view: &albums_view,
         duplicates_view: &duplicates_view,
+        history_view: &history_view,
         statistics_view: &statistics_view,
         playlists_refresh: &playlists_refresh,
         sidebar: &sidebar,
@@ -875,9 +936,64 @@ pub(crate) fn build_main_window(
         &playlists_columns_scope,
         &playlists_refresh,
         &content_stack,
+        &view_as,
         visible_summary_refresh.clone(),
         &current_search_text,
     ));
+    // Sustain300e: aplica el selector View As (Lista / Álbumes / Cover Flow, #464).
+    {
+        let runtime = runtime.clone();
+        let command_controller = command_controller.clone();
+        let content_stack = content_stack.clone();
+        let albums_view = albums_view.clone();
+        let playlists_page = playlists_page.clone();
+        let sidebar = sidebar.clone();
+        view_as.connect_changed(move |pane, choice| {
+            let mut settings = runtime.borrow().settings().ui.clone();
+            match pane {
+                crate::view_as::ViewAsPane::Music => {
+                    settings.music_view_as = choice;
+                    if matches!(choice, ViewAs::Albums | ViewAs::CoverFlow) {
+                        settings.albums_cover_flow = choice == ViewAs::CoverFlow;
+                    }
+                    albums_view.set_cover_flow_enabled(choice == ViewAs::CoverFlow);
+                    let target = match choice {
+                        ViewAs::List => SONGS_VIEW,
+                        ViewAs::Albums | ViewAs::CoverFlow => ALBUMS_VIEW,
+                    };
+                    if sidebar.current_selection() != Some(SidebarSelection::Music) {
+                        sidebar.select_music();
+                    }
+                    if content_stack.visible_child_name().as_deref() != Some(target) {
+                        content_stack.set_visible_child_name(target);
+                    }
+                }
+                crate::view_as::ViewAsPane::Playlists => {
+                    settings.playlists_view_as = choice;
+                    playlists_page.set_view_as(choice);
+                }
+            }
+            if let Err(error) = runtime.borrow_mut().save_ui_settings(settings) {
+                command_controller.report_command_error(&error);
+            }
+        });
+    }
+    {
+        let view_as = view_as.clone();
+        let playlists_page = playlists_page.clone();
+        content_stack.connect_visible_child_name_notify(move |stack| {
+            let page = stack.visible_child_name();
+            view_as.follow_page(page.as_deref());
+            playlists_page.set_shown(page.as_deref() == Some(PLAYLISTS_VIEW));
+        });
+    }
+    if initial_ui_settings.sidebar_selection == UiSidebarSelection::Music
+        && initial_ui_settings.music_view_as != ViewAs::List
+    {
+        albums_view.set_cover_flow_enabled(initial_ui_settings.music_view_as == ViewAs::CoverFlow);
+        content_stack.set_visible_child_name(view_as.music_page());
+    }
+    view_as.follow_page(content_stack.visible_child_name().as_deref());
     let device_populate: Box<dyn FnOnce()> = {
         let sidebar = sidebar.clone();
         let runtime = runtime.clone();
@@ -903,7 +1019,7 @@ pub(crate) fn build_main_window(
         let playback_changed = playback_changed.clone();
         let next_button = titlebar.next_button();
         let previous_button = titlebar.previous_button();
-        let window_content = root.clone().upcast::<gtk::Widget>();
+        let window = window.clone();
         let queue_view_holder = queue_view_holder.clone();
         Box::new(move || {
             // The queue popover opens on a secondary click on the Next
@@ -916,7 +1032,7 @@ pub(crate) fn build_main_window(
                 playback_changed,
                 &next_button,
                 &previous_button,
-                &window_content,
+                window.upcast_ref(),
             );
             queue_view_holder.replace(Some(queue_view));
         })
@@ -961,10 +1077,13 @@ pub(crate) fn build_main_window(
         &runtime,
         &sidebar,
     )));
+    let refresh_shown_folder =
+        refresh_shown_folder_callback(&runtime, &playlists_refresh, &sidebar, &current_search_text);
     sidebar.set_move_callback(sidebar_move_callback(
         &command_controller,
         &runtime,
         &sidebar,
+        &refresh_shown_folder,
     ));
     sidebar.set_rename_callback(sidebar_rename_callback(
         &command_controller,
@@ -972,7 +1091,11 @@ pub(crate) fn build_main_window(
         &sidebar,
         &playlists_refresh,
     ));
-    sidebar.set_delete_callback(sidebar_delete_callback(&command_controller, &sidebar));
+    sidebar.set_delete_callback(sidebar_delete_callback(
+        &command_controller,
+        &sidebar,
+        &refresh_shown_folder,
+    ));
     sidebar.set_tracks_drop_callback(sidebar_tracks_drop_callback(&command_controller));
     crate::sidebar::RENAME_DEVICE.with(|slot| {
         slot.replace(Some(crate::genius_dialog::rename_device_callback(
@@ -1000,6 +1123,7 @@ pub(crate) fn build_main_window(
         &sidebar,
         &playlists_refresh,
         &current_search_text,
+        &refresh_shown_folder,
     ));
     sidebar.set_analysis_run_callback(sidebar_analysis_run_callback(&runtime));
     sidebar.set_online_run_callback(sidebar_online_run_callback(&runtime));
@@ -1027,10 +1151,7 @@ pub(crate) fn build_main_window(
             let now_playing_state = {
                 let runtime = runtime.borrow();
                 let ui = &runtime.settings().ui;
-                sidebar.set_view_row_visibility(
-                    ui.sidebar_show_duplicates,
-                    ui.sidebar_show_statistics,
-                );
+                sidebar.apply_view_settings(ui);
                 runtime.now_playing()
             };
             now_playing.refresh(&now_playing_state);
@@ -1075,7 +1196,7 @@ pub(crate) fn build_main_window(
     // bottom-left cluster below, beside the sidebar collapse toggle (#164).
     let settings_button = settings_button(
         &window,
-        command_controller,
+        command_controller.clone(),
         database_path.clone(),
         preferences_hooks,
     );
@@ -1145,7 +1266,10 @@ pub(crate) fn build_main_window(
         track_context_invocation,
     });
 
-    root.append(&titlebar.widget);
+    // The top bar is the window's titlebar: GTK draws the window's frame
+    // around it, so the shadow, the rounded corners and the resize edges
+    // are the desktop's own, and the shadow is not part of the window (#404).
+    window.set_titlebar(Some(&titlebar.widget));
     // The status bar floats over the bottom of the content, which scrolls
     // under it blurred (#316); each view's main scroller carries
     // `STATUS_BAR_INSET` so its last row can scroll clear of the bar.
@@ -1165,26 +1289,33 @@ pub(crate) fn build_main_window(
             stack.visible_child_name().as_deref(),
         ));
     });
-    let status_bar_layer = BackdropBlur::new(&status_bar.widget(), &content_area);
-    status_bar_layer.set_valign(gtk::Align::End);
-    content_layer.add_overlay(&status_bar_layer);
-    root.append(&content_layer);
+    // Sustain300e: barra de estado y cápsula opacas (sin BackdropBlur) para rendimiento en N5100.
+    let initial_status_bar_visible = runtime.borrow().settings().ui.status_bar_visible;
+    status_bar.set_bar_visible(initial_status_bar_visible);
+    let show_status_bar = gtk::gio::SimpleAction::new_stateful(
+        crate::status_bar::SHOW_STATUS_BAR_ACTION,
+        None,
+        &initial_status_bar_visible.to_variant(),
+    );
+    {
+        let status_bar = status_bar.clone();
+        let command_controller = command_controller.clone();
+        let runtime = runtime.clone();
+        show_status_bar.connect_activate(move |action, _| {
+            let visible = !status_bar.is_bar_visible();
+            status_bar.set_bar_visible(visible);
+            action.set_state(&visible.to_variant());
+            let mut settings = runtime.borrow().settings().clone();
+            settings.ui.status_bar_visible = visible;
+            let _ = command_controller.dispatch(ApplicationCommand::UpdateSettings(settings));
+        });
+    }
+    app.add_action(&show_status_bar);
 
-    // `window_frame` is the visible window: it carries `.window-frame`
-    // (shadow + rounded corners) and hosts the resize-handle overlays so the
-    // handles snap to the actual visible edges. `shadow_gutter` is the outer
-    // box whose only job is to provide the inset where the shadow renders.
-    let window_frame = gtk::Overlay::new();
-    window_frame.set_child(Some(&root));
-    install_resize_handles(&window_frame, &window);
-    install_window_state_chrome(&window, &window_frame);
-
-    let shadow_gutter = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    shadow_gutter.add_css_class("csd");
-    shadow_gutter.set_hexpand(true);
-    shadow_gutter.set_vexpand(true);
-    shadow_gutter.append(&window_frame);
-    window.set_child(Some(&shadow_gutter));
+    let status_bar_widget = status_bar.widget();
+    status_bar_widget.set_valign(gtk::Align::End);
+    content_layer.add_overlay(&status_bar_widget);
+    window.set_child(Some(&content_layer));
 
     // Any debounced save scheduled within the debounce window of shutdown,
     // and any inline edit still open or waiting for its write, would
@@ -1229,6 +1360,25 @@ pub(crate) fn build_main_window(
     });
 
     crate::genius_updater::install(&runtime, &window, &database_path);
+    // Sustain300e: «Wrapped» abre el resumen propio en el navegador. Es otro proceso que solo
+    // lee la base, así que no estorba a la ventana ni toca nada.
+    if let Some(application) = window.application() {
+        let wrapped = gtk::gio::SimpleAction::new("wrapped", None);
+        let database_for_wrapped = database_path.clone();
+        wrapped.connect_activate(move |_, _| {
+            let launched = std::env::current_exe().and_then(|exe| {
+                std::process::Command::new(exe)
+                    .arg("--wrapped")
+                    .arg("--database")
+                    .arg(&database_for_wrapped)
+                    .spawn()
+            });
+            if let Err(error) = launched {
+                eprintln!("sustain: could not start Wrapped: {error}");
+            }
+        });
+        application.add_action(&wrapped);
+    }
     sustain_profiler::profile_mark!(window_profile, "widgets assembled");
     BuiltMainWindow {
         window,
@@ -1666,7 +1816,7 @@ fn install_devices_section(context: DevicesSectionContext<'_>) {
         // through.
         if !matches!(
             stack.visible_child_name().as_deref(),
-            Some(DEVICES_VIEW) | Some(CD_IMPORT_VIEW) | Some(DUPLICATES_VIEW)
+            Some(DEVICES_VIEW) | Some(CD_IMPORT_VIEW) | Some(DUPLICATES_VIEW) | Some(HISTORY_VIEW)
         ) {
             sidebar.clear_transient_highlight();
         }
@@ -1960,6 +2110,21 @@ fn install_duplicates_view(
     });
 }
 
+fn install_history_view(
+    content_stack: &ContentStack,
+    sidebar: &PlaylistSidebar,
+    history_view: &HistoryView,
+) {
+    let content_stack_for_sidebar = content_stack.clone();
+    sidebar.set_history_selected_callback(Rc::new(move || {
+        content_stack_for_sidebar.set_visible_child_name(HISTORY_VIEW);
+    }));
+    let history_view = history_view.clone();
+    content_stack.connect_visible_child_name_notify(move |stack| {
+        history_view.set_active(stack.visible_child_name().as_deref() == Some(HISTORY_VIEW));
+    });
+}
+
 fn install_albums_view_activator(content_stack: &ContentStack, albums_view: &AlbumsView) {
     let albums_view = albums_view.clone();
     content_stack.connect_visible_child_name_notify(move |stack| {
@@ -2027,8 +2192,11 @@ fn ui_settings_from_widgets(
             Some(SidebarSelection::Statistics) => UiSidebarSelection::Statistics,
             Some(SidebarSelection::Item(item)) => UiSidebarSelection::Playlist(item),
         },
+        music_view_as: current.music_view_as,
+        playlists_view_as: current.playlists_view_as,
         sidebar_collapsed,
         sidebar_width: Some(sidebar_width),
+        artist_list_width: crate::albums::artists::list_width(current.artist_list_width),
         mini_player_width: current.mini_player_width,
         mini_player_height: current.mini_player_height,
         albums_cover_flow: current.albums_cover_flow,
@@ -2054,7 +2222,13 @@ fn ui_settings_from_widgets(
         // unchanged — otherwise this close-time save would reset them.
         sidebar_show_duplicates: current.sidebar_show_duplicates,
         sidebar_show_statistics: current.sidebar_show_statistics,
+        sidebar_show_counts: current.sidebar_show_counts,
+        status_bar_visible: current.status_bar_visible,
+        sidebar_show_history: current.sidebar_show_history,
         now_playing_waveform: current.now_playing_waveform,
+        appearance: current.appearance,
+        song_list_size: current.song_list_size,
+        sidebar_size: current.sidebar_size,
         // GTK keeps the default size at the size the window has when it
         // is neither maximized nor full screen, so a maximized window
         // still records the size it restores to.
@@ -2078,6 +2252,7 @@ fn library_views_refresh_callback(
     runtime: &SharedRuntime,
     albums_view: &AlbumsView,
     duplicates_view: &DuplicatesView,
+    history_view: &HistoryView,
     statistics_view: &StatisticsView,
     playlists_refresh: &PlaylistsViewRefreshContext,
     sidebar: &PlaylistSidebar,
@@ -2089,6 +2264,7 @@ fn library_views_refresh_callback(
     let runtime = runtime.clone();
     let albums_view = albums_view.clone();
     let duplicates_view = duplicates_view.clone();
+    let history_view = history_view.clone();
     let statistics_view = statistics_view.clone();
     let playlists_refresh = playlists_refresh.clone();
     let sidebar = sidebar.clone();
@@ -2101,6 +2277,8 @@ fn library_views_refresh_callback(
         // pass no track snapshot and need not call set_search_text here.
         albums_view.replace_tracks();
         duplicates_view.refresh_if_active();
+        sidebar.request_count_refresh();
+        history_view.refresh_if_active();
         // The Statistics page is library-wide; rebuild it only when it is
         // the visible view (otherwise its activator refreshes it on the
         // next visit), so a scan/import does not pay for an off-screen
@@ -2136,6 +2314,7 @@ fn visible_summary_refresh_callback(
     playlists_table: &TrackTable,
     playlists_header: &PlaylistsHeader,
     duplicates_view: &DuplicatesView,
+    history_view: &HistoryView,
     albums_view: &AlbumsView,
     current_search_text: &Rc<RefCell<String>>,
     current_device: Rc<RefCell<Option<ConnectedDevice>>>,
@@ -2148,11 +2327,14 @@ fn visible_summary_refresh_callback(
     let playlists_table = playlists_table.clone();
     let playlists_header = playlists_header.clone();
     let duplicates_view = duplicates_view.clone();
+    let history_view = history_view.clone();
     let albums_view = albums_view.clone();
     let current_search_text = current_search_text.clone();
 
     Rc::new(move || {
         let summary = match content_stack.visible_child_name().as_deref() {
+            // Sustain300e: Podcasts escribe su propio resumen.
+            Some("podcasts") => return,
             // The device's selected (deduplicated) tracks, not whatever
             // table was last shown.
             Some(DEVICES_VIEW) => {
@@ -2175,6 +2357,7 @@ fn visible_summary_refresh_callback(
             }
             // The duplicate groups, which the search does not filter.
             Some(DUPLICATES_VIEW) => duplicates_view.summary(),
+            Some(HISTORY_VIEW) => history_view.summary(),
             // The albums the grid admits, which its own filter decides.
             Some(ALBUMS_VIEW) => albums_view.summary(),
             Some(ITUNES_DJ_VIEW) => itunes_dj_holder

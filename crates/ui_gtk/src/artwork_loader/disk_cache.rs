@@ -53,6 +53,20 @@ impl ArtworkSource {
         }
     }
 
+    /// Sustain300e: tomado del Sustain original (open-sustain/sustain, b318690b);
+    /// lo necesita 5bb67a99 para releer la carátula recién escrita.
+    pub(crate) fn of_library_track(
+        runtime: &sustain_app_runtime::ApplicationRuntime,
+        track_id: sustain_app_runtime::TrackId,
+    ) -> Option<Self> {
+        let track = runtime.library_track(track_id)?;
+        let file_path = runtime.absolute_track_path(track)?;
+        Some(Self::embedded_track(
+            track.location.path().to_path_buf(),
+            file_path,
+        ))
+    }
+
     pub(crate) fn image_file(file_path: PathBuf) -> Self {
         Self::ImageFile { file_path }
     }

@@ -21,8 +21,16 @@ use crate::status_bar::grouped;
 
 use super::{
     NUMBER_ENTRY_WIDTH_CHARS, PAIR_ENTRY_WIDTH_CHARS,
-    form::{attach_field, attach_paired_field, labelled_by, number_entry, text_entry},
+    form::{
+        attach_field, attach_field_pair, field_label, labelled_by, number_entry, number_of_total,
+        text_entry,
+    },
 };
+
+/// Room for a tempo to two decimals, such as 130.42.
+const BPM_ENTRY_WIDTH_CHARS: i32 = 6;
+/// Room for the longest key code, such as G#m.
+const KEY_ENTRY_WIDTH_CHARS: i32 = 5;
 
 #[derive(Clone)]
 pub(super) struct DetailsPage {
@@ -54,6 +62,10 @@ pub(super) struct DetailsPage {
     skip_count_label: gtk::Label,
     last_played_label: gtk::Label,
     last_skipped_label: gtk::Label,
+    /// Looks online for the tags the form leaves empty (#482). The dialog
+    /// shows it in its bottom bar while the tab is shown.
+    /// Sustain300e: portado desde upstream `ee0f41fb` y `250f1b30`.
+    pub(super) retrieve_button: gtk::Button,
 }
 
 impl DetailsPage {
@@ -96,21 +108,34 @@ impl DetailsPage {
         // reuses a spelling instead of splintering one ("Hip-Hop" vs "Hip
         // Hop") across stats and smart playlists (#160).
         crate::suggestion_entry::attach_suggestions(&genre, genre_suggestions);
-        attach_field(&grid, row, &gettext("Genre"), &genre);
-        row += 1;
-
+        // The year closes the genre's row, which the genre fills.
         let year = number_entry(initial.year, NUMBER_ENTRY_WIDTH_CHARS);
-        attach_field(&grid, row, &gettext("Year"), &year);
+        let year_label = field_label(&gettext("Year"));
+        labelled_by(year.upcast_ref(), &[&year_label]);
+        let genre_and_year = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        genre_and_year.append(&genre);
+        genre_and_year.append(&year_label);
+        genre_and_year.append(&year);
+        let genre_label = attach_field(&grid, row, &gettext("Genre"), &genre_and_year);
+        labelled_by(genre.upcast_ref(), &[&genre_label]);
         row += 1;
 
         let track_number = number_entry(initial.track_number, PAIR_ENTRY_WIDTH_CHARS);
         let track_total = number_entry(initial.track_total, PAIR_ENTRY_WIDTH_CHARS);
-        attach_paired_field(&grid, row, &gettext("Track"), &track_number, &track_total);
-        row += 1;
-
         let disc_number = number_entry(initial.disc_number, PAIR_ENTRY_WIDTH_CHARS);
         let disc_total = number_entry(initial.disc_total, PAIR_ENTRY_WIDTH_CHARS);
-        attach_paired_field(&grid, row, &gettext("Disc"), &disc_number, &disc_total);
+        let (track, track_of) = number_of_total(&track_number, &track_total);
+        let (disc, disc_of) = number_of_total(&disc_number, &disc_total);
+        let [track_label, disc_label] = attach_field_pair(
+            &grid,
+            row,
+            (&gettext("Track"), &track),
+            (&gettext("Disc"), &disc),
+        );
+        labelled_by(track_number.upcast_ref(), &[&track_label]);
+        labelled_by(track_total.upcast_ref(), &[&track_label, &track_of]);
+        labelled_by(disc_number.upcast_ref(), &[&disc_label]);
+        labelled_by(disc_total.upcast_ref(), &[&disc_label, &disc_of]);
         row += 1;
 
         let compilation = gtk::CheckButton::with_label(&gettext(
@@ -131,69 +156,83 @@ impl DetailsPage {
         attach_field(&grid, row, &gettext("Content"), &content_advisory);
         row += 1;
 
-        let bpm = number_entry(initial.bpm, NUMBER_ENTRY_WIDTH_CHARS);
-        attach_field(&grid, row, &gettext("BPM"), &bpm);
-        row += 1;
-
+        // Three short fields share a row, each behind its own label.
+        let bpm = number_entry(initial.bpm, BPM_ENTRY_WIDTH_CHARS);
         let key = text_entry(initial.key.map(MusicalKey::short_code));
-        key.set_width_chars(8);
+        key.set_width_chars(KEY_ENTRY_WIDTH_CHARS);
+        key.set_max_width_chars(KEY_ENTRY_WIDTH_CHARS);
         key.set_hexpand(false);
-        attach_field(&grid, row, &pgettext("musical key", "Key"), &key);
-        row += 1;
-
+        let key_label = field_label(&pgettext("musical key", "Key"));
+        labelled_by(key.upcast_ref(), &[&key_label]);
         // The one rating this dialog edits takes the keyboard.
         let rating = RatingStars::keyboard_operable();
-        rating.set_halign(gtk::Align::Start);
+        rating.set_valign(gtk::Align::Center);
         rating.set_rating(initial_rating);
         rating.connect_rating_chosen(RatingStars::set_rating);
-        attach_field(&grid, row, &gettext("Rating"), &rating);
+        let rating_label = field_label(&gettext("Rating"));
+        labelled_by(rating.upcast_ref(), &[&rating_label]);
+        let tempo_key_and_rating = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        tempo_key_and_rating.append(&bpm);
+        tempo_key_and_rating.append(&key_label);
+        tempo_key_and_rating.append(&key);
+        tempo_key_and_rating.append(&rating_label);
+        tempo_key_and_rating.append(&rating);
+        let bpm_label = attach_field(&grid, row, &gettext("BPM"), &tempo_key_and_rating);
+        labelled_by(bpm.upcast_ref(), &[&bpm_label]);
         row += 1;
 
-        // Statistics block: counts on the left, dates underneath.
-        // The Reset button is shared across play+skip counts because
-        // they represent two halves of the same per-track listening
-        // history; resetting one half in isolation is rarely what the
-        // user wants. The labels snapshot the values at dialog open
-        // and stay frozen until the next time the dialog is reopened.
+        // The listening history: the two counts, then when each last
+        // moved. One Reset clears all four, so it closes the counts' row
+        // rather than sit beside one of them. The labels show the values
+        // as the dialog opened, or what OK will leave once Reset is
+        // pressed.
         let stats_reset = Rc::new(Cell::new(false));
 
-        let play_count_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let play_count_label = gtk::Label::new(None);
-        play_count_label.set_xalign(0.0);
-        play_count_label.set_hexpand(true);
-        play_count_label.set_text(&grouped(initial_statistics.play_count));
-        let reset_button = gtk::Button::with_label(&gettext("Reset"));
-        let reset_state = stats_reset.clone();
-        let play_label_for_reset = play_count_label.clone();
-        reset_button.connect_clicked(move |button| {
-            reset_state.set(true);
-            button.set_sensitive(false);
-            play_label_for_reset.set_text(&gettext("0 (will reset on OK)"));
-        });
-        play_count_row.append(&play_count_label);
-        play_count_row.append(&reset_button);
-        attach_field(&grid, row, &gettext("Play count"), &play_count_row);
-        row += 1;
-
-        let skip_count_label = gtk::Label::new(None);
-        skip_count_label.set_xalign(0.0);
+        let stat_label = |text: &str| {
+            let label = gtk::Label::new(Some(text));
+            label.set_xalign(0.0);
+            label
+        };
+        let play_count_label = stat_label(&grouped(initial_statistics.play_count));
+        let skip_count_label = stat_label(&grouped(initial_statistics.skip_count));
         skip_count_label.set_hexpand(true);
-        skip_count_label.set_text(&grouped(initial_statistics.skip_count));
-        attach_field(&grid, row, &gettext("Skip count"), &skip_count_label);
+        let last_played_label = stat_label(&format_stat_date(initial_statistics.last_played_at));
+        let last_skipped_label = stat_label(&format_stat_date(initial_statistics.last_skipped_at));
+
+        let reset_button = gtk::Button::with_label(&gettext("Reset"));
+        reset_button.connect_clicked({
+            let stats_reset = stats_reset.clone();
+            let counts = [play_count_label.clone(), skip_count_label.clone()];
+            let dates = [last_played_label.clone(), last_skipped_label.clone()];
+            move |button| {
+                stats_reset.set(true);
+                button.set_sensitive(false);
+                for count in &counts {
+                    count.set_text(&grouped(0));
+                }
+                for date in &dates {
+                    date.set_text(&format_stat_date(None));
+                }
+            }
+        });
+        let skip_count_and_reset = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        skip_count_and_reset.append(&skip_count_label);
+        skip_count_and_reset.append(&reset_button);
+        let [_, skip_count_title] = attach_field_pair(
+            &grid,
+            row,
+            (&gettext("Play count"), &play_count_label),
+            (&gettext("Skip count"), &skip_count_and_reset),
+        );
+        labelled_by(skip_count_label.upcast_ref(), &[&skip_count_title]);
         row += 1;
 
-        let last_played_label = gtk::Label::new(None);
-        last_played_label.set_xalign(0.0);
-        last_played_label.set_hexpand(true);
-        last_played_label.set_text(&format_stat_date(initial_statistics.last_played_at));
-        attach_field(&grid, row, &gettext("Last played"), &last_played_label);
-        row += 1;
-
-        let last_skipped_label = gtk::Label::new(None);
-        last_skipped_label.set_xalign(0.0);
-        last_skipped_label.set_hexpand(true);
-        last_skipped_label.set_text(&format_stat_date(initial_statistics.last_skipped_at));
-        attach_field(&grid, row, &gettext("Last skipped"), &last_skipped_label);
+        attach_field_pair(
+            &grid,
+            row,
+            (&gettext("Last played"), &last_played_label),
+            (&gettext("Last skipped"), &last_skipped_label),
+        );
         row += 1;
 
         let play_count_reset = stats_reset;
@@ -246,6 +285,11 @@ impl DetailsPage {
         .collect();
         sorting_widget.append(&sorting_grid);
 
+        let retrieve_button = gtk::Button::with_label(&gettext("Retrieve Tags"));
+        retrieve_button.set_tooltip_text(Some(&gettext(
+            "Look online for the tags left empty, and fill them in before anything is saved",
+        )));
+
         Self {
             widget,
             sorting_widget,
@@ -274,6 +318,7 @@ impl DetailsPage {
             skip_count_label,
             last_played_label,
             last_skipped_label,
+            retrieve_button,
         }
     }
 
@@ -386,6 +431,30 @@ impl DetailsPage {
         })
     }
 
+    /// The track as the form shows it: `initial` with the tab's edits.
+    pub(super) fn form_metadata(
+        &self,
+        initial: &TrackMetadata,
+    ) -> Result<TrackMetadata, InvalidField> {
+        let mut metadata = initial.clone();
+        metadata.apply_change(&self.metadata_diff(initial)?);
+        Ok(metadata)
+    }
+
+    /// Fill in the fields `found` has a value for, among those the form
+    /// leaves empty: a field typed into while the lookup ran keeps what
+    /// was typed. Saved on OK, like any edit.
+    pub(super) fn fill_empty(&self, found: &MetadataChange) {
+        fill_text(&self.title, &found.title);
+        fill_text(&self.artist, &found.artist);
+        fill_text(&self.album, &found.album);
+        fill_text(&self.genre, &found.genre);
+        fill_number(&self.year, &found.year);
+        fill_number(&self.track_number, &found.track_number);
+        fill_number(&self.track_total, &found.track_total);
+        fill_number(&self.disc_number, &found.disc_number);
+    }
+
     pub(super) fn current_rating(&self) -> Rating {
         self.rating.rating()
     }
@@ -452,6 +521,22 @@ fn set_optional_number<T: ToString>(entry: &gtk::Entry, value: Option<T>) {
     entry.set_text(&value.map(|value| value.to_string()).unwrap_or_default());
 }
 
+fn fill_text(entry: &gtk::Entry, found: &FieldChange<String>) {
+    if let FieldChange::Set(value) = found
+        && entry.text().trim().is_empty()
+    {
+        entry.set_text(value);
+    }
+}
+
+fn fill_number<T: ToString>(entry: &gtk::Entry, found: &FieldChange<T>) {
+    if let FieldChange::Set(value) = found
+        && entry.text().trim().is_empty()
+    {
+        entry.set_text(&value.to_string());
+    }
+}
+
 fn format_stat_date(value: Option<std::time::SystemTime>) -> String {
     value
         .and_then(format_system_time_short)
@@ -461,7 +546,7 @@ fn format_stat_date(value: Option<std::time::SystemTime>) -> String {
 #[cfg(test)]
 mod tests {
     use gtk::prelude::*;
-    use sustain_app_runtime::{FieldChange, PlayStatistics, Rating, TrackMetadata};
+    use sustain_app_runtime::{FieldChange, MetadataChange, PlayStatistics, Rating, TrackMetadata};
 
     use super::DetailsPage;
 
@@ -569,6 +654,42 @@ mod tests {
                 page.metadata_diff(&none_track).ok(),
                 Some(Default::default())
             );
+        });
+    }
+
+    #[test]
+    fn retrieved_tags_fill_only_the_empty_fields() {
+        crate::test_support::with_gtk(|| {
+            let initial = TrackMetadata {
+                title: Some("Kept".to_owned()),
+                ..TrackMetadata::default()
+            };
+            let page = DetailsPage::new(
+                &initial,
+                Rating::unrated(),
+                &PlayStatistics::default(),
+                Vec::new(),
+            );
+            page.artist.set_text("Typed meanwhile");
+
+            page.fill_empty(&MetadataChange {
+                title: FieldChange::Set("Found title".to_owned()),
+                artist: FieldChange::Set("Found artist".to_owned()),
+                genre: FieldChange::Set("House".to_owned()),
+                year: FieldChange::Set(1998),
+                ..MetadataChange::default()
+            });
+
+            assert_eq!(page.title.text(), "Kept");
+            assert_eq!(page.artist.text(), "Typed meanwhile");
+            assert_eq!(page.genre.text(), "House");
+            assert_eq!(page.year.text(), "1998");
+            let form = page
+                .form_metadata(&initial)
+                .ok()
+                .expect("the filled form is valid");
+            assert_eq!(form.genre.as_deref(), Some("House"));
+            assert_eq!(form.year, Some(1998));
         });
     }
 }

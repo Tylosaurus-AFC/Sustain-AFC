@@ -124,8 +124,8 @@ pub(super) fn songs_queue_source(search_text: &str) -> PlaybackQueueSource {
 }
 
 /// The queue source of the Playlists table for a sidebar selection: the
-/// selected playlist or smart playlist, or under a search the results the
-/// user sees. `None` for a selection that lists no track set — a folder.
+/// selected playlist, smart playlist or folder, or under a search the
+/// results the user sees. `None` for a selection the table never shows.
 pub(super) fn playlists_queue_source(
     selection: Option<SidebarSelection>,
     search_text: &str,
@@ -137,11 +137,12 @@ pub(super) fn playlists_queue_source(
         SidebarSelection::Item(PlaylistItem::SmartPlaylist(smart_playlist_id)) => {
             PlaybackQueueSource::SmartPlaylist(smart_playlist_id)
         }
+        SidebarSelection::Item(PlaylistItem::Folder(folder_id)) => {
+            PlaybackQueueSource::PlaylistFolder(folder_id)
+        }
         // The table mirrors the Songs rows for the Music entry.
         SidebarSelection::Music => PlaybackQueueSource::Library,
-        SidebarSelection::Item(PlaylistItem::Folder(_))
-        | SidebarSelection::Albums
-        | SidebarSelection::Statistics => return None,
+        SidebarSelection::Albums | SidebarSelection::Statistics => return None,
     };
     Some(searched_queue_source(listed, search_text))
 }
@@ -214,71 +215,69 @@ pub(super) fn install_queue_resort(
     }));
 }
 
-/// Wires the Playlists header's play and shuffle buttons to start
-/// playback from the Playlists table, matching the album detail header's
-/// play/shuffle behaviour: the first non-missing track in display order
-/// is the one PlayTrack anchors on; the shuffle toggle decides what comes
-/// after.
+/// Wires the Playlists header's Play and Shuffle buttons to play the
+/// listed tracks (see [`PlaybackCommand::PlayList`]).
 pub(super) fn install_playlists_header_playback(
     playlists_header: &PlaylistsHeader,
     command_controller: &SharedCommandController,
-    runtime: &SharedRuntime,
     view_queues: &VisibleViewQueues,
     playback_changed: &PlaybackChangedCallback,
 ) {
-    playlists_header.connect_play(make_playlists_header_play_callback(
-        false,
-        command_controller,
-        runtime,
-        view_queues,
-        playback_changed,
-    ));
-    playlists_header.connect_shuffle(make_playlists_header_play_callback(
-        true,
-        command_controller,
-        runtime,
-        view_queues,
-        playback_changed,
-    ));
+    for shuffle in [false, true] {
+        let command_controller = command_controller.clone();
+        let view_queues = view_queues.clone();
+        let playback_changed = playback_changed.clone();
+        let play = Rc::new(move || {
+            let Some(queue) = view_queues.playlists_queue_request() else {
+                return;
+            };
+            crate::list_playback::play_list(&command_controller, queue, shuffle, &playback_changed);
+        });
+        if shuffle {
+            playlists_header.connect_shuffle(play);
+        } else {
+            playlists_header.connect_play(play);
+        }
+    }
 }
 
-fn make_playlists_header_play_callback(
-    shuffle: bool,
+/// What Play in the menu of the Music and Albums sidebar rows does: play
+/// the library, as the Songs view lists it, in order (port of 849b150b).
+pub(super) fn make_play_library(
     command_controller: &SharedCommandController,
-    runtime: &SharedRuntime,
     view_queues: &VisibleViewQueues,
     playback_changed: &PlaybackChangedCallback,
 ) -> Rc<dyn Fn()> {
     let command_controller = command_controller.clone();
-    let runtime = runtime.clone();
-    let view_queues = view_queues.clone();
+    let songs_refresh = view_queues.songs_refresh.clone();
     let playback_changed = playback_changed.clone();
     Rc::new(move || {
-        // Set shuffle first so subsequent `PlayTrack` builds its queue
-        // with the right ordering. Both dispatches are independent —
-        // the runtime does not coalesce them. The playlist header's
-        // Shuffle button pins the queue to Pure random regardless of
-        // the transport setting — Smart's library-wide signals are
-        // not the right fit for "shuffle this playlist's tracks".
-        let shuffle_mode = if shuffle {
-            ShuffleMode::Pure
-        } else {
-            ShuffleMode::Off
-        };
-        let _ = command_controller.dispatch(ApplicationCommand::Playback(
-            PlaybackCommand::SetShuffleMode(shuffle_mode),
-        ));
-        let Some(queue) = view_queues.playlists_queue_request() else {
-            return;
-        };
-        let Some(track_id) = first_playable_track(&runtime.borrow(), &queue) else {
-            return;
-        };
-        if command_controller.dispatch_succeeded(ApplicationCommand::Playback(
-            PlaybackCommand::PlayTrack { track_id, queue },
-        )) {
-            playback_changed();
-        }
+        crate::list_playback::play_list(
+            &command_controller,
+            songs_refresh.queue_request(),
+            false,
+            &playback_changed,
+        );
+    })
+}
+
+/// What Shuffle in the menu of the Music and Albums sidebar rows does:
+/// play the library, as the Songs view lists it, shuffled (port of 849b150b).
+pub(super) fn make_shuffle_library(
+    command_controller: &SharedCommandController,
+    view_queues: &VisibleViewQueues,
+    playback_changed: &PlaybackChangedCallback,
+) -> Rc<dyn Fn()> {
+    let command_controller = command_controller.clone();
+    let songs_refresh = view_queues.songs_refresh.clone();
+    let playback_changed = playback_changed.clone();
+    Rc::new(move || {
+        crate::list_playback::play_list(
+            &command_controller,
+            songs_refresh.queue_request(),
+            true,
+            &playback_changed,
+        );
     })
 }
 
@@ -303,6 +302,7 @@ pub(super) struct VisibleViewQueues {
     pub(super) albums_view: AlbumsView,
     pub(super) playlists_table: TrackTable,
     pub(super) duplicates_view: DuplicatesView,
+    pub(super) history_view: HistoryView,
     pub(super) sidebar: PlaylistSidebar,
     pub(super) current_search_text: Rc<RefCell<String>>,
     pub(super) cd_import_panel: CdImportPanel,
@@ -361,6 +361,10 @@ impl VisibleViewQueues {
             Some(DUPLICATES_VIEW) => Some(PlaybackQueueRequest {
                 source: PlaybackQueueSource::Duplicates,
                 ordered_track_ids: self.duplicates_view.ordered_track_ids(),
+            }),
+            Some(HISTORY_VIEW) => Some(PlaybackQueueRequest {
+                source: PlaybackQueueSource::History,
+                ordered_track_ids: self.history_view.ordered_track_ids(),
             }),
             _ => Some(self.songs_refresh.queue_request()),
         }
@@ -542,7 +546,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_lists_no_queue() {
+    fn a_folder_queues_its_nested_lists() {
         let folder_id = PlaylistFolderId::new(1).expect("valid id");
 
         assert_eq!(
@@ -550,7 +554,7 @@ mod tests {
                 Some(SidebarSelection::Item(PlaylistItem::Folder(folder_id))),
                 ""
             ),
-            None
+            Some(PlaybackQueueSource::PlaylistFolder(folder_id))
         );
     }
 }

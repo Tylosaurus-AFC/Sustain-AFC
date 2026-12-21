@@ -181,7 +181,13 @@ mod tests {
 
 // Sustain300e: elimina únicamente las fórmulas publicitarias del alojamiento.
 pub fn clean_podcast_description(value: &str) -> String {
+    // Algunos canales dejan entidades HTML escapadas dos veces. `&amp;` va al
+    // final para no decodificar de más.
     value
+        .replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
         .lines()
         .filter_map(|line| {
             let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -210,6 +216,13 @@ pub fn clean_podcast_description(value: &str) -> String {
 #[cfg(test)]
 mod description_tests {
     use super::clean_podcast_description;
+    #[test]
+    fn leftover_html_entities_are_decoded() {
+        assert_eq!(
+            clean_podcast_description("Uno,&nbsp;dos &amp; &quot;tres&quot;"),
+            "Uno, dos & \"tres\""
+        );
+    }
     #[test]
     fn hosting_ads_disappear_without_losing_episode_text() {
         for ad in [

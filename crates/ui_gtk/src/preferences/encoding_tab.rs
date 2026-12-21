@@ -106,6 +106,7 @@ fn append_three_stop_slider(
     // with a separate label row beneath so the end-cap labels can align to
     // the scale's ends without overflowing it.
     let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 2.0, 1.0);
+    super::setting_scale::leave_scroll_to_the_page(&scale);
     scale.set_round_digits(0);
     scale.set_draw_value(false);
     scale.set_hexpand(true);

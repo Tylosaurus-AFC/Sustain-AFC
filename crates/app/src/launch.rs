@@ -40,6 +40,8 @@ Developer-isolation options (default: XDG config/data/cache locations):
 
 Sustain options:
   --elegir-biblioteca Choose or create a library database before opening.
+  --wrapped           Generate your own Wrapped from the play history (read-only)
+                      and open it in the browser from 127.0.0.1; exits when closed.
   --no-tocar-archivos Never rewrite, move or trash library audio files:
                       edits stay in SQLite only (also SUSTAIN_NO_TOCAR_ARCHIVOS=1).
 
@@ -70,6 +72,8 @@ pub(crate) struct Cli {
     pub(crate) force_backfill: bool,
     /// Modo "no tocar archivos" (Sustain300e).
     pub(crate) no_touch_files: bool,
+    /// Sustain300e: genera y muestra el Wrapped propio (solo lectura) y sale.
+    pub(crate) wrapped: bool,
 }
 
 /// Parsed Sustain flags plus the deliberately minimal argv forwarded to GTK.
@@ -121,6 +125,7 @@ where
             "--elegir-biblioteca" if inline.is_none() => cli.choose_library = true,
             "--force-backfill" if inline.is_none() => cli.force_backfill = true,
             "--no-tocar-archivos" if inline.is_none() => cli.no_touch_files = true,
+            "--wrapped" if inline.is_none() => cli.wrapped = true,
             "--config" => cli.config = Some(take_value("--config", inline, &mut arguments)?),
             "--database" => cli.database = Some(take_value("--database", inline, &mut arguments)?),
             _ => return Err(CliError::Unknown(argument)),
@@ -355,6 +360,7 @@ mod tests {
                 profile: false,
                 force_backfill: false,
                 no_touch_files: false,
+                wrapped: false,
                 choose_library: false,
             }
         );
@@ -385,6 +391,7 @@ mod tests {
             profile: false,
             force_backfill: false,
             no_touch_files: false,
+            wrapped: false,
             choose_library: false,
         };
         assert_eq!(spaced, expected);
@@ -514,6 +521,7 @@ mod tests {
             profile: false,
             force_backfill: false,
             no_touch_files: false,
+            wrapped: false,
             choose_library: false,
         };
         let resolved = resolve_paths(&cli, Some(Path::new("/work")), &xdg_defaults())
@@ -537,6 +545,7 @@ mod tests {
             profile: false,
             force_backfill: false,
             no_touch_files: false,
+            wrapped: false,
             choose_library: false,
         };
         let resolved = resolve_paths(&cli, Some(Path::new("/work")), &xdg_defaults())
@@ -602,5 +611,14 @@ mod tests {
             .expect("valid")
             .expect("not help");
         assert!(cli.no_touch_files);
+    }
+
+    #[test]
+    fn wrapped_flag_is_parsed() {
+        let cli = parse_args(["--wrapped".to_owned(), "--database=/x.sqlite".to_owned()])
+            .expect("valid")
+            .expect("not help");
+        assert!(cli.wrapped);
+        assert_eq!(cli.database, Some(PathBuf::from("/x.sqlite")));
     }
 }
